@@ -1,6 +1,6 @@
 # Security policy
 
-Mission Cockpit runs only on your machine: the server binds to `127.0.0.1`, accepts events only with an `x-cockpit` header, and masks common secrets in shell commands before storing them.
+Mission Cockpit runs only on your machine: the server binds to `127.0.0.1`, accepts events only with an `x-cockpit` header and a local `Host`, and masks common secrets in shell commands before storing them.
 
 ## Reporting a vulnerability
 

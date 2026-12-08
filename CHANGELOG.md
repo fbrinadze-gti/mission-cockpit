@@ -2,6 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.0.1] - 2026-12-08
+
+### Security
+- The server refuses requests whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` on the cockpit port, so a DNS-rebinding page can't read sessions or post events.
+- The server accepts only the event kinds the plugin sends and drops nested fields, so the stored log every page replays holds only known shapes.
+- Before sending, the hook checks `/api/health` says the port is Mission Cockpit, so prompts and commands never go to another program on that port. The server now logs a port clash to `server.log` instead of exiting without a word.
+
 ## [1.0.0] - 2026-12-08
 
 ### Added

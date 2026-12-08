@@ -16,7 +16,7 @@ const { spawn } = require('child_process');
 const cfg = require('./config');
 const Core = require('../web/core.js');
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const WEB = path.join(__dirname, '..', 'web');
 const SESS_DIR = path.join(cfg.dir, 'sessions');
 fs.mkdirSync(SESS_DIR, { recursive: true });
@@ -107,8 +107,30 @@ function broadcastHangar() {
   for (const c of hangarClients) send(c, 'sessions', list);
 }
 
-function handleEvent(ev) {
-  if (!ev || typeof ev.sid !== 'string' || typeof ev.kind !== 'string') return { ok: false };
+// The event kinds hook.js and the demo send. Anything else is refused, so the stored log
+// that every page replays only ever holds shapes core.js knows.
+const KINDS = new Set(['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
+  'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end']);
+const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks']);
+
+// Keep scalar fields; keep arrays only where an event carries a list (todo items are flat objects).
+function clean(ev) {
+  if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return null;
+  if (typeof ev.sid !== 'string' || !KINDS.has(ev.kind)) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(ev)) {
+    if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) out[k] = v;
+    else if (LISTS.has(k) && Array.isArray(v)) {
+      out[k] = v.filter(x => typeof x === 'string' || (x && typeof x === 'object' && !Array.isArray(x)))
+        .map(x => typeof x === 'string' ? x : Object.fromEntries(Object.entries(x).filter(([, y]) => typeof y === 'string')));
+    }
+  }
+  return out;
+}
+
+function handleEvent(raw) {
+  const ev = clean(raw);
+  if (!ev) return { ok: false };
   lastActivity = Date.now();
   const s = getSession(ev.sid);
   const before = s.state.mission;
@@ -154,9 +176,14 @@ function serveFile(res, file, type) {
   });
 }
 
+const ALLOWED_HOSTS = new Set([`127.0.0.1:${cfg.port}`, `localhost:${cfg.port}`, `[::1]:${cfg.port}`]);
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
+  // DNS rebinding guard: a hostile site whose domain now resolves to 127.0.0.1 is same-origin
+  // and could send x-cockpit or read the streams, but its requests still carry its own Host.
+  if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(421); return res.end('wrong host'); }
   try {
     if (req.method === 'POST') {
       // Only our own hook/CLI send this header; a web page can't without a CORS preflight we never answer.
@@ -197,7 +224,11 @@ const server = http.createServer(async (req, res) => {
 });
 
 process.on('uncaughtException', e => { console.error(new Date().toISOString(), 'uncaught', e && e.stack || e); });
-server.on('error', e => { if (e.code === 'EADDRINUSE') process.exit(0); throw e; });
+server.on('error', e => {
+  // Usually another cockpit won the race to start; say so in server.log in case it's a different program.
+  if (e.code === 'EADDRINUSE') { console.error(new Date().toISOString(), `port ${cfg.port} in use; exiting (set COCKPIT_PORT if it isn't the cockpit)`); process.exit(0); }
+  throw e;
+});
 load();
 server.listen(cfg.port, cfg.host, () => {
   fs.writeFileSync(path.join(cfg.dir, 'server.pid'), String(process.pid));

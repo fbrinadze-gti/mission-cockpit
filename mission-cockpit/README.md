@@ -5,7 +5,9 @@ A live command-and-control page for Claude Code. When Claude starts building som
 - **Flight plan**: a Gantt chart of every task on a live timeline, with dependency arrows, a NOW line, forecast bars for work not started, and blocked tasks outlined in red. Hover a task to light up everything upstream and downstream of it.
 - **Crew**: the main agent and every sub-agent, the task each one is on, run time and last action.
 - **Comms**: a live feed of prompts, task changes, agent launches and tool calls.
-- **KPIs**: tasks, done, in flight, blocked, ready, active agents, tool calls, files changed.
+- **KPIs**: tasks, done, in flight, blocked, stalled, ready, active agents, tool calls, files changed, tokens and cost.
+- **Signals**: a "waiting on you" banner during permission prompts, red markers for failures and violet ones for context compaction.
+- **Replay**: play any recorded session back from the start.
 - **Missions**: each new feature in a session gets its own tab. `http://127.0.0.1:47777/` lists every session.
 
 ## Install
@@ -29,7 +31,7 @@ Claude Code ──hooks──▶ scripts/hook.js ──POST──▶ scripts/ser
                                                      └── opens the browser on the first task or agent of a feature
 ```
 
-- `hooks/hooks.json` listens to SessionStart, UserPromptSubmit, Pre/PostToolUse (TaskCreate, TaskUpdate, TodoWrite, Agent), SubagentStart/Stop, Stop and SessionEnd. A separate async hook records every other tool call for the activity feed, so it never slows Claude down.
+- `hooks/hooks.json` listens to SessionStart, UserPromptSubmit, Pre/PostToolUse (TaskCreate, TaskUpdate, TodoWrite, Agent), SubagentStart/Stop, Stop and SessionEnd. Separate async hooks record every other tool call, failed tool calls, blocking notifications and context compaction, so they never slow Claude down. On Stop the hook adds up token usage from the transcript.
 - `scripts/hook.js` turns each hook payload into a small event and posts it. It starts the server if it isn't running, and always exits 0 so it can never block Claude.
 - `scripts/server.js` keeps one event log per session, saves it to `~/.claude/cockpit/sessions/`, streams it to open pages, and opens the browser. If the page is already open it switches to the new mission instead of opening another tab.
 - `web/core.js` turns events into state. The server and the page both use it, so they always agree.

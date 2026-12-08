@@ -103,6 +103,13 @@ test('unknown event kinds are refused and nested fields dropped', async () => {
   assert.equal(s.events[0].extra, undefined);
 });
 
+test('the 1.1.0 event kinds are accepted', async () => {
+  const h = { 'x-cockpit': TOKEN };
+  for (const ev of [{ kind: 'waiting', text: 'permission' }, { kind: 'compact', trigger: 'auto' }, { kind: 'usage', input: 1, output: 2, cacheRead: 3, cacheWrite: 4, cost: 0.01 }]) {
+    assert.equal(JSON.parse((await req('POST', '/api/event', Object.assign({ sid: 'k110' }, ev), h)).body).ok, true, ev.kind);
+  }
+});
+
 test('the hook sends nothing to a port held by another program', async () => {
   const o = await impostor({ app: 'something-else' });
   assert.equal(await hookAt(o.port, PROMPT), 0);

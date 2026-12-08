@@ -40,7 +40,8 @@ Mission Cockpit turns that into one screen you can glance at, like a flight cont
 A Gantt chart of every task on a live timeline.
 - Arrows for every dependency
 - A **NOW** line and forecast bars for work not started
-- Blocked tasks outlined in red
+- Blocked tasks outlined in red, and **stalled** ones flagged when nothing has happened for 5 minutes
+- Red markers where a tool call or sub-agent failed, violet ones where Claude Code compacted the context
 - Hover a task to light up its whole chain
 
 </td>
@@ -57,6 +58,15 @@ A live, color-coded feed of prompts, task changes, agent launches and tool calls
 
 ### 🗂 Missions
 Each feature you build in a session gets its own tab. All sessions are listed at `localhost:47777`.
+
+### ⚠ Waiting on you
+When Claude stops for a permission prompt or a question, the cockpit says so: an amber banner with a timer, and "⚠ Waiting" in the tab title.
+
+### 💰 Tokens and cost
+Tokens used by each mission, sub-agents included, and what they would cost at API list prices. On a Claude subscription you aren't billed per token, so read it as a measure of work.
+
+### ⏪ Replay
+Press **REPLAY** on any session to play it back from the start, with quiet stretches squeezed.
 
 </td>
 </tr>
@@ -102,7 +112,7 @@ flowchart LR
 
 | Part | What it does |
 |---|---|
-| `hooks/hooks.json` | Listens to `SessionStart`, `UserPromptSubmit`, `Pre/PostToolUse` (TaskCreate, TaskUpdate, TodoWrite, Agent), `SubagentStart/Stop`, `Stop` and `SessionEnd`. Every other tool call goes through a separate **async** hook, so Claude never waits for it. |
+| `hooks/hooks.json` | Listens to `SessionStart`, `UserPromptSubmit`, `Pre/PostToolUse` (TaskCreate, TaskUpdate, TodoWrite, Agent), `SubagentStart/Stop`, `Stop` and `SessionEnd`. Every other tool call (its start and its end), `PostToolUseFailure`, `Notification` (blocking prompts only) and `PreCompact` go through **async** hooks, so Claude never waits for them. On `Stop` the hook adds up token usage from the session transcript. |
 | `scripts/hook.js` | Turns each hook payload into a small event, masks secrets and posts it. Starts the server if it isn't running. Always exits 0, so it can never block or break Claude. |
 | `scripts/server.js` | Keeps one event log per session, saves it to disk, streams it to open pages and opens the browser. |
 | `web/core.js` | One reducer that turns events into state. The server and the page both run it, so they always agree. |
@@ -165,9 +175,9 @@ Run `/cockpit status`. If no sessions are listed, check that `/plugin` shows mis
 Ideas for future versions. [Pick one up](CONTRIBUTING.md)!
 
 - [ ] Critical-path highlight and an estimated finish time per mission
-- [ ] Token and cost meter per agent
+- [ ] Token and cost per agent (1.1.0 shows them per mission)
 - [ ] Click a task to see the files it touched
-- [ ] Replay a finished session at any speed
+- [ ] Replay speed control
 - [ ] Light theme
 - [ ] Desktop notifications when a task gets blocked or a mission finishes
 - [ ] Export a mission as a Markdown report

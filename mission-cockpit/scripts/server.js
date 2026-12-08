@@ -113,7 +113,7 @@ function broadcastHangar() {
 // The event kinds hook.js and the demo send. Anything else is refused, so the stored log
 // that every page replays only ever holds shapes core.js knows.
 const KINDS = new Set(['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
-  'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end']);
+  'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start']);
 const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks']);
 
 // Keep scalar fields; keep arrays only where an event carries a list (todo items are flat objects).
@@ -143,7 +143,7 @@ function handleEvent(raw) {
   if (s.events.length > 20000) {
     // Keep every task/agent event; thin out the oldest tool events.
     let drop = 5000;
-    s.events = s.events.filter(e => !(e.kind === 'tool' && drop-- > 0));
+    s.events = s.events.filter(e => !((e.kind === 'tool' || e.kind === 'tool_start') && drop-- > 0));
   }
   for (const c of s.clients) send(c, 'ev', ev);
   let opened = false;

@@ -7,6 +7,7 @@
 **Mission control for Claude Code.** See every task, dependency and sub-agent on a live Gantt chart that opens the moment Claude starts building.
 
 [![CI](https://github.com/fbrinadze-gti/mission-cockpit/actions/workflows/ci.yml/badge.svg)](https://github.com/fbrinadze-gti/mission-cockpit/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/fbrinadze-gti/mission-cockpit?color=4fd1ff)](https://github.com/fbrinadze-gti/mission-cockpit/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3ee08f.svg)](LICENSE)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-ffb347.svg)](#install)
 ![Node 18+](https://img.shields.io/badge/node-%E2%89%A518-4fd1ff.svg)
@@ -129,7 +130,8 @@ Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js
 ## Privacy and safety
 
 - **Local only.** The server binds to `127.0.0.1` and nothing leaves your machine.
-- **Only the plugin can post events.** Events need an `x-cockpit` header, which a web page can't send to another site.
+- **Only the plugin can post events.** Events need an `x-cockpit` header, which a web page can't send to another site. Requests addressed to any host other than `127.0.0.1` or `localhost` are refused, which blocks DNS-rebinding pages, and events of unknown kinds are dropped.
+- **Nothing goes to a stranger on the port.** Before sending, the hook checks that the port answers as Mission Cockpit. If another program holds it, the hook sends nothing.
 - **Secrets are masked.** Tokens, keys and passwords in shell commands are hidden before they're stored.
 - **Bounded.** It keeps 14 days of history and stops itself after 8 quiet hours.
 - **Fail-safe.** If anything goes wrong, the hooks exit quietly and Claude carries on.

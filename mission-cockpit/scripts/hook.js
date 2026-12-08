@@ -131,10 +131,10 @@ function normalize(input, mode) {
   return null;
 }
 
-function post(ev) {
+function call(method, p, ev) {
   return new Promise((resolve, reject) => {
-    const body = JSON.stringify(ev);
-    const req = http.request({ host: cfg.host, port: cfg.port, path: '/api/event', method: 'POST', timeout: 1200,
+    const body = ev ? JSON.stringify(ev) : '';
+    const req = http.request({ host: cfg.host, port: cfg.port, path: p, method, timeout: 1200,
       headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-cockpit': '1' } }, res => {
       let d = '';
       res.on('data', c => (d += c));
@@ -144,6 +144,14 @@ function post(ev) {
     req.on('error', reject);
     req.end(body);
   });
+}
+
+// Prompts and commands only go to the port once it answers as the cockpit. If another program
+// holds the port, send nothing. Connection errors still throw, so the caller can start the server.
+async function post(ev) {
+  const h = await call('GET', '/api/health');
+  if (h.app !== 'mission-cockpit') return {};
+  return call('POST', '/api/event', ev);
 }
 
 function startServer() {
@@ -188,5 +196,5 @@ if (require.main === module) {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 } else {
-  module.exports = { normalize, redact, extractId, summarize, gitBranch };
+  module.exports = { normalize, redact, extractId, summarize, gitBranch, post };
 }

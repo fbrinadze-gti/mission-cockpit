@@ -52,6 +52,36 @@ test('events without the x-cockpit header are refused', async () => {
   assert.equal(r.status, 403);
 });
 
+test('requests for another Host are refused (DNS rebinding)', async () => {
+  assert.equal((await req('GET', '/api/sessions', null, { host: 'evil.example:' + PORT })).status, 421);
+  assert.equal((await req('POST', '/api/event', { sid: 'x', kind: 'prompt', text: 'hi' }, { host: 'evil.example', 'x-cockpit': '1' })).status, 421);
+  assert.equal((await req('GET', '/api/health', null, { host: 'localhost:' + PORT })).status, 200);
+});
+
+test('unknown event kinds are refused and nested fields dropped', async () => {
+  const h = { 'x-cockpit': '1' };
+  assert.equal(JSON.parse((await req('POST', '/api/event', { sid: 'k', kind: 'evil', text: 'x' }, h)).body).ok, false);
+  assert.equal(JSON.parse((await req('POST', '/api/event', { sid: 'k', kind: 'prompt', text: 'ok', extra: { a: 1 } }, h)).body).ok, true);
+  const s = await new Promise(resolve => {
+    http.get({ host: '127.0.0.1', port: PORT, path: '/api/s/k/stream' }, res => {
+      let d = ''; res.on('data', c => { d += c; const m = /event: init\ndata: (.*)\n/.exec(d); if (m) { res.destroy(); resolve(JSON.parse(m[1])); } });
+    });
+  });
+  assert.equal(s.events.length, 1);
+  assert.equal(s.events[0].extra, undefined);
+});
+
+test('the hook sends nothing to a port held by another program', async () => {
+  const seen = [];
+  const other = http.createServer((q, r) => { seen.push(q.method + ' ' + q.url); r.end('{"app":"something-else"}'); });
+  await new Promise(r => other.listen(0, '127.0.0.1', r));
+  const c = spawn(process.execPath, [HOOK, '--tasks'], { env: { ...env, COCKPIT_PORT: String(other.address().port) } });
+  const code = await new Promise(r => { c.on('close', r); c.stdin.end(JSON.stringify({ session_id: 's', hook_event_name: 'UserPromptSubmit', prompt: 'secret plan' })); });
+  other.close();
+  assert.equal(code, 0);
+  assert.deepEqual(seen, ['GET /api/health']);
+});
+
 test('hooks feed a session end to end and report the page opening once', async () => {
   const sid = 'e2e-' + Date.now();
   assert.equal((await hook({ session_id: sid, cwd: '/tmp/proj', hook_event_name: 'SessionStart' })).code, 0);

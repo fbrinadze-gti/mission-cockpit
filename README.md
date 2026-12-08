@@ -142,6 +142,13 @@ Task and agent hooks take about 40 ms. Every other tool call is recorded with an
 **Does it work on Windows, macOS, Linux and WSL?**
 Yes. CI tests all three operating systems on Node 18, 20 and 22. On a remote or SSH machine, forward port 47777 or set `COCKPIT_NO_BROWSER=1` and open the URL yourself.
 
+**Does it work in Claude Desktop or Cowork?**
+It needs Claude Code's hooks, `node` and your browser on the same machine.
+- **Claude Code** (terminal, VS Code, JetBrains): yes.
+- **Claude Desktop, Code tab** (local sessions): yes. It runs Claude Code on your machine, so its sessions show up on the same dashboard.
+- **Cowork**: not supported yet. Cowork runs commands in a VM, so the dashboard server would start where your browser can't reach it.
+- **Regular Claude chat**: no. Chat has no hooks to listen to.
+
 **What if my sessions use TodoWrite instead of the Task tools?**
 Todos show up as tasks too. They just don't have dependency arrows.
 

@@ -13,10 +13,13 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 const cfg = require('./config');
 const Core = require('../web/core.js');
 
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
+// Written to cfg.tokenFile only once this process owns the port, so a losing racer never overwrites it.
+const TOKEN = crypto.randomBytes(32).toString('hex');
 const WEB = path.join(__dirname, '..', 'web');
 const SESS_DIR = path.join(cfg.dir, 'sessions');
 fs.mkdirSync(SESS_DIR, { recursive: true });
@@ -176,7 +179,7 @@ function serveFile(res, file, type) {
   });
 }
 
-const ALLOWED_HOSTS = new Set([`127.0.0.1:${cfg.port}`, `localhost:${cfg.port}`, `[::1]:${cfg.port}`]);
+const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -186,8 +189,9 @@ const server = http.createServer(async (req, res) => {
   if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(421); return res.end('wrong host'); }
   try {
     if (req.method === 'POST') {
-      // Only our own hook/CLI send this header; a web page can't without a CORS preflight we never answer.
-      if (req.headers['x-cockpit'] !== '1') return json(res, 403, { ok: false });
+      // The header carries the token from cfg.tokenFile, which only this user can read. A web page
+      // couldn't send a custom header anyway without a CORS preflight we never answer.
+      if (!cfg.sameSecret(req.headers['x-cockpit'], TOKEN)) return json(res, 403, { ok: false });
       if (p === '/api/event') return json(res, 200, handleEvent(JSON.parse(await readBody(req))));
       if (p === '/api/open' || p.startsWith('/api/open/')) {
         const id = decodeURIComponent(p.slice('/api/open/'.length)) || (listSessions()[0] || {}).id;
@@ -196,7 +200,12 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/shutdown') { json(res, 200, { ok: true }); return setTimeout(() => process.exit(0), 100); }
       return json(res, 404, {});
     }
-    if (p === '/api/health') return json(res, 200, { app: 'mission-cockpit', version: VERSION, pid: process.pid, sessions: sessions.size, open: cfg.open });
+    if (p === '/api/health') {
+      // proof = HMAC(token, nonce): shows the caller this server holds the token without revealing it.
+      const nonce = url.searchParams.get('nonce');
+      return json(res, 200, { app: 'mission-cockpit', version: VERSION, pid: process.pid, sessions: sessions.size, open: cfg.open,
+        proof: nonce && nonce.length <= 128 ? cfg.proof(TOKEN, nonce) : undefined });
+    }
     if (p === '/api/sessions') return json(res, 200, listSessions());
     if (p === '/api/stream') {
       sse(res); hangarClients.add(res); send(res, 'sessions', listSessions());
@@ -232,7 +241,15 @@ server.on('error', e => {
 load();
 server.listen(cfg.port, cfg.host, () => {
   fs.writeFileSync(path.join(cfg.dir, 'server.pid'), String(process.pid));
+  writeToken();
 });
+
+function writeToken() {
+  fs.writeFileSync(cfg.tokenFile, TOKEN, { mode: 0o600 });
+  fs.chmodSync(cfg.tokenFile, 0o600); // mode only applies when the file is created; on Windows the profile ACL protects it
+}
+// If the token file is deleted or replaced, hooks can't verify us and would drop every event; put it back.
+setInterval(() => { if (server.listening && cfg.readToken() !== TOKEN) writeToken(); }, 60e3).unref();
 
 // Shut down after a long quiet spell with no one watching.
 setInterval(() => {

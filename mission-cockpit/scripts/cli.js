@@ -4,14 +4,17 @@
 const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 const cfg = require('./config');
 const Core = require('../web/core.js');
 
-function call(method, p, body) {
+let auth = ''; // the token, once the server has proved it holds it
+
+function call(method, p, body, key = auth) {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : '';
     const req = http.request({ host: cfg.host, port: cfg.port, path: p, method, timeout: 2000,
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'x-cockpit': '1' } }, res => {
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'x-cockpit': key } }, res => {
       let d = ''; res.on('data', c => (d += c)); res.on('end', () => { try { resolve(JSON.parse(d)); } catch (_) { resolve(d); } });
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));
@@ -21,14 +24,31 @@ function call(method, p, body) {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Ask the port who it is. token is set only if the server answered our nonce with HMAC(token, nonce).
+async function identify() {
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const h = (await call('GET', '/api/health?nonce=' + nonce, null, '')) || {};
+  const token = cfg.readToken();
+  const ok = h.app === 'mission-cockpit' && token && cfg.sameSecret(h.proof, cfg.proof(token, nonce));
+  return { h, token: ok ? token : null, legacy: h.app === 'mission-cockpit' && !h.proof };
+}
+
 async function ensureServer() {
-  try { const h = await call('GET', '/api/health'); if (h.app === 'mission-cockpit') return h; throw new Error('port ' + cfg.port + ' is used by another program'); }
-  catch (e) {
-    if (e.code !== 'ECONNREFUSED') throw e;
-    spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    for (let i = 0; i < 30; i++) { await sleep(150); try { return await call('GET', '/api/health'); } catch (_) {} }
-    throw new Error('cockpit server did not start');
+  let spawnedAt = -99;
+  for (let i = 0; i < 30; i++) {
+    let id;
+    try { id = await identify(); }
+    catch (e) {
+      if (e.code !== 'ECONNREFUSED') throw e;
+      if (i - spawnedAt > 8) { spawnedAt = i; spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); }
+      await sleep(150); continue;
+    }
+    if (id.token) { auth = id.token; return id.h; }
+    if (id.h.app !== 'mission-cockpit') throw new Error('port ' + cfg.port + ' is used by another program');
+    if (id.legacy) await call('POST', '/api/shutdown', null, '1'); // a cockpit from before 1.0.2: replace it
+    await sleep(150); // a server that just started may not have written its token yet
   }
+  throw new Error('cockpit server did not start, or could not prove it is the cockpit on port ' + cfg.port);
 }
 
 async function main() {
@@ -36,7 +56,11 @@ async function main() {
   const base = `http://${cfg.host}:${cfg.port}/`;
   if (cmd === 'url') { console.log(arg ? base + 's/' + encodeURIComponent(arg) : base); return; }
   if (cmd === 'stop') {
-    try { await call('POST', '/api/shutdown'); console.log('Cockpit server stopped.'); } catch (_) { console.log('Cockpit server was not running.'); }
+    let id;
+    try { id = await identify(); } catch (_) { console.log('Cockpit server was not running.'); return; }
+    if (!id.token && !id.legacy) { console.log('Port ' + cfg.port + ' is held by something that is not this cockpit; left it alone.'); return; }
+    await call('POST', '/api/shutdown', null, id.token || '1');
+    console.log('Cockpit server stopped.');
     return;
   }
   const h = await ensureServer();

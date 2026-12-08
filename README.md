@@ -42,7 +42,8 @@ A Gantt chart of every task on a live timeline.
 - A **NOW** line and forecast bars for work not started
 - Blocked tasks outlined in red, and **stalled** ones flagged when nothing has happened for 5 minutes
 - Red markers where a tool call or sub-agent failed, violet ones where Claude Code compacted the context
-- Hover a task to light up its whole chain
+- The **critical path** (the chain that decides when the mission ends) outlined in cyan, and an **ETA** in the header
+- Hover a task to light up its whole chain; **click** it to see the files it read and edited
 
 </td>
 </tr>
@@ -51,7 +52,7 @@ A Gantt chart of every task on a live timeline.
 <td>
 
 ### 👩‍🚀 Crew
-The main agent and every sub-agent: the task it's on, how long it's been running, its last action and its tool-call count.
+The main agent and every sub-agent: the task it's on, how long it's been running, its last action, its tool-call count, and its tokens and cost.
 
 ### 📡 Comms
 A live, color-coded feed of prompts, task changes, agent launches and tool calls.
@@ -63,7 +64,10 @@ Each feature you build in a session gets its own tab. All sessions are listed at
 When Claude stops for a permission prompt or a question, the cockpit says so: an amber banner with a timer, and "⚠ Waiting" in the tab title.
 
 ### 💰 Tokens and cost
-Tokens used by each mission, sub-agents included, and what they would cost at API list prices. On a Claude subscription you aren't billed per token, so read it as a measure of work.
+Tokens used by each mission and by each agent on the crew, and what they would cost at API list prices. On a Claude subscription you aren't billed per token, so read it as a measure of work.
+
+### ☀ Light theme
+Follows your system setting. The ☀/☾ button in the header overrides it and remembers your choice.
 
 ### ⏪ Replay
 Press **REPLAY** on any session to play it back from the start, with quiet stretches squeezed.
@@ -174,11 +178,11 @@ Run `/cockpit status`. If no sessions are listed, check that `/plugin` shows mis
 
 Ideas for future versions. [Pick one up](CONTRIBUTING.md)!
 
-- [ ] Critical-path highlight and an estimated finish time per mission
-- [ ] Token and cost per agent (1.1.0 shows them per mission)
-- [ ] Click a task to see the files it touched
+- [x] Critical-path highlight and an estimated finish time per mission (1.2.0)
+- [x] Token and cost per agent (1.2.0)
+- [x] Click a task to see the files it touched (1.2.0)
+- [x] Light theme (1.2.0)
 - [ ] Replay speed control
-- [ ] Light theme
 - [ ] Desktop notifications when a task gets blocked or a mission finishes
 - [ ] Export a mission as a Markdown report
 

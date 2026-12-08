@@ -10,7 +10,16 @@
   --bg:#07090c; --panel:#0c1117; --panel2:#0f151d; --line:#1b2530; --line2:#26323f;
   --ink:#d7e0ea; --dim:#7b8a99; --faint:#46525e;
   --green:#3ee08f; --amber:#ffb347; --red:#ff5d5d; --cyan:#4fd1ff; --violet:#a78bfa;
+  --hi:#fff; --hdr1:#0d131a; --hdr2:#090d12; --onaccent:#03121a; --warnbg:#2a1d05; --tabon:#1a1408; --cyanbg:#071a22;
+  --okline:#2c6e4f; --amberline:#5a3e12; --tx:#b9c4cf; --dep:#d9a85b; --tipbg:#0b1016f2; --shadow:#000a;
   --mono:"JetBrains Mono","SF Mono","Cascadia Code","Fira Code",Consolas,ui-monospace,monospace;
+}
+[data-theme=light]{
+  --bg:#f6f8fa; --panel:#ffffff; --panel2:#f0f3f6; --line:#d8dee4; --line2:#c4cdd5;
+  --ink:#1f2933; --dim:#57606a; --faint:#8c959f;
+  --green:#1a7f37; --amber:#bf6a02; --red:#cf222e; --cyan:#0969da; --violet:#8250df;
+  --hi:#0d1117; --hdr1:#ffffff; --hdr2:#f0f3f6; --onaccent:#ffffff; --warnbg:#fff4e0; --tabon:#fff4e0; --cyanbg:#e7f1fd;
+  --okline:#8fd3a8; --amberline:#f0c27a; --tx:#3d4751; --dep:#8a5a00; --tipbg:#fffffff5; --shadow:#0003;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:12px/1.45 var(--mono);letter-spacing:.01em}
@@ -20,7 +29,7 @@ button,select{font:inherit;color:inherit}
 .lbl{font-size:9.5px;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
 
 /* top bar */
-#top{display:flex;align-items:stretch;gap:0;border-bottom:1px solid var(--line);background:linear-gradient(#0d131a,#090d12)}
+#top{display:flex;align-items:stretch;gap:0;border-bottom:1px solid var(--line);background:linear-gradient(var(--hdr1),var(--hdr2))}
 #top>div{padding:9px 16px;border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;min-width:0}
 .brand{flex-direction:row!important;align-items:center;gap:10px;font-weight:700;letter-spacing:.2em;font-size:13px;white-space:nowrap}
 .brand b{color:var(--amber)}
@@ -31,15 +40,15 @@ button,select{font:inherit;color:inherit}
 .pulse{animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
 #top .mission{flex:1 1 auto}
-#mission-name{font-size:14px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mission-name{font-size:14px;color:var(--hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .val{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
 #clock{font-size:18px;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}
 #status{font-weight:700;letter-spacing:.14em}
 #status.active{color:var(--green)} #status.idle{color:var(--amber)} #status.ended{color:var(--dim)}
-#status.waiting{color:#03121a;background:var(--amber);padding:0 6px;animation:blink 1.2s steps(2) infinite}
+#status.waiting{color:var(--onaccent);background:var(--amber);padding:0 6px;animation:blink 1.2s steps(2) infinite}
 @keyframes blink{50%{opacity:.45}}
-#waiting{display:none;background:#2a1d05;border-bottom:1px solid var(--amber);color:var(--amber);padding:7px 16px;letter-spacing:.08em;font-size:12px}
-#waiting b{color:#fff;margin-right:8px}
+#waiting{display:none;background:var(--warnbg);border-bottom:1px solid var(--amber);color:var(--amber);padding:7px 16px;letter-spacing:.08em;font-size:12px}
+#waiting b{color:var(--hi);margin-right:8px}
 .st.fail{color:var(--red)}
 .l.k-warn .tx{color:var(--amber);font-weight:700}
 #picker-cell{flex-direction:row!important;align-items:center;gap:8px;border-right:0!important}
@@ -51,10 +60,10 @@ a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(
 #missions{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);overflow-x:auto;align-items:center}
 #missions:empty{display:none}
 .tab{border:1px solid var(--line2);background:var(--panel);padding:4px 10px;cursor:pointer;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis;border-radius:2px;color:var(--dim)}
-.tab.on{border-color:var(--amber);color:#fff;background:#1a1408}
+.tab.on{border-color:var(--amber);color:var(--hi);background:var(--tabon)}
 .tab .n{color:var(--amber);margin-right:6px}
 .tab.follow{border-style:dashed}
-.tab.follow.on{border-color:var(--cyan);background:#071a22;color:var(--cyan)}
+.tab.follow.on{border-color:var(--cyan);background:var(--cyanbg);color:var(--cyan)}
 
 /* kpis */
 #kpis{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));border-bottom:1px solid var(--line)}
@@ -86,8 +95,11 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template
 .dim{opacity:.18;transition:opacity .15s}
 .hl .row-bg{fill:rgba(255,179,71,.06)}
 .dep{fill:none;stroke-width:1.3}
-.dep.ok{stroke:#2c6e4f} .dep.wait{stroke:var(--amber);stroke-dasharray:4 3}
+.dep.ok{stroke:var(--okline)} .dep.wait{stroke:var(--amber);stroke-dasharray:4 3}
 .dep.hot{stroke-width:2.2;opacity:1}
+.dep.crit{stroke:var(--cyan);stroke-width:2;stroke-dasharray:none}
+.crit-bar{fill:none;stroke:var(--cyan);stroke-width:1.5}
+#eta{font-size:13px;font-weight:700;color:var(--cyan);font-variant-numeric:tabular-nums}
 text{font-family:var(--mono)}
 
 /* agents */
@@ -99,11 +111,11 @@ text{font-family:var(--mono)}
 .agent .ty{color:var(--c);font-weight:700;letter-spacing:.12em;font-size:10.5px}
 .agent .st{margin-left:auto;font-size:9.5px;letter-spacing:.14em;color:var(--dim)}
 .agent .st.run{color:var(--green)}
-.agent .ds{margin-top:4px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agent .ds{margin-top:4px;color:var(--hi);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agent .ln{margin-top:4px;color:var(--dim);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip{display:inline-block;border:1px solid var(--line2);padding:0 5px;margin:4px 4px 0 0;font-size:10px;color:var(--ink)}
-.chip.done{color:var(--green);border-color:#1f4a35}
-.chip.run{color:var(--amber);border-color:#5a3e12}
+.chip.done{color:var(--green);border-color:var(--okline)}
+.chip.run{color:var(--amber);border-color:var(--amberline)}
 
 /* log */
 #log{flex:1;overflow:auto;padding:6px 0;font-size:11.5px}
@@ -111,16 +123,20 @@ text{font-family:var(--mono)}
 .l:hover{background:rgba(255,255,255,.03)}
 .l .tm{color:var(--faint)}
 .l .who{overflow:hidden;text-overflow:ellipsis;font-weight:700;letter-spacing:.08em}
-.l .tx{overflow:hidden;text-overflow:ellipsis;color:#b9c4cf}
-.l.k-task .tx{color:var(--amber)} .l.k-mission .tx{color:#fff;font-weight:700} .l.k-prompt .tx{color:#fff}
-.l.k-agent .tx{color:var(--cyan)} .l.k-dep .tx{color:#d9a85b} .l.k-sys .tx{color:var(--dim)} .l.k-err .tx{color:var(--red)}
+.l .tx{overflow:hidden;text-overflow:ellipsis;color:var(--tx)}
+.l.k-task .tx{color:var(--amber)} .l.k-mission .tx{color:var(--hi);font-weight:700} .l.k-prompt .tx{color:var(--hi)}
+.l.k-agent .tx{color:var(--cyan)} .l.k-dep .tx{color:var(--dep)} .l.k-sys .tx{color:var(--dim)} .l.k-err .tx{color:var(--red)}
 
 /* tooltip */
-#tip{position:fixed;pointer-events:none;z-index:60;background:#0b1016f2;border:1px solid var(--line2);padding:10px 12px;max-width:360px;display:none;box-shadow:0 8px 30px #000a}
-#tip .t1{color:#fff;font-weight:700;margin-bottom:4px;white-space:normal}
+#tip{position:fixed;pointer-events:none;z-index:60;background:var(--tipbg);border:1px solid var(--line2);padding:10px 12px;max-width:360px;display:none;box-shadow:0 8px 30px var(--shadow)}
+#tip .t1{color:var(--hi);font-weight:700;margin-bottom:4px;white-space:normal}
 #tip .t2{color:var(--dim);white-space:normal;margin-bottom:6px}
 #tip table{border-collapse:collapse}
 #tip td{padding:1px 10px 1px 0;vertical-align:top}
+#tip.pinned{pointer-events:auto;border-color:var(--cyan);max-height:70vh;overflow:auto}
+#tip .files{margin-top:8px;border-top:1px solid var(--line2);padding-top:6px}
+#tip .files div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tip .files .ed{color:var(--amber)}
 #tip td:first-child{color:var(--faint);letter-spacing:.12em;font-size:10px}
 
 /* hangar */
@@ -128,11 +144,11 @@ text{font-family:var(--mono)}
 .card{border:1px solid var(--line2);background:var(--panel);padding:14px;text-decoration:none;color:inherit;display:block}
 .card:hover{border-color:var(--amber)}
 .card .p{display:flex;justify-content:space-between;color:var(--dim);font-size:10.5px;letter-spacing:.1em}
-.card .lb{color:#fff;font-size:13px;margin:8px 0 10px;min-height:38px}
+.card .lb{color:var(--hi);font-size:13px;margin:8px 0 10px;min-height:38px}
 .bar{height:4px;background:var(--line);display:flex;margin-bottom:8px}
 .bar i{display:block;height:100%}
 
-#demo{position:fixed;right:14px;bottom:14px;z-index:70;background:#071a22;border:1px solid var(--cyan);color:var(--cyan);padding:7px 10px;display:none;gap:10px;align-items:center;letter-spacing:.12em;font-size:10.5px}
+#demo{position:fixed;right:14px;bottom:14px;z-index:70;background:var(--cyanbg);border:1px solid var(--cyan);color:var(--cyan);padding:7px 10px;display:none;gap:10px;align-items:center;letter-spacing:.12em;font-size:10.5px}
 #demo button{border-color:var(--cyan);color:var(--cyan)}
 
 @media (max-width:1050px){
@@ -151,7 +167,8 @@ text{font-family:var(--mono)}
   <div class="hide-sm"><div class="lbl">Project</div><div class="val" id="project">—</div></div>
   <div class="hide-sm"><div class="lbl">Branch</div><div class="val" id="branch">—</div></div>
   <div><div class="lbl">Mission clock</div><div id="clock">T+00:00</div></div>
-  <div><div class="lbl">Status</div><div id="status">—</div></div>
+  <div title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><div class="lbl">ETA (est.)</div><div id="eta">—</div></div>
+  <div id="status-cell" style="flex-direction:row;align-items:center;gap:10px"><div><div class="lbl">Status</div><div id="status">—</div></div><button class="btn" id="theme-btn" title="Light / dark theme">☀</button></div>
   <div id="picker-cell"><select id="picker" title="Switch session"></select><a class="btn" id="hangar-btn" href="/">ALL SESSIONS</a><button class="btn" id="replay-btn" title="Play this session back from the start">REPLAY</button></div>
 </header>
 <nav id="missions"></nav>
@@ -172,7 +189,7 @@ text{font-family:var(--mono)}
 <main id="cockpit">
   <section class="panel" id="gantt-panel">
     <h2>FLIGHT PLAN <span>// tasks · dependencies · timeline</span>
-      <span class="legend"><span><i style="background:var(--green)"></i>done</span><span><i style="background:var(--amber)"></i>in flight</span><span><i style="background:transparent;border:1px solid var(--red)"></i>blocked</span><span><i style="background:transparent;border:1px dashed var(--dim)"></i>forecast</span><span><i style="background:var(--red)"></i>failure</span><span><i style="background:var(--violet)"></i>compacted</span></span>
+      <span class="legend"><span><i style="background:var(--green)"></i>done</span><span><i style="background:var(--amber)"></i>in flight</span><span><i style="background:transparent;border:1px solid var(--red)"></i>blocked</span><span><i style="background:transparent;border:1px dashed var(--dim)"></i>forecast</span><span><i style="background:transparent;border:2px solid var(--cyan)"></i>critical path</span><span><i style="background:var(--red)"></i>failure</span><span><i style="background:var(--violet)"></i>compacted</span></span>
     </h2>
     <div id="gantt-wrap"><svg id="gantt"></svg></div>
   </section>
@@ -189,6 +206,15 @@ text{font-family:var(--mono)}
 'use strict';
 var Core = window.CockpitCore;
 var $ = function (id) { return document.getElementById(id); };
+// Light theme: the script writes colors straight into SVG attributes, so swap them on the way out.
+var LIGHT = { '#3ee08f': '#1a7f37', '#ffb347': '#bf6a02', '#ff5d5d': '#cf222e', '#4fd1ff': '#0969da', '#a78bfa': '#8250df',
+  '#7b8a99': '#6e7781', '#46525e': '#8c959f', '#e6edf3': '#1f2933', '#8fa0b0': '#6e7781', '#2b3743': '#c4cdd5',
+  '#2c6e4f': '#8fd3a8', '#141c25': '#eef1f4', '#0a0f14': '#f0f3f6', '#1b2530': '#d8dee4', '#03121a': '#ffffff',
+  '#fff': '#0d1117', '#ffffff': '#0d1117', '#ff6bd6': '#bf3989', '#b6f35a': '#4d7c0f', '#ffa94d': '#bc4c00',
+  '#5eead4': '#0f766e', '#f87171': '#b91c1c', '#facc15': '#9a6700' };
+var theme = 'dark';
+function th(html) { return theme === 'light' ? html.replace(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi, function (m) { return LIGHT[m.toLowerCase()] || m; }) : html; }
+function setTheme(t) { theme = t; document.documentElement.setAttribute('data-theme', t); var b = document.getElementById('theme-btn'); if (b) b.textContent = t === 'light' ? '☾' : '☀'; dirty = true; }
 var PALETTE = ['#4fd1ff', '#ff6bd6', '#b6f35a', '#ffa94d', '#a78bfa', '#5eead4', '#f87171', '#facc15'];
 var st = Core.createState();
 var sel = null;              // selected mission, null = follow latest
@@ -207,6 +233,7 @@ function dur(ms) {
 function clockStr(ms) { var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600); return 'T+' + (h ? pad(h) + ':' : '') + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); }
 function hhmmss(t) { var d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
 function ago(t) { var s = (now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; }
+function usageTxt(u) { return u ? ' · ' + compact(u.tokens) + (u.cost != null ? ' · $' + u.cost.toFixed(2) : '') : ''; }
 function compact(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
 function shortType(t) { t = String(t || 'agent').split(':').pop(); return t.toUpperCase().slice(0, 16); }
 function color(key) {
@@ -267,31 +294,6 @@ $('missions').addEventListener('click', function (e) {
 });
 
 /* ---------- gantt ---------- */
-function estimate() {
-  var d = [];
-  st.order.forEach(function (k) { var t = st.tasks[k]; if (t.status === 'completed' && t.started && t.done > t.started) d.push(t.done - t.started); });
-  if (!d.length) { var m = st.missions[curMission() - 1]; return Math.max(20e3, m ? (now() - m.started) * 0.5 : 60e3); }
-  d.sort(function (a, b) { return a - b; });
-  return Math.max(5e3, d[Math.floor(d.length / 2)]);
-}
-function schedule(tasks, t) {
-  var est = estimate(), memo = {};
-  function go(tk, depth) {
-    if (memo[tk.key]) return memo[tk.key];
-    var r;
-    if (depth > 60) r = { s: t, e: t + est, proj: true };
-    else if (tk.status === 'completed') r = { s: tk.started || tk.created, e: tk.done || tk.started || tk.created };
-    else if (tk.status === 'in_progress') r = { s: tk.started, e: Math.max(t, tk.started + est), proj: true };
-    else {
-      var s = t;
-      tk.blockedBy.forEach(function (k) { var b = st.tasks[k]; if (b && !b.deleted && b.status !== 'completed') s = Math.max(s, go(b, depth + 1).e); });
-      r = { s: s, e: s + est, proj: true, pending: true };
-    }
-    memo[tk.key] = r; return r;
-  }
-  tasks.forEach(function (tk) { go(tk, 0); });
-  return memo;
-}
 var TICKS = [5e3, 10e3, 15e3, 30e3, 60e3, 120e3, 300e3, 600e3, 900e3, 1800e3, 3600e3, 7200e3, 14400e3];
 var lastGeom = null;
 
@@ -301,12 +303,13 @@ function renderGantt() {
   var tasks = Core.missionTasks(st, m);
   if (!tasks.length) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); svg.innerHTML = '';
+    $('eta').textContent = '—';
     if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', '<div class="empty"><b>NO FLIGHT PLAN FILED</b>Waiting for Claude to break the work into tasks…</div>');
     return;
   }
   var em = wrap.querySelector('.empty'); if (em) em.remove();
   var t = now();
-  var sch = schedule(tasks, t);
+  var fc = Core.forecast(st, m, t), sch = fc.sch, crit = fc.critical;
   var W = Math.max(640, wrap.clientWidth - 2);
   var labelW = Math.min(330, Math.max(230, W * 0.32)), rightPad = 96, top = 30, rowH = 30;
   var chartW = W - labelW - rightPad;
@@ -350,7 +353,7 @@ function renderGantt() {
       var d;
       if (x2 - x1 >= 14) d = 'M' + x1 + ',' + y1 + ' H' + (x1 + 7) + ' V' + y2 + ' H' + (x2 - 1);
       else { var ym = y2 + (y2 > y1 ? -rowH / 2 : rowH / 2); d = 'M' + x1 + ',' + y1 + ' h7 V' + ym + ' H' + (x2 - 9) + ' V' + y2 + ' H' + (x2 - 1); }
-      out.push('<path class="dep ' + (ok ? 'ok' : 'wait') + '" data-from="' + esc(bk) + '" data-to="' + esc(tk.key) + '" d="' + d + '" marker-end="url(#' + (ok ? 'arrG' : 'arrA') + ')"/>');
+      out.push('<path class="dep ' + (ok ? 'ok' : 'wait') + (crit[bk] && crit[tk.key] ? ' crit' : '') + '" data-from="' + esc(bk) + '" data-to="' + esc(tk.key) + '" d="' + d + '" marker-end="url(#' + (ok ? 'arrG' : 'arrA') + ')"/>');
     });
   });
 
@@ -386,6 +389,7 @@ function renderGantt() {
     } else {
       g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="url(#hatch)" stroke="' + (blocked ? '#ff5d5d' : '#7b8a99') + '" stroke-opacity="' + (blocked ? '.8' : '.5') + '" stroke-dasharray="3 2"/>');
     }
+    if (crit[tk.key]) g.push('<rect class="crit-bar" x="' + (xs - 2) + '" y="' + (by - 2) + '" width="' + (xe - xs + 4) + '" height="' + (bh + 4) + '"/>');
     if (own) {
       g.push('<rect x="' + xs + '" y="' + by + '" width="3" height="' + bh + '" fill="' + oc + '"/>');
       g.push('<text x="' + (xe + 6) + '" y="' + (cy + 4) + '" fill="' + oc + '" font-size="10" letter-spacing="1">' + esc(own.name) + '</text>');
@@ -409,8 +413,10 @@ function renderGantt() {
   out.push('<rect x="' + (xn2 - 16) + '" y="' + (top - 16) + '" width="32" height="12" fill="#4fd1ff"/><text x="' + xn2 + '" y="' + (top - 7) + '" text-anchor="middle" fill="#03121a" font-size="9" font-weight="700" letter-spacing="1">NOW</text>');
 
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-  svg.innerHTML = out.join('');
-  lastGeom = { sch: sch };
+  svg.innerHTML = th(out.join(''));
+  lastGeom = { sch: sch, crit: crit };
+  if (pinned && st.tasks[pinned]) tip.innerHTML = taskTip(st.tasks[pinned], true); // live while open
+  $('eta').textContent = fc.eta == null ? 'DONE' : '≈ ' + hhmmss(fc.eta).slice(0, 5) + ' (in ' + dur(Math.max(0, fc.eta - t)) + ')';
   applyHighlight();
 }
 
@@ -440,7 +446,12 @@ function applyHighlight() {
 var tip = $('tip');
 function showTip(e, html) { tip.innerHTML = html; tip.style.display = 'block'; var x = e.clientX + 16, y = e.clientY + 14; var r = tip.getBoundingClientRect(); if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 16; if (y + r.height > innerHeight - 8) y = innerHeight - r.height - 8; tip.style.left = x + 'px'; tip.style.top = y + 'px'; }
 function hideTip() { tip.style.display = 'none'; }
-function taskTip(tk) {
+function filesHtml(tk) {
+  var f = tk.touched || {}, list = Object.keys(f).sort(function (a, b) { return (f[b].edits > 0) - (f[a].edits > 0) || f[b].last - f[a].last; });
+  if (!list.length) return '<div class="files"><span class="lbl">FILES</span> <span style="color:var(--faint)">none recorded</span></div>';
+  return '<div class="files"><div class="lbl">FILES · ' + list.length + '</div>' + list.slice(0, 30).map(function (p) { var x = f[p]; return '<div class="' + (x.edits ? 'ed' : '') + '" title="' + esc(p) + '">' + (x.edits ? '✎' + x.edits + ' ' : '· ') + esc(p) + (x.reads && x.edits ? ' <span style="color:var(--faint)">+' + x.reads + ' reads</span>' : '') + '</div>'; }).join('') + (list.length > 30 ? '<div style="color:var(--faint)">+' + (list.length - 30) + ' more</div>' : '') + '</div>';
+}
+function taskTip(tk, full) {
   var s = lastGeom && lastGeom.sch[tk.key];
   var own = ownerOf(tk);
   var rows = [['STATUS', Core.isBlocked(st, tk) ? 'BLOCKED' : tk.status.replace('_', ' ').toUpperCase()], ['OWNER', own ? own.name : 'unassigned'], ['FILED', hhmmss(tk.created)]];
@@ -450,23 +461,35 @@ function taskTip(tk) {
   if (tk.blockedBy.length) rows.push(['WAITS ON', tk.blockedBy.map(function (k) { var b = st.tasks[k]; return '#' + (b ? b.id : k) + (b && b.status === 'completed' ? ' ✓' : ''); }).join('  ')]);
   if (tk.blocks.length) rows.push(['UNBLOCKS', tk.blocks.map(function (k) { return '#' + (st.tasks[k] ? st.tasks[k].id : k); }).join('  ')]);
   return '<div class="t1">#' + esc(tk.id) + ' ' + esc(tk.subject) + '</div>' + (tk.description ? '<div class="t2">' + esc(tk.description) + '</div>' : '') +
-    '<table>' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>';
+    '<table>' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
+    (full ? filesHtml(tk) : '<div style="color:var(--faint);margin-top:6px">click for files</div>');
 }
+var pinned = null;
+function unpin() { pinned = null; tip.classList.remove('pinned'); hideTip(); }
+$('gantt').addEventListener('click', function (e) {
+  var g = e.target.closest('.row'), key = g && g.getAttribute('data-key');
+  if (!key || !st.tasks[key]) return unpin();
+  e.stopPropagation();
+  pinned = key; tip.classList.add('pinned'); showTip(e, taskTip(st.tasks[key], true));
+});
+document.addEventListener('click', function (e) { if (pinned && !tip.contains(e.target)) unpin(); });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && pinned) unpin(); });
 $('gantt').addEventListener('mousemove', function (e) {
+  if (pinned) return;
   var g = e.target.closest('.row');
   var key = g && g.getAttribute('data-key');
   if (!key) { if (hover && hover.type === 'task') { hover = null; applyHighlight(); } hideTip(); return; }
   if (!hover || hover.key !== key) { hover = { type: 'task', key: key }; applyHighlight(); }
   showTip(e, taskTip(st.tasks[key]));
 });
-$('gantt').addEventListener('mouseleave', function () { hover = null; applyHighlight(); hideTip(); });
+$('gantt').addEventListener('mouseleave', function () { hover = null; applyHighlight(); if (!pinned) hideTip(); });
 
 /* ---------- agents ---------- */
 function renderAgents() {
   var html = [];
   var mainTasks = Core.missionTasks(st, curMission()).filter(function (t) { var o = ownerOf(t); return o && o.key === 'main' && t.status === 'in_progress'; });
   html.push('<div class="agent" style="--c:#e6edf3" data-agent="main"><div class="hd"><span class="lamp ' + (st.meta.status === 'active' ? 'ok pulse' : st.meta.status === 'idle' ? 'warn' : '') + '"></span><span class="ty">MAIN</span><span class="st ' + (st.meta.status === 'active' ? 'run' : '') + '">' + esc((st.meta.status || '').toUpperCase()) + '</span></div>' +
-    '<div class="ds">Orchestrator · ' + st.tools + ' tool calls</div>' +
+    '<div class="ds">Orchestrator · ' + st.tools + ' tool calls' + usageTxt(st.mainUsage) + '</div>' +
     (st.mainLast ? '<div class="ln">↳ ' + esc(st.mainLast) + '</div>' : '') +
     (mainTasks.length ? '<div>' + mainTasks.map(function (t) { return '<span class="chip run">#' + esc(t.id) + ' ' + esc(Core.trunc(t.subject, 26)) + '</span>'; }).join('') + '</div>' : '') + '</div>');
   var keys = st.agentOrder.slice().sort(function (a, b) {
@@ -482,10 +505,10 @@ function renderAgents() {
       '<div class="ds" title="' + esc(a.desc) + '">' + esc(a.desc) + '</div>' +
       (a.lastTool ? '<div class="ln" title="' + esc(a.lastTool) + '">↳ ' + esc(a.lastTool) + '</div>' : '') +
       '<div>' + a.tasks.map(function (tk) { var t = st.tasks[tk]; if (!t) return ''; return '<span class="chip ' + (t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'run' : '') + '">#' + esc(t.id) + ' ' + esc(Core.trunc(t.subject, 26)) + '</span>'; }).join('') +
-      (a.tools ? '<span class="chip">' + a.tools + ' calls</span>' : '') + '</div></div>');
+      (a.tools ? '<span class="chip">' + a.tools + ' calls' + usageTxt(a.usage) + '</span>' : a.usage ? '<span class="chip">' + usageTxt(a.usage).slice(3) + '</span>' : '') + '</div></div>');
   });
   if (!keys.length) html.push('<div class="empty" style="padding:24px 10px">NO AGENTS DEPLOYED<br>sub-agents appear here when Claude delegates</div>');
-  $('agents').innerHTML = html.join('');
+  $('agents').innerHTML = th(html.join(''));
 }
 $('agents').addEventListener('mouseover', function (e) {
   var c = e.target.closest('[data-agent]'); var k = c && c.getAttribute('data-agent');
@@ -503,13 +526,17 @@ function renderLog() {
   var lines = st.log.slice(-300).map(function (l) {
     return '<div class="l k-' + l.kind + '"><span class="tm">' + hhmmss(l.t) + '</span><span class="who" style="color:' + color(l.who) + '">' + esc(whoName(l.who)) + '</span><span class="tx" title="' + esc(l.text) + '">' + esc(l.text) + '</span></div>';
   });
-  el.innerHTML = lines.join('') || '<div class="empty">NO TRAFFIC YET</div>';
+  el.innerHTML = th(lines.join('')) || '<div class="empty">NO TRAFFIC YET</div>';
   if (atBottom) el.scrollTop = el.scrollHeight;
 }
 
 /* ---------- loop ---------- */
 function renderAll() { renderTop(); renderGantt(); renderAgents(); renderLog(); }
 var hangarMode = false;
+var mq = matchMedia('(prefers-color-scheme: light)');
+setTheme(localStorage.getItem('cockpit-theme') || (mq.matches ? 'light' : 'dark'));
+mq.addEventListener('change', function (e) { if (!localStorage.getItem('cockpit-theme')) setTheme(e.matches ? 'light' : 'dark'); });
+$('theme-btn').addEventListener('click', function () { var t = theme === 'light' ? 'dark' : 'light'; localStorage.setItem('cockpit-theme', t); setTheme(t); });
 function frame() { if (dirty && !hangarMode) { dirty = false; renderAll(); } requestAnimationFrame(frame); }
 setInterval(function () { if (hangarMode) return; renderClock(); if (st.meta.status === 'active' || st.meta.status === 'waiting') dirty = true; }, 1000);
 window.addEventListener('resize', function () { dirty = true; });

@@ -114,9 +114,9 @@ function broadcastHangar() {
 // that every page replays only ever holds shapes core.js knows.
 const KINDS = new Set(['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
   'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start']);
-const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks']);
+const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks', 'agents']);
 
-// Keep scalar fields; keep arrays only where an event carries a list (todo items are flat objects).
+// Keep scalar fields; keep arrays only where an event carries a list (items are flat objects of strings/numbers).
 function clean(ev) {
   if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return null;
   if (typeof ev.sid !== 'string' || !KINDS.has(ev.kind)) return null;
@@ -125,7 +125,7 @@ function clean(ev) {
     if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) out[k] = v;
     else if (LISTS.has(k) && Array.isArray(v)) {
       out[k] = v.filter(x => typeof x === 'string' || (x && typeof x === 'object' && !Array.isArray(x)))
-        .map(x => typeof x === 'string' ? x : Object.fromEntries(Object.entries(x).filter(([, y]) => typeof y === 'string')));
+        .map(x => typeof x === 'string' ? x : Object.fromEntries(Object.entries(x).filter(([, y]) => y === null || typeof y === 'string' || (typeof y === 'number' && isFinite(y)))));
     }
   }
   return out;

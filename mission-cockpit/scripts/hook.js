@@ -112,7 +112,8 @@ function normalize(input, mode) {
     if (TASK_TOOLS.has(name)) return null;
     const file = ti.file_path || ti.notebook_path;
     const e = { kind: 'tool', name: name.startsWith('mcp__') ? name.split('__').slice(1).join(':') : name,
-      summary: trunc(summarize(name, ti, cwd), 160), file: /Write|Edit/.test(name) ? rel(file, cwd) : null, id, agent };
+      summary: trunc(summarize(name, ti, cwd), 160), file: /Write|Edit/.test(name) ? rel(file, cwd) : null,
+      path: /^(Read|NotebookRead)$/.test(name) && file ? rel(file, cwd) : undefined, id, agent };
     if (failed) { e.ok = false; e.error = error; }
     return e;
   }
@@ -177,8 +178,10 @@ function subagentTranscripts(transcriptPath) {
 // ponytail: rereads whole files on every Stop; tail from a saved offset if transcripts get huge.
 function readUsage(transcriptPath) {
   if (!transcriptPath) return null;
-  const byId = new Map();
+  const byId = new Map(); // message id -> [msg, agent id or null for main]
   for (const f of [transcriptPath].concat(subagentTranscripts(transcriptPath))) {
+    const m = /agent-(.+)\.jsonl$/.exec(path.basename(f));
+    const agent = f === transcriptPath ? null : (m ? m[1] : path.basename(f));
     let text;
     try { text = fs.readFileSync(f, 'utf8'); } catch (e) { continue; } // removed mid-read: count what's left
     for (const line of text.split('\n')) {
@@ -186,23 +189,37 @@ function readUsage(transcriptPath) {
       let j;
       try { j = JSON.parse(line); } catch (e) { continue; } // a line still being written
       const msg = j && j.message;
-      if (j.type === 'assistant' && msg && msg.usage) byId.set(msg.id || j.uuid, msg);
+      if (j.type === 'assistant' && msg && msg.usage) byId.set(msg.id || j.uuid, [msg, agent]);
     }
   }
   if (!byId.size) return null;
   const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+  const per = new Map(); // agent id -> {id, tokens, cost}
   let priced = true;
-  for (const msg of byId.values()) {
+  for (const [msg, agent] of byId.values()) {
     const u = msg.usage, cc = u.cache_creation || {};
     const w = u.cache_creation_input_tokens || 0, w1h = cc.ephemeral_1h_input_tokens || 0;
+    const tokens = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_input_tokens || 0) + w;
     tot.input += u.input_tokens || 0; tot.output += u.output_tokens || 0;
     tot.cacheRead += u.cache_read_input_tokens || 0; tot.cacheWrite += w;
     const p = priceFor(msg.model);
-    if (!p) { priced = false; continue; }
-    tot.cost += ((u.input_tokens || 0) * p[0] + (u.output_tokens || 0) * p[1] + (u.cache_read_input_tokens || 0) * p[2]
-      + (w - w1h) * p[0] * 1.25 + w1h * p[0] * 2) / 1e6;
+    const cost = p ? ((u.input_tokens || 0) * p[0] + (u.output_tokens || 0) * p[1] + (u.cache_read_input_tokens || 0) * p[2]
+      + (w - w1h) * p[0] * 1.25 + w1h * p[0] * 2) / 1e6 : null;
+    if (cost == null) priced = false; else tot.cost += cost;
+    if (agent) {
+      const a = per.get(agent) || { id: agent, tokens: 0, cost: 0 };
+      a.tokens += tokens;
+      a.cost = a.cost == null || cost == null ? null : a.cost + cost;
+      per.set(agent, a);
+    }
   }
   tot.cost = priced ? Math.round(tot.cost * 10000) / 10000 : null;
+  tot.agents = [...per.values()].map(a => {
+    let desc = '';
+    try { desc = JSON.parse(fs.readFileSync(path.join(path.dirname(transcriptPath), path.basename(transcriptPath, '.jsonl'), 'subagents', 'agent-' + a.id + '.meta.json'), 'utf8')).description || ''; }
+    catch (e) { desc = ''; } // no meta file: match by id only
+    return { id: a.id, desc, tokens: a.tokens, cost: a.cost == null ? null : Math.round(a.cost * 10000) / 10000 };
+  });
   return tot;
 }
 

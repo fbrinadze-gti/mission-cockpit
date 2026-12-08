@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: '0 6 * * 1'   # Mondays 06:00 UTC: the macOS check
   workflow_dispatch:
 
 permissions:
@@ -29,10 +27,10 @@ jobs:
       - run: npm test
 
   # GitHub's macOS runners are often out of capacity, and a queued job holds a push's run open for
-  # hours. So macOS runs weekly and on demand (Actions > CI > Run workflow), never on pushes or PRs.
+  # hours. So macOS runs only on demand (Actions > CI > Run workflow), never on pushes or PRs.
   test-macos:
     name: Test (macos-latest, Node 22, best effort)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 10
     continue-on-error: true

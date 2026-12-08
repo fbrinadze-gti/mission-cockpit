@@ -6,7 +6,7 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 
 ### Added
 - **Waiting on you.** Permission prompts and questions (Claude Code's `Notification` hook, blocking types only) show an amber banner with a timer, a blinking status and "⚠ Waiting" in the tab title. The hangar shows it too.
-- **Stalled tasks.** An in-progress task with no activity from its owner for 5 minutes, while Claude is working, gets a red outline, a "STALLED" label and a KPI tile. Waiting on you or a stopped session doesn't count.
+- **Stalled tasks.** An in-progress task with no activity from its owner for 5 minutes, while Claude is working, gets a red outline, a "STALLED" label and a KPI tile. Waiting on you or a stopped session doesn't count. A call still running (an async `PreToolUse` hook records its start) keeps the task busy, so a long build isn't flagged; after 30 minutes it's treated as hung.
 - **Failures.** Failed tool calls (`PostToolUseFailure`) get a red marker on the Gantt and a red line in Comms; a sub-agent that errors shows FAILED. Interrupts (Esc) don't count, and failed edits don't count as changed files.
 - **Context compaction** (`PreCompact`) leaves a violet marker on the Gantt.
 - **Tokens and cost** per mission. On each Stop the hook adds up usage from the session transcript and its sub-agents' transcripts, counting each message once, and prices it at API list prices.

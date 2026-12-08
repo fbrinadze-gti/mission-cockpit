@@ -112,7 +112,7 @@ flowchart LR
 
 | Part | What it does |
 |---|---|
-| `hooks/hooks.json` | Listens to `SessionStart`, `UserPromptSubmit`, `Pre/PostToolUse` (TaskCreate, TaskUpdate, TodoWrite, Agent), `SubagentStart/Stop`, `Stop` and `SessionEnd`. Every other tool call, `PostToolUseFailure`, `Notification` (blocking prompts only) and `PreCompact` go through **async** hooks, so Claude never waits for them. On `Stop` the hook adds up token usage from the session transcript. |
+| `hooks/hooks.json` | Listens to `SessionStart`, `UserPromptSubmit`, `Pre/PostToolUse` (TaskCreate, TaskUpdate, TodoWrite, Agent), `SubagentStart/Stop`, `Stop` and `SessionEnd`. Every other tool call (its start and its end), `PostToolUseFailure`, `Notification` (blocking prompts only) and `PreCompact` go through **async** hooks, so Claude never waits for them. On `Stop` the hook adds up token usage from the session transcript. |
 | `scripts/hook.js` | Turns each hook payload into a small event, masks secrets and posts it. Starts the server if it isn't running. Always exits 0, so it can never block or break Claude. |
 | `scripts/server.js` | Keeps one event log per session, saves it to disk, streams it to open pages and opens the browser. |
 | `web/core.js` | One reducer that turns events into state. The server and the page both run it, so they always agree. |

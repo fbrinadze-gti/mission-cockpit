@@ -59,6 +59,49 @@ test("a task owned by a running sub-agent goes by that agent's activity", () => 
   assert.equal(Core.isStalled(st, st.tasks['1:1'], later - 10 + Core.STALL_MS + 1), true);
 });
 
+test('a call still running keeps the task busy, until it looks hung', () => {
+  const st = Core.createState();
+  apply(st, 0, { kind: 'task_create', id: '1', subject: 'Build' });
+  apply(st, 1000, { kind: 'task_update', id: '1', status: 'in_progress' });
+  apply(st, 2000, { kind: 'tool_start', id: 'tu1' }); // a 10-minute build starts
+  const tk = st.tasks['1:1'];
+  assert.equal(Core.isStalled(st, tk, 2000 + Core.STALL_MS * 2), false);
+  assert.equal(Core.isStalled(st, tk, 2000 + Core.HUNG_MS + 1), true);
+  apply(st, 3000, { kind: 'tool', name: 'Bash', summary: 'npm run build', id: 'tu1' });
+  assert.equal(Core.busySince(st, tk), null);
+  assert.equal(Core.isStalled(st, tk, 3000 + Core.STALL_MS + 1), true);
+});
+
+test('a call that finishes before its start arrives is not left open', () => {
+  const st = Core.createState();
+  apply(st, 1000, { kind: 'tool', name: 'Read', summary: 'a', id: 'tu2' });
+  apply(st, 1001, { kind: 'tool_start', id: 'tu2' });
+  assert.deepEqual(st.openTools, {});
+  assert.deepEqual(st.doneTools, {});
+});
+
+test("a sub-agent's running call doesn't keep the main agent's task busy", () => {
+  const st = Core.createState();
+  apply(st, 0, { kind: 'task_create', id: '1', subject: 'Docs' });
+  apply(st, 100, { kind: 'task_update', id: '1', status: 'in_progress' });
+  apply(st, 200, { kind: 'agent_launch', type: 'Explore', desc: 'Look around' });
+  apply(st, 300, { kind: 'agent_start', agent_id: 'ag', agent_type: 'Explore' });
+  apply(st, 400, { kind: 'tool_start', id: 'tu3', agent: 'ag' });
+  assert.equal(Core.isStalled(st, st.tasks['1:1'], 400 + Core.STALL_MS + 1), true);
+  apply(st, 500, { kind: 'agent_stop', agent_id: 'ag', agent_type: 'Explore' });
+  assert.deepEqual(st.openTools, {});
+});
+
+test('Stop clears calls that never reported back, and a late tool_start keeps "waiting"', () => {
+  const st = Core.createState();
+  apply(st, 1000, { kind: 'tool_start', id: 'denied' });
+  apply(st, 1100, { kind: 'waiting', text: 'permission' });
+  apply(st, 1101, { kind: 'tool_start', id: 'late' }); // async hooks can arrive out of order
+  assert.equal(st.meta.status, 'waiting');
+  apply(st, 2000, { kind: 'stop' });
+  assert.deepEqual(st.openTools, {});
+});
+
 test('failed tools and agents are marked on the timeline; failed edits do not count as changed files', () => {
   const st = Core.createState();
   apply(st, 1000, { kind: 'agent_launch', type: 'Explore', desc: 'Map code' });
@@ -101,6 +144,11 @@ test('the hook turns the new Claude Code events into cockpit events', () => {
   const agentFail = normalize({ ...base, hook_event_name: 'PostToolUseFailure', tool_name: 'Agent', tool_input: { description: 'Backend' }, error: 'boom' }, 'activity');
   assert.deepEqual([agentFail.kind, agentFail.ok], ['agent_result', false]);
   assert.equal(normalize({ ...base, hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: {}, error: 'x', is_interrupt: true }, 'activity'), null);
+
+  assert.deepEqual(normalize({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'tu9', tool_input: {} }, 'activity'), { kind: 'tool_start', id: 'tu9', agent: null });
+  assert.equal(normalize({ ...base, hook_event_name: 'PreToolUse', tool_name: 'TaskUpdate', tool_use_id: 'tu8', tool_input: {} }, 'activity'), null);
+  assert.equal(normalize({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {} }, 'activity'), null, 'no id, nothing to match');
+  assert.equal(normalize({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'tu9', tool_input: {} }, 'activity').id, 'tu9');
 });
 
 test('transcript usage counts each message once, includes sub-agents, and prices known models', () => {

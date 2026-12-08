@@ -101,6 +101,9 @@ function normalize(input, mode) {
   const cwd = input.cwd;
 
   if (MODE === 'activity') {
+    const id = input.tool_use_id || null;
+    // A call starting, so a long command (a 10-minute build) reads as busy, not stalled.
+    if (ev === 'PreToolUse') return name && id && !TASK_TOOLS.has(name) ? { kind: 'tool_start', id, agent } : null;
     const failed = ev === 'PostToolUseFailure';
     if ((ev !== 'PostToolUse' && !failed) || !name) return null;
     if (failed && input.is_interrupt) return null; // the operator pressed Esc: not an error
@@ -109,7 +112,7 @@ function normalize(input, mode) {
     if (TASK_TOOLS.has(name)) return null;
     const file = ti.file_path || ti.notebook_path;
     const e = { kind: 'tool', name: name.startsWith('mcp__') ? name.split('__').slice(1).join(':') : name,
-      summary: trunc(summarize(name, ti, cwd), 160), file: /Write|Edit/.test(name) ? rel(file, cwd) : null, agent };
+      summary: trunc(summarize(name, ti, cwd), 160), file: /Write|Edit/.test(name) ? rel(file, cwd) : null, id, agent };
     if (failed) { e.ok = false; e.error = error; }
     return e;
   }

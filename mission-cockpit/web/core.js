@@ -30,7 +30,9 @@
       marks: [],           // [{t, kind:'err'|'compact', text}] drawn on the Gantt time axis
       waiting: null,       // {t, text} while Claude waits on the operator
       usage: null,         // session totals so far: {input, output, cacheRead, cacheWrite, cost}
-      mainLastAt: null     // last tool call by the main agent
+      mainLastAt: null,    // last tool call by the main agent
+      openTools: {},       // tool_use_id -> {t, who}: calls started and not yet finished
+      doneTools: {}        // tool_use_id -> 1: finished before its start arrived (async hooks race)
     };
   }
 
@@ -134,7 +136,7 @@
     return ag;
   }
 
-  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1 };
+  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1 };
   var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
 
   function apply(st, ev) {
@@ -235,6 +237,7 @@
       }
       case 'agent_stop': {
         var sk = agentKeyFor(st, ev.agent_id);
+        if (sk) for (var oid in st.openTools) if (st.openTools[oid].who === sk) delete st.openTools[oid];
         if (sk) {
           var sa = st.agents[sk];
           if (sa.status !== 'done') { sa.status = 'done'; sa.stopped = t; pushLog(st, t, sk, 'agent', 'RETURN ' + sa.type.toUpperCase() + ' — ' + trunc(sa.desc, 80)); }
@@ -256,7 +259,14 @@
         }
         break;
       }
+      case 'tool_start': {
+        if (!ev.id) break;
+        if (st.doneTools[ev.id]) { delete st.doneTools[ev.id]; break; }
+        st.openTools[ev.id] = { t: t, who: who };
+        break;
+      }
       case 'tool': {
+        if (ev.id) { if (st.openTools[ev.id]) delete st.openTools[ev.id]; else st.doneTools[ev.id] = 1; }
         st.tools += 1;
         if (ev.file && ev.ok !== false) st.files[ev.file] = t;
         if (who !== 'main' && st.agents[who]) { st.agents[who].tools += 1; st.agents[who].lastTool = ev.name + ' ' + (ev.summary || ''); st.agents[who].lastAt = t; }
@@ -284,6 +294,8 @@
       case 'stop': {
         if (st.meta.status !== 'ended') st.meta.status = 'idle';
         st.waiting = null;
+        // Denied or interrupted calls never report back; at the end of a turn nothing is running.
+        st.openTools = {}; st.doneTools = {};
         pushLog(st, t, 'main', 'sys', 'STANDING BY — waiting for operator');
         break;
       }
@@ -303,20 +315,39 @@
 
   var STALL_MS = 5 * 60e3;
 
+  var HUNG_MS = 30 * 60e3;
+
+  // Who is working on this task: its sub-agent while that agent runs, otherwise the main agent.
+  function ownerKey(st, tk) {
+    var ag = tk.agentKey && st.agents[tk.agentKey];
+    return ag && ag.status === 'running' ? ag.key : 'main';
+  }
+
   // When did whoever is working on this task last do something?
   function lastActivity(st, tk) {
-    var ag = tk.agentKey && st.agents[tk.agentKey];
-    if (ag && ag.status === 'running') return Math.max(ag.lastAt || 0, ag.started || 0, tk.started || 0);
+    var k = ownerKey(st, tk), ag = st.agents[k];
+    if (k !== 'main') return Math.max(ag.lastAt || 0, ag.started || 0, tk.started || 0);
     return Math.max(st.mainLastAt || 0, tk.started || 0);
   }
 
+  // Start time of the owner's oldest call still running, or null.
+  function busySince(st, tk) {
+    var k = ownerKey(st, tk), since = null;
+    for (var id in st.openTools) {
+      var o = st.openTools[id];
+      if (o.who === k && (since == null || o.t < since)) since = o.t;
+    }
+    return since;
+  }
+
   // An in-progress task that has gone quiet for too long. `now` is passed in so tests and
-  // replays can control the clock.
-  // Only while Claude is actually working: waiting on the operator is their hold-up, and after
-  // Stop an in-progress task is just unfinished. ponytail: a single long tool call (a 10-minute
-  // build) reads as stalled, because only finished tool calls count as activity.
+  // replays can control the clock. Only while Claude is actually working: waiting on the
+  // operator is their hold-up, and after Stop an in-progress task is just unfinished.
+  // A call still running (a 10-minute build) counts as busy, up to HUNG_MS; past that it's hung.
   function isStalled(st, tk, now) {
     if (tk.status !== 'in_progress' || st.meta.status !== 'active') return false;
+    var busy = busySince(st, tk);
+    if (busy != null) return now - busy > HUNG_MS;
     return now - lastActivity(st, tk) > STALL_MS;
   }
 
@@ -440,6 +471,6 @@
     return E;
   }
 
-  return { createState: createState, apply: apply, summary: summary, isBlocked: isBlocked, isStalled: isStalled, lastActivity: lastActivity, STALL_MS: STALL_MS,
+  return { createState: createState, apply: apply, summary: summary, isBlocked: isBlocked, isStalled: isStalled, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, missionUsage: missionUsage, demoScript: demoScript, trunc: trunc };
 });

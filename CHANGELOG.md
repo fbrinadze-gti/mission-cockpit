@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.2.1] - 2026-12-08
+
+### Fixed
+- Header cells overlapped when the window was narrower than the header (the 1.2.0 ETA cell made that common): the ETA dash sat on the mission clock and the session picker covered STATUS. Now only the mission title, project, branch and session picker shrink (truncating); the clock, ETA and status keep their width.
+
 ## [1.2.0] - 2026-12-08
 
 ### Added

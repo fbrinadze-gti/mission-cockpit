@@ -39,7 +39,9 @@ button,select{font:inherit;color:inherit}
 .lamp.demo{background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
 .pulse{animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
-#top .mission{flex:1 1 auto}
+/* Only the mission title and project/branch give up width (they truncate); clock, ETA and status keep theirs. */
+#top>div{flex-shrink:0} #top .mission{flex:1 1 auto} #top .hide-sm,#top #picker-cell{flex-shrink:1} #picker{min-width:80px;flex:0 1 auto}
+#top .lbl{white-space:nowrap}
 #mission-name{font-size:14px;color:var(--hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .val{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
 #clock{font-size:18px;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}

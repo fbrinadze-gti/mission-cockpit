@@ -32,12 +32,28 @@ function hook(payload, mode = '--tasks') {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-let server;
+let server, TOKEN;
 test.before(async () => {
   server = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
-  for (let i = 0; i < 40; i++) { try { await req('GET', '/api/health'); return; } catch (_) { await sleep(100); } }
+  for (let i = 0; i < 40; i++) {
+    try { await req('GET', '/api/health'); TOKEN = fs.readFileSync(path.join(DIR, 'token'), 'utf8'); return; }
+    catch (_) { await sleep(100); }
+  }
   throw new Error('server did not start');
 });
+
+// A stand-in for whatever else might hold the port. Records every request it gets.
+async function impostor(reply) {
+  const seen = [];
+  const s = http.createServer((q, r) => { seen.push(q.method + ' ' + q.url.split('?')[0]); r.end(JSON.stringify(reply)); });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  return { seen, port: s.address().port, close: () => s.close() };
+}
+function hookAt(port, payload) {
+  const c = spawn(process.execPath, [HOOK, '--tasks'], { env: { ...env, COCKPIT_PORT: String(port) } });
+  return new Promise(r => { c.on('close', r); c.stdin.end(JSON.stringify(payload)); });
+}
+const PROMPT = { session_id: 's', hook_event_name: 'UserPromptSubmit', prompt: 'secret plan' };
 test.after(() => { server && server.kill(); fs.rmSync(DIR, { recursive: true, force: true }); });
 
 test('health and page are served', async () => {
@@ -50,6 +66,22 @@ test('health and page are served', async () => {
 test('events without the x-cockpit header are refused', async () => {
   const r = await req('POST', '/api/event', { sid: 'x', kind: 'prompt', text: 'hi' });
   assert.equal(r.status, 403);
+  // The old fixed header value no longer works; only the token does.
+  assert.equal((await req('POST', '/api/event', { sid: 'x', kind: 'prompt', text: 'hi' }, { 'x-cockpit': '1' })).status, 403);
+  assert.equal((await req('POST', '/api/event', { sid: 'x', kind: 'prompt', text: 'hi' }, { 'x-cockpit': TOKEN })).status, 200);
+});
+
+test('health answers a nonce with HMAC(token, nonce)', async () => {
+  const cfg = require('../mission-cockpit/scripts/config');
+  const h = JSON.parse((await req('GET', '/api/health?nonce=abc')).body);
+  assert.equal(h.proof, cfg.proof(TOKEN, 'abc'));
+  assert.equal(JSON.parse((await req('GET', '/api/health')).body).proof, undefined);
+});
+
+test('port 80 accepts a Host without a port', () => {
+  const { allowedHosts } = require('../mission-cockpit/scripts/config');
+  assert.ok(allowedHosts(80).has('127.0.0.1') && allowedHosts(80).has('localhost:80'));
+  assert.ok(!allowedHosts(47777).has('localhost') && allowedHosts(47777).has('localhost:47777'));
 });
 
 test('requests for another Host are refused (DNS rebinding)', async () => {
@@ -59,7 +91,7 @@ test('requests for another Host are refused (DNS rebinding)', async () => {
 });
 
 test('unknown event kinds are refused and nested fields dropped', async () => {
-  const h = { 'x-cockpit': '1' };
+  const h = { 'x-cockpit': TOKEN };
   assert.equal(JSON.parse((await req('POST', '/api/event', { sid: 'k', kind: 'evil', text: 'x' }, h)).body).ok, false);
   assert.equal(JSON.parse((await req('POST', '/api/event', { sid: 'k', kind: 'prompt', text: 'ok', extra: { a: 1 } }, h)).body).ok, true);
   const s = await new Promise(resolve => {
@@ -72,14 +104,24 @@ test('unknown event kinds are refused and nested fields dropped', async () => {
 });
 
 test('the hook sends nothing to a port held by another program', async () => {
-  const seen = [];
-  const other = http.createServer((q, r) => { seen.push(q.method + ' ' + q.url); r.end('{"app":"something-else"}'); });
-  await new Promise(r => other.listen(0, '127.0.0.1', r));
-  const c = spawn(process.execPath, [HOOK, '--tasks'], { env: { ...env, COCKPIT_PORT: String(other.address().port) } });
-  const code = await new Promise(r => { c.on('close', r); c.stdin.end(JSON.stringify({ session_id: 's', hook_event_name: 'UserPromptSubmit', prompt: 'secret plan' })); });
-  other.close();
-  assert.equal(code, 0);
-  assert.deepEqual(seen, ['GET /api/health']);
+  const o = await impostor({ app: 'something-else' });
+  assert.equal(await hookAt(o.port, PROMPT), 0);
+  o.close();
+  assert.deepEqual(o.seen, ['GET /api/health']);
+});
+
+test('the hook sends nothing to an impostor claiming to be the cockpit', async () => {
+  const o = await impostor({ app: 'mission-cockpit', proof: 'f'.repeat(64) });
+  assert.equal(await hookAt(o.port, PROMPT), 0);
+  o.close();
+  assert.deepEqual(o.seen, ['GET /api/health']);
+});
+
+test('a pre-1.0.2 cockpit (no proof) is asked to stop, and gets no event', async () => {
+  const o = await impostor({ app: 'mission-cockpit' });
+  assert.equal(await hookAt(o.port, PROMPT), 0);
+  o.close();
+  assert.deepEqual(o.seen, ['GET /api/health', 'POST /api/shutdown']);
 });
 
 test('hooks feed a session end to end and report the page opening once', async () => {

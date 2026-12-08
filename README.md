@@ -130,8 +130,8 @@ Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js
 ## Privacy and safety
 
 - **Local only.** The server binds to `127.0.0.1` and nothing leaves your machine.
-- **Only the plugin can post events.** Events need an `x-cockpit` header, which a web page can't send to another site. Requests addressed to any host other than `127.0.0.1` or `localhost` are refused, which blocks DNS-rebinding pages, and events of unknown kinds are dropped.
-- **Nothing goes to a stranger on the port.** Before sending, the hook checks that the port answers as Mission Cockpit. If another program holds it, the hook sends nothing.
+- **Only the plugin can post events.** Each event carries a random token that the server writes to `~/.claude/cockpit/token`, a file only your user can read. A web page can't send it, or any custom header, to another site. Requests addressed to any host other than `127.0.0.1` or `localhost` are refused, which blocks DNS-rebinding pages, and events of unknown kinds are dropped.
+- **Nothing goes to a stranger on the port.** Before sending, the hook sends the server a random challenge, and the server must answer it with an HMAC computed from the token. A program that holds the port without the token gets nothing, even if it claims to be Mission Cockpit.
 - **Secrets are masked.** Tokens, keys and passwords in shell commands are hidden before they're stored.
 - **Bounded.** It keeps 14 days of history and stops itself after 8 quiet hours.
 - **Fail-safe.** If anything goes wrong, the hooks exit quietly and Claude carries on.

@@ -1,6 +1,6 @@
 {
   "name": "mission-cockpit",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Mission control for Claude Code: a live Gantt of tasks, dependencies and sub-agents that opens when Claude starts building.",
   "license": "MIT",

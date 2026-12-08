@@ -48,7 +48,7 @@ Environment variables, or `~/.claude/cockpit/config.json` with the same keys in 
 - `COCKPIT_NO_BROWSER=1` never launches a browser; the page still works at the URL
 - `COCKPIT_DISABLE=1` turns the hooks off for one session
 
-Session history is kept in `~/.claude/cockpit/sessions/` for 14 days. The server listens on 127.0.0.1 only, accepts events only with the `x-cockpit` header, masks obvious secrets in shell commands, and shuts itself down after 8 quiet hours.
+Session history is kept in `~/.claude/cockpit/sessions/` for 14 days. The server listens on 127.0.0.1 only, accepts events only with its per-run token (`~/.claude/cockpit/token`), masks obvious secrets in shell commands, and shuts itself down after 8 quiet hours.
 
 ## Troubleshooting
 

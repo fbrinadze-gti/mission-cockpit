@@ -2,6 +2,17 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.0.2] - 2026-12-08
+
+### Security
+- Each server run writes a random token to `~/.claude/cockpit/token`, readable only by your user, and POSTs must carry it. This replaces the fixed `x-cockpit: 1` header.
+- Before sending, the hook and CLI challenge the server with a fresh nonce and check the reply is `HMAC(token, nonce)`. A program holding the port without the token gets no prompts or commands, even if it claims to be Mission Cockpit.
+- On port 80, `Host` headers without a port are accepted, because browsers and Node drop `:80`.
+
+### Changed
+- A running 1.0.0 or 1.0.1 server is asked to shut down on the first hook or CLI call, and 1.0.2 takes its place. One event is dropped during the switch.
+- `cli.js stop` leaves the port alone if the program holding it isn't this cockpit.
+
 ## [1.0.1] - 2026-12-08
 
 ### Security

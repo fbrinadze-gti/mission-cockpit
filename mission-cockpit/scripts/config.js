@@ -3,15 +3,39 @@
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 
 const dir = process.env.COCKPIT_DIR || path.join(os.homedir(), '.claude', 'cockpit');
 let file = {};
 try { file = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')); } catch (_) {}
 
+const port = Number(process.env.COCKPIT_PORT || file.port || 47777);
+
+// Shared secret: the running server writes a fresh token here (readable by this user only).
+// The hook and CLI check the server knows it before sending anything, then use it to post.
+const tokenFile = path.join(dir, 'token');
+function readToken() {
+  try { return fs.readFileSync(tokenFile, 'utf8').trim() || null; }
+  catch (e) { return null; } // missing or unreadable: callers treat the server as unverified and send nothing
+}
+function proof(token, nonce) { return crypto.createHmac('sha256', token).update(String(nonce)).digest('hex'); }
+function sameSecret(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+// Host headers the server answers. Clients omit the port when it's 80.
+function allowedHosts(p) {
+  const names = ['127.0.0.1', 'localhost', '[::1]'];
+  return new Set(names.map(n => `${n}:${p}`).concat(p === 80 ? names : []));
+}
+
 module.exports = {
   dir,
   host: '127.0.0.1',
-  port: Number(process.env.COCKPIT_PORT || file.port || 47777),
+  port,
+  tokenFile, readToken, proof, sameSecret, allowedHosts,
   // first-task: open when Claude starts building (first task or agent of a feature)
   // session:    open as soon as a Claude Code session starts
   // never:      don't open; visit the URL yourself or run /cockpit

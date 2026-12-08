@@ -10,6 +10,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 const cfg = require('./config');
 
 let MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
@@ -131,11 +132,11 @@ function normalize(input, mode) {
   return null;
 }
 
-function call(method, p, ev) {
+function call(method, p, ev, auth) {
   return new Promise((resolve, reject) => {
     const body = ev ? JSON.stringify(ev) : '';
     const req = http.request({ host: cfg.host, port: cfg.port, path: p, method, timeout: 1200,
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-cockpit': '1' } }, res => {
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-cockpit': auth || '' } }, res => {
       let d = '';
       res.on('data', c => (d += c));
       res.on('end', () => { try { resolve(JSON.parse(d)); } catch (_) { resolve({}); } });
@@ -146,12 +147,22 @@ function call(method, p, ev) {
   });
 }
 
-// Prompts and commands only go to the port once it answers as the cockpit. If another program
-// holds the port, send nothing. Connection errors still throw, so the caller can start the server.
+// Prompts and commands only go to the port once it proves it holds our token: it must answer a
+// fresh nonce with HMAC(token, nonce). Anything else gets nothing. Connection errors still throw,
+// so the caller can start the server.
 async function post(ev) {
-  const h = await call('GET', '/api/health');
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const h = await call('GET', '/api/health?nonce=' + nonce);
   if (h.app !== 'mission-cockpit') return {};
-  return call('POST', '/api/event', ev);
+  if (!h.proof) {
+    // A cockpit from before 1.0.2 (no proofs). Ask it to stop so this version can take the port;
+    // the request carries no data, so it's harmless if an impostor gets it. This event is dropped.
+    await call('POST', '/api/shutdown', null, '1');
+    return {};
+  }
+  const token = cfg.readToken();
+  if (!token || !cfg.sameSecret(h.proof, cfg.proof(token, nonce))) return {};
+  return call('POST', '/api/event', ev, token);
 }
 
 function startServer() {

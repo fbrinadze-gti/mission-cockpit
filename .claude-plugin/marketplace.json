@@ -1,7 +1,8 @@
 {
   "name": "mission-cockpit-local",
   "owner": {
-    "name": "Golden Touch"
+    "name": "fbrinadze-gti",
+    "url": "https://github.com/fbrinadze-gti"
   },
   "plugins": [
     {

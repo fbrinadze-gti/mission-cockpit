@@ -1,0 +1,45 @@
+name: Bug report
+description: Something on the cockpit is wrong, missing or crashing
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect to see, and what did you see instead? Screenshots help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Asked Claude Code to ...
+        2. The page ...
+    validations:
+      required: true
+  - type: input
+    id: cc
+    attributes:
+      label: Claude Code version
+      placeholder: "claude --version"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [macOS, Windows, Linux, WSL, Other]
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version
+      placeholder: "node --version"
+  - type: textarea
+    id: log
+    attributes:
+      label: Server log or session file
+      description: Paste from ~/.claude/cockpit/server.log, or attach the newest file in ~/.claude/cockpit/sessions/. Remove anything private first.
+      render: text

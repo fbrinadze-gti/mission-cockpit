@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea to discuss
+    url: https://github.com/fbrinadze-gti/mission-cockpit/discussions
+    about: Ask questions and share how you use Mission Cockpit
+  - name: Security issue
+    url: https://github.com/fbrinadze-gti/mission-cockpit/security/advisories/new
+    about: Please report security problems privately

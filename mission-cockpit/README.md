@@ -10,20 +10,16 @@ A live command-and-control page for Claude Code. When Claude starts building som
 
 ## Install
 
-Needs Node 18 or later on your PATH (Claude Code already needs it). Unzip this folder anywhere, then in Claude Code:
+Needs Node 18 or later on your PATH (Claude Code already needs it). In Claude Code:
 
 ```
-/plugin marketplace add /path/to/cockpit-marketplace
+/plugin marketplace add fbrinadze-gti/mission-cockpit
 /plugin install mission-cockpit@mission-cockpit-local
 ```
 
-Restart Claude Code. To try it without installing: `claude --plugin-dir /path/to/cockpit-marketplace/mission-cockpit`.
+Restart Claude Code. To see it right away, run `/cockpit demo` or `node scripts/cli.js demo` from this folder.
 
-See it right away with a scripted demo session:
-
-```
-node /path/to/cockpit-marketplace/mission-cockpit/scripts/cli.js demo
-```
+Full docs, screenshots and a live demo: https://github.com/fbrinadze-gti/mission-cockpit
 
 ## How it works
 

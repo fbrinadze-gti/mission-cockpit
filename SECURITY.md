@@ -1,0 +1,13 @@
+# Security policy
+
+Mission Cockpit runs only on your machine: the server binds to `127.0.0.1`, accepts events only with an `x-cockpit` header, and masks common secrets in shell commands before storing them.
+
+## Reporting a vulnerability
+
+Please don't open a public issue for a security problem. Instead, use GitHub's [private vulnerability reporting](https://github.com/fbrinadze-gti/mission-cockpit/security/advisories/new) for this repository.
+
+Include what you found, the steps to reproduce it and the impact. You'll get a reply within 7 days. Once a fix ships, you'll be credited in the changelog unless you'd rather not be.
+
+## Supported versions
+
+Only the latest release gets security fixes.

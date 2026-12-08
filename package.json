@@ -1,0 +1,14 @@
+{
+  "name": "mission-cockpit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mission control for Claude Code: a live Gantt of tasks, dependencies and sub-agents that opens when Claude starts building.",
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test tests/core.test.js tests/hook.test.js tests/server.test.js",
+    "demo": "node mission-cockpit/scripts/cli.js demo",
+    "start": "node mission-cockpit/scripts/cli.js open",
+    "stop": "node mission-cockpit/scripts/cli.js stop"
+  }
+}

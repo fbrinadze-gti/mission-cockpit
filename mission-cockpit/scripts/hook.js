@@ -12,12 +12,11 @@ const path = require('path');
 const { spawn } = require('child_process');
 const cfg = require('./config');
 
-const MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
+let MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
 const TASK_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite', 'Task', 'Agent', 'TaskList', 'TaskGet', 'TaskOutput', 'TaskStop']);
 const AGENT_TOOLS = new Set(['Task', 'Agent']);
 
 function done() { process.exit(0); }
-setTimeout(done, 4000).unref(); // hard stop, whatever happens
 
 function trunc(s, n) {
   if (s == null) return '';
@@ -92,7 +91,8 @@ function summarize(name, ti, cwd) {
   }
 }
 
-function normalize(input) {
+function normalize(input, mode) {
+  if (mode) MODE = mode;
   const ev = input.hook_event_name;
   const ti = input.tool_input || {};
   const name = input.tool_name;
@@ -184,4 +184,9 @@ async function main() {
   done();
 }
 
-main().catch(done);
+if (require.main === module) {
+  setTimeout(done, 4000).unref(); // hard stop, whatever happens
+  main().catch(done);
+} else {
+  module.exports = { normalize, redact, extractId, summarize, gitBranch };
+}

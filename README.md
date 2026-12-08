@@ -1,64 +1,174 @@
-# Mission Cockpit for Claude Code
+<div align="center">
 
-A live command-and-control page for Claude Code. When Claude starts building something, your browser opens a cockpit for that session that shows:
+<img src="docs/media/icon.png" width="96" alt="Mission Cockpit icon">
 
-- **Flight plan**: a Gantt chart of every task on a live timeline, with dependency arrows, a NOW line, forecast bars for work not started, and blocked tasks outlined in red. Hover a task to light up everything upstream and downstream of it.
-- **Crew**: the main agent and every sub-agent, the task each one is on, run time and last action.
-- **Comms**: a live feed of prompts, task changes, agent launches and tool calls.
-- **KPIs**: tasks, done, in flight, blocked, ready, active agents, tool calls, files changed.
-- **Missions**: each new feature in a session gets its own tab. `http://127.0.0.1:47777/` lists every session.
+# Mission Cockpit
+
+**Mission control for Claude Code.** See every task, dependency and sub-agent on a live Gantt chart that opens the moment Claude starts building.
+
+[![CI](https://github.com/fbrinadze-gti/mission-cockpit/actions/workflows/ci.yml/badge.svg)](https://github.com/fbrinadze-gti/mission-cockpit/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3ee08f.svg)](LICENSE)
+[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-ffb347.svg)](#install)
+![Node 18+](https://img.shields.io/badge/node-%E2%89%A518-4fd1ff.svg)
+![Zero dependencies](https://img.shields.io/badge/dependencies-0-a78bfa.svg)
+
+[**Live demo**](https://fbrinadze-gti.github.io/mission-cockpit/) · [Install](#install) · [How it works](#how-it-works) · [Settings](#settings) · [FAQ](#faq)
+
+<img src="docs/media/demo.gif" alt="Mission Cockpit playing a build session: tasks turn green on a Gantt chart while sub-agents pick up work in parallel" width="100%">
+
+</div>
+
+## Why
+
+Claude Code can plan a feature, fan it out to five sub-agents and finish while you get coffee. The terminal shows you a scrolling wall of text. You can't easily tell:
+
+- what's done, what's running and what's stuck,
+- which agent is working on what,
+- what is waiting on what.
+
+Mission Cockpit turns that into one screen you can glance at, like a flight controller's console.
+
+## Features
+
+<table>
+<tr>
+<td width="58%"><img src="docs/media/flight-plan.png" alt="Flight plan Gantt chart with dependency arrows"></td>
+<td>
+
+### 🛰 Flight plan
+A Gantt chart of every task on a live timeline.
+- Arrows for every dependency
+- A **NOW** line and forecast bars for work not started
+- Blocked tasks outlined in red
+- Hover a task to light up its whole chain
+
+</td>
+</tr>
+<tr>
+<td><img src="docs/media/crew.png" alt="Crew panel listing sub-agents and their tasks"></td>
+<td>
+
+### 👩‍🚀 Crew
+The main agent and every sub-agent: the task it's on, how long it's been running, its last action and its tool-call count.
+
+### 📡 Comms
+A live, color-coded feed of prompts, task changes, agent launches and tool calls.
+
+### 🗂 Missions
+Each feature you build in a session gets its own tab. All sessions are listed at `localhost:47777`.
+
+</td>
+</tr>
+</table>
+
+**It opens by itself.** No command to remember. When Claude files the first task or launches the first agent of a feature, your browser opens on that session's cockpit. If it's already open, it switches to the new mission instead of opening another tab.
+
+**Zero setup, zero dependencies.** It's plain Node, which Claude Code already needs, and everything runs on your machine.
 
 ## Install
 
-Needs Node 18 or later on your PATH (Claude Code already needs it). Unzip this folder anywhere, then in Claude Code:
+In Claude Code:
 
 ```
-/plugin marketplace add /path/to/cockpit-marketplace
+/plugin marketplace add fbrinadze-gti/mission-cockpit
 /plugin install mission-cockpit@mission-cockpit-local
 ```
 
-Restart Claude Code. To try it without installing: `claude --plugin-dir /path/to/cockpit-marketplace/mission-cockpit`.
+Restart Claude Code, then ask it to build something with a few steps. That's it.
 
-See it right away with a scripted demo session:
+<details>
+<summary>Try it first without installing</summary>
 
+```bash
+git clone https://github.com/fbrinadze-gti/mission-cockpit
+cd mission-cockpit
+npm run demo        # plays a scripted build session in your browser
+claude --plugin-dir ./mission-cockpit   # one-off session with the plugin loaded
 ```
-node /path/to/cockpit-marketplace/mission-cockpit/scripts/cli.js demo
-```
+
+</details>
 
 ## How it works
 
-```
-Claude Code ──hooks──▶ scripts/hook.js ──POST──▶ scripts/server.js (127.0.0.1:47777) ──SSE──▶ web/index.html
-                                                     │
-                                                     └── opens the browser on the first task or agent of a feature
+```mermaid
+flowchart LR
+  CC["Claude Code"] -- "hooks: session, prompt,<br/>task, agent, tool events" --> H["hook.js"]
+  H -- "POST (localhost)" --> S["server.js<br/>127.0.0.1:47777"]
+  S -- "live stream (SSE)" --> P["Cockpit page"]
+  S -. "opens the browser on<br/>the first task of a feature" .-> P
+  S --> D[("~/.claude/cockpit<br/>session history")]
 ```
 
-- `hooks/hooks.json` listens to SessionStart, UserPromptSubmit, Pre/PostToolUse (TaskCreate, TaskUpdate, TodoWrite, Agent), SubagentStart/Stop, Stop and SessionEnd. A separate async hook records every other tool call for the activity feed, so it never slows Claude down.
-- `scripts/hook.js` turns each hook payload into a small event and posts it. It starts the server if it isn't running, and always exits 0 so it can never block Claude.
-- `scripts/server.js` keeps one event log per session, saves it to `~/.claude/cockpit/sessions/`, streams it to open pages, and opens the browser. If the page is already open it switches to the new mission instead of opening another tab.
-- `web/core.js` turns events into state. The server and the page both use it, so they always agree.
-- `skills/cockpit/SKILL.md` teaches Claude to plan in tasks with dependencies, keep status current and tag agents with task numbers, which is what makes the chart rich. It also handles `/cockpit` (open, status, demo, stop).
+| Part | What it does |
+|---|---|
+| `hooks/hooks.json` | Listens to `SessionStart`, `UserPromptSubmit`, `Pre/PostToolUse` (TaskCreate, TaskUpdate, TodoWrite, Agent), `SubagentStart/Stop`, `Stop` and `SessionEnd`. Every other tool call goes through a separate **async** hook, so Claude never waits for it. |
+| `scripts/hook.js` | Turns each hook payload into a small event, masks secrets and posts it. Starts the server if it isn't running. Always exits 0, so it can never block or break Claude. |
+| `scripts/server.js` | Keeps one event log per session, saves it to disk, streams it to open pages and opens the browser. |
+| `web/core.js` | One reducer that turns events into state. The server and the page both run it, so they always agree. |
+| `skills/cockpit` | Teaches Claude to plan in tasks, wire dependencies, keep status honest and tag sub-agents with task numbers. It also adds `/cockpit` (open, status, demo, stop). |
+
+## Get the most out of it
+
+The chart can only show what Claude records. The bundled skill already tells Claude to do this, but you can also say it yourself in a prompt or your `CLAUDE.md`:
+
+> Plan the work as tasks first. Mark which tasks depend on others. Set each task to in progress before starting it and completed right after. When you hand a task to a sub-agent, put "task #N" in its description.
 
 ## Settings
 
-Environment variables, or `~/.claude/cockpit/config.json` (`{"open":"session","port":47778}`):
+Set these as environment variables, or put them in `~/.claude/cockpit/config.json` (for example `{"open": "session", "port": 47778}`).
 
-| Setting | Values |
-|---|---|
-| `COCKPIT_OPEN` | `first-task` (default), `session`, `never` |
-| `COCKPIT_PORT` | default `47777` |
-| `COCKPIT_NO_BROWSER=1` | never launch a browser |
-| `COCKPIT_DISABLE=1` | turn the hooks off for this session |
+| Setting | Default | Options |
+|---|---|---|
+| `COCKPIT_OPEN` | `first-task` | `first-task`, `session` (on every session start), `never` (only with `/cockpit`) |
+| `COCKPIT_PORT` | `47777` | any free port |
+| `COCKPIT_NO_BROWSER` | off | `1` never launches a browser; the page still works at its URL |
+| `COCKPIT_DISABLE` | off | `1` turns the hooks off for that session |
+
+Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop`.
 
 ## Privacy and safety
 
-Local only: the server binds to 127.0.0.1, only accepts events carrying an `x-cockpit` header (a web page can't send it), masks obvious secrets in shell commands, keeps 14 days of history and stops after 8 quiet hours. Nothing leaves your machine.
+- **Local only.** The server binds to `127.0.0.1` and nothing leaves your machine.
+- **Only the plugin can post events.** Events need an `x-cockpit` header, which a web page can't send to another site.
+- **Secrets are masked.** Tokens, keys and passwords in shell commands are hidden before they're stored.
+- **Bounded.** It keeps 14 days of history and stops itself after 8 quiet hours.
+- **Fail-safe.** If anything goes wrong, the hooks exit quietly and Claude carries on.
 
-## Commands
+## FAQ
 
-```
-node scripts/cli.js open [sessionId]   # open the page
-node scripts/cli.js status             # list sessions and URLs
-node scripts/cli.js demo               # play a demo session
-node scripts/cli.js stop               # stop the server
-```
+**Does it slow Claude down?**
+Task and agent hooks take about 40 ms. Every other tool call is recorded with an async hook that Claude doesn't wait for.
+
+**Does it work on Windows, macOS, Linux and WSL?**
+Yes. CI tests all three operating systems on Node 18, 20 and 22. On a remote or SSH machine, forward port 47777 or set `COCKPIT_NO_BROWSER=1` and open the URL yourself.
+
+**What if my sessions use TodoWrite instead of the Task tools?**
+Todos show up as tasks too. They just don't have dependency arrows.
+
+**Can I watch several sessions at once?**
+Yes. Each session has its own page, and `http://127.0.0.1:47777/` lists them all.
+
+**The page never opened.**
+Run `/cockpit status`. If no sessions are listed, check that `/plugin` shows mission-cockpit enabled and that `node` is on your PATH. Server errors are written to `~/.claude/cockpit/server.log`.
+
+## Roadmap
+
+Ideas for future versions. [Pick one up](CONTRIBUTING.md)!
+
+- [ ] Critical-path highlight and an estimated finish time per mission
+- [ ] Token and cost meter per agent
+- [ ] Click a task to see the files it touched
+- [ ] Replay a finished session at any speed
+- [ ] Light theme
+- [ ] Desktop notifications when a task gets blocked or a mission finishes
+- [ ] Export a mission as a Markdown report
+
+## Contributing
+
+Pull requests are welcome. There are no build steps: edit, run `npm test`, then run `npm run demo` and look at the result. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+If Mission Cockpit helps you, a ⭐ helps other Claude Code users find it.
+
+## License
+
+[MIT](LICENSE). Mission Cockpit is a community project and is not affiliated with or endorsed by Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic.

@@ -101,10 +101,17 @@ function normalize(input, mode) {
   const cwd = input.cwd;
 
   if (MODE === 'activity') {
-    if (ev !== 'PostToolUse' || !name || TASK_TOOLS.has(name)) return null;
+    const failed = ev === 'PostToolUseFailure';
+    if ((ev !== 'PostToolUse' && !failed) || !name) return null;
+    if (failed && input.is_interrupt) return null; // the operator pressed Esc: not an error
+    const error = failed ? trunc(redact(input.error), 200) : undefined;
+    if (failed && AGENT_TOOLS.has(name)) return { kind: 'agent_result', desc: trunc(ti.description || ti.name, 120), ok: false, error, agent };
+    if (TASK_TOOLS.has(name)) return null;
     const file = ti.file_path || ti.notebook_path;
-    return { kind: 'tool', name: name.startsWith('mcp__') ? name.split('__').slice(1).join(':') : name,
+    const e = { kind: 'tool', name: name.startsWith('mcp__') ? name.split('__').slice(1).join(':') : name,
       summary: trunc(summarize(name, ti, cwd), 160), file: /Write|Edit/.test(name) ? rel(file, cwd) : null, agent };
+    if (failed) { e.ok = false; e.error = error; }
+    return e;
   }
 
   switch (ev) {
@@ -128,8 +135,72 @@ function normalize(input, mode) {
     case 'SubagentStop': return { kind: 'agent_stop', agent_id: input.agent_id, agent_type: input.agent_type };
     case 'Stop': return { kind: 'stop' };
     case 'SessionEnd': return { kind: 'session_end', reason: input.reason };
+    case 'PreCompact': return { kind: 'compact', trigger: input.trigger === 'manual' ? 'manual' : 'auto' };
+    case 'Notification':
+      // Only prompts that block Claude until the operator acts. idle_prompt fires after Stop
+      // ("waiting for your next message"), which the cockpit already shows as STANDING BY.
+      if (!WAITING_TYPES.has(input.notification_type)) return null;
+      return { kind: 'waiting', text: trunc(redact(input.message), 200) };
   }
   return null;
+}
+
+const WAITING_TYPES = new Set(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);
+
+// API list prices, $ per million tokens: [input, output, cache read]. Cache writes are 1.25x input
+// (5-minute) and 2x input (1-hour). Unknown models get no cost, only tokens.
+// ponytail: a snapshot (2026-12); update when prices change or a model ships.
+const PRICES = {
+  'claude-fable-5-2': [8, 40, 0.20], 'claude-fable-5-1': [10, 50, 0.25], 'claude-fable-5': [10, 50, 1],
+  'claude-opus-5-5': [4, 20, 0.20], 'claude-opus-5': [5, 25, 0.5], 'claude-opus-4-8': [5, 25, 0.5],
+  'claude-opus-4-7': [5, 25, 0.5], 'claude-opus-4-6': [5, 25, 0.5],
+  'claude-sonnet-5-5': [2, 10, 0.10], 'claude-sonnet-5': [2, 10, 0.2], 'claude-sonnet-4-6': [3, 15, 0.3],
+  'claude-haiku-5-5': [0.1, 0.5, 0.01], 'claude-haiku-4-5': [1, 5, 0.1]
+};
+function priceFor(model) {
+  const m = String(model || '').replace(/^(?:global\.|us\.|eu\.)?anthropic\./, '').replace(/[@-]\d{8}$/, '').replace(/\[.*\]$/, '');
+  return PRICES[m] || null;
+}
+
+function subagentTranscripts(transcriptPath) {
+  const sub = path.join(transcriptPath.replace(/\.jsonl$/, ''), 'subagents');
+  if (!fs.existsSync(sub)) return [];
+  return fs.readdirSync(sub).filter(f => f.endsWith('.jsonl')).map(f => path.join(sub, f));
+}
+
+// Token totals for the session: the main transcript plus its sub-agents' transcripts
+// (<session>/subagents/*.jsonl). Claude Code writes one line per content block, repeating the
+// same message.id and usage, so each message counts once (the last line wins).
+// ponytail: rereads whole files on every Stop; tail from a saved offset if transcripts get huge.
+function readUsage(transcriptPath) {
+  if (!transcriptPath) return null;
+  const byId = new Map();
+  for (const f of [transcriptPath].concat(subagentTranscripts(transcriptPath))) {
+    let text;
+    try { text = fs.readFileSync(f, 'utf8'); } catch (e) { continue; } // removed mid-read: count what's left
+    for (const line of text.split('\n')) {
+      if (!line.includes('"usage"')) continue;
+      let j;
+      try { j = JSON.parse(line); } catch (e) { continue; } // a line still being written
+      const msg = j && j.message;
+      if (j.type === 'assistant' && msg && msg.usage) byId.set(msg.id || j.uuid, msg);
+    }
+  }
+  if (!byId.size) return null;
+  const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+  let priced = true;
+  for (const msg of byId.values()) {
+    const u = msg.usage, cc = u.cache_creation || {};
+    const w = u.cache_creation_input_tokens || 0, w1h = cc.ephemeral_1h_input_tokens || 0;
+    tot.input += u.input_tokens || 0; tot.output += u.output_tokens || 0;
+    tot.cacheRead += u.cache_read_input_tokens || 0; tot.cacheWrite += w;
+    const p = priceFor(msg.model);
+    if (!p) { priced = false; continue; }
+    tot.cost += ((u.input_tokens || 0) * p[0] + (u.output_tokens || 0) * p[1] + (u.cache_read_input_tokens || 0) * p[2]
+      + (w - w1h) * p[0] * 1.25 + w1h * p[0] * 2) / 1e6;
+  }
+  tot.cost = priced ? Math.round(tot.cost * 10000) / 10000 : null;
+  return tot;
 }
 
 function call(method, p, ev, auth) {
@@ -197,6 +268,10 @@ async function main() {
       try { res = await post(ev); } catch (_) {}
     }
   }
+  if (res && ev.kind === 'stop') {
+    const u = readUsage(input.transcript_path);
+    if (u) await post(Object.assign({ kind: 'usage', sid: ev.sid, t: Date.now() }, u)).catch(e => e); // best effort; the stop already landed
+  }
   if (res && res.opened && MODE === 'tasks') {
     process.stdout.write(JSON.stringify({ systemMessage: 'Cockpit opened: ' + res.url }));
   }
@@ -207,5 +282,5 @@ if (require.main === module) {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 } else {
-  module.exports = { normalize, redact, extractId, summarize, gitBranch, post };
+  module.exports = { normalize, redact, extractId, summarize, gitBranch, post, readUsage, priceFor };
 }

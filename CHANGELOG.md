@@ -2,6 +2,20 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.1.0] - 2026-12-08
+
+### Added
+- **Waiting on you.** Permission prompts and questions (Claude Code's `Notification` hook, blocking types only) show an amber banner with a timer, a blinking status and "⚠ Waiting" in the tab title. The hangar shows it too.
+- **Stalled tasks.** An in-progress task with no activity from its owner for 5 minutes, while Claude is working, gets a red outline, a "STALLED" label and a KPI tile. Waiting on you or a stopped session doesn't count.
+- **Failures.** Failed tool calls (`PostToolUseFailure`) get a red marker on the Gantt and a red line in Comms; a sub-agent that errors shows FAILED. Interrupts (Esc) don't count, and failed edits don't count as changed files.
+- **Context compaction** (`PreCompact`) leaves a violet marker on the Gantt.
+- **Tokens and cost** per mission. On each Stop the hook adds up usage from the session transcript and its sub-agents' transcripts, counting each message once, and prices it at API list prices.
+- **Replay.** A REPLAY button (or `?replay`) plays a recorded session back with quiet gaps squeezed.
+- The demo shows all of the above.
+
+### Changed
+- CI tests ubuntu and Windows on Node 18, 20 and 22. macOS runs one best-effort job: GitHub's macOS runners were often out of capacity, and the cancelled jobs failed whole runs.
+
 ## [1.0.2] - 2026-12-08
 
 ### Security

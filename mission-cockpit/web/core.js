@@ -26,8 +26,18 @@
       tools: 0,
       files: {},
       nextAuto: 1,
-      launchSeq: 0
+      launchSeq: 0,
+      marks: [],           // [{t, kind:'err'|'compact', text}] drawn on the Gantt time axis
+      waiting: null,       // {t, text} while Claude waits on the operator
+      usage: null,         // session totals so far: {input, output, cacheRead, cacheWrite, cost}
+      mainLastAt: null     // last tool call by the main agent
     };
+  }
+
+  var MARK_CAP = 300;
+  function pushMark(st, t, kind, text) {
+    st.marks.push({ t: t, kind: kind, text: text });
+    if (st.marks.length > MARK_CAP) st.marks.splice(0, st.marks.length - MARK_CAP);
   }
 
   function trunc(s, n) {
@@ -52,7 +62,7 @@
 
   function startMission(st, t) {
     st.mission += 1;
-    st.missions.push({ n: st.mission, started: t, label: st.lastPrompt || st.meta.label || ('Mission ' + st.mission) });
+    st.missions.push({ n: st.mission, started: t, label: st.lastPrompt || st.meta.label || ('Mission ' + st.mission), usageAtStart: st.usage });
     pushLog(st, t, 'main', 'mission', 'MISSION ' + st.mission + ' START — ' + trunc(st.missions[st.missions.length - 1].label, 90));
   }
 
@@ -124,6 +134,7 @@
     return ag;
   }
 
+  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1 };
   var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
 
   function apply(st, ev) {
@@ -131,7 +142,8 @@
     var who = agentKeyFor(st, ev.agent) || 'main';
     st.meta.started = st.meta.started || t;
     st.meta.last = t;
-    if (ev.kind !== 'stop' && ev.kind !== 'session_end' && st.meta.status !== 'ended') st.meta.status = 'active';
+    // Any sign of work clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
+    if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') { st.meta.status = 'active'; st.waiting = null; }
 
     switch (ev.kind) {
       case 'session_start': {
@@ -230,12 +242,15 @@
         break;
       }
       case 'agent_result': {
-        if (ev.bg) break;
+        if (ev.bg && ev.ok !== false) break;
         for (var r = st.agentOrder.length - 1; r >= 0; r--) {
           var ra = st.agents[st.agentOrder[r]];
           if (ra.status === 'running' && (!ev.desc || ra.desc === ev.desc)) {
-            ra.status = 'done'; ra.stopped = t;
-            pushLog(st, t, ra.key, 'agent', 'RETURN ' + ra.type.toUpperCase() + ' — ' + trunc(ra.desc, 80));
+            ra.status = ev.ok === false ? 'failed' : 'done'; ra.stopped = t;
+            if (ev.ok === false) {
+              pushLog(st, t, ra.key, 'err', 'FAILED ' + ra.type.toUpperCase() + ' — ' + trunc(ev.error || ra.desc, 100));
+              pushMark(st, t, 'err', ra.type + ' failed: ' + trunc(ev.error || ra.desc, 100));
+            } else pushLog(st, t, ra.key, 'agent', 'RETURN ' + ra.type.toUpperCase() + ' — ' + trunc(ra.desc, 80));
             break;
           }
         }
@@ -243,14 +258,32 @@
       }
       case 'tool': {
         st.tools += 1;
-        if (ev.file) st.files[ev.file] = t;
-        if (who !== 'main' && st.agents[who]) { st.agents[who].tools += 1; st.agents[who].lastTool = ev.name + ' ' + (ev.summary || ''); }
-        else st.mainLast = ev.name + ' ' + (ev.summary || '');
-        pushLog(st, t, who, ev.ok === false ? 'err' : 'tool', (ev.name || 'tool') + '  ' + trunc(ev.summary || '', 140));
+        if (ev.file && ev.ok !== false) st.files[ev.file] = t;
+        if (who !== 'main' && st.agents[who]) { st.agents[who].tools += 1; st.agents[who].lastTool = ev.name + ' ' + (ev.summary || ''); st.agents[who].lastAt = t; }
+        else { st.mainLast = ev.name + ' ' + (ev.summary || ''); st.mainLastAt = t; }
+        var failText = (ev.name || 'tool') + ' failed' + (ev.error ? ': ' + trunc(ev.error, 120) : '');
+        pushLog(st, t, who, ev.ok === false ? 'err' : 'tool', ev.ok === false ? failText : (ev.name || 'tool') + '  ' + trunc(ev.summary || '', 140));
+        if (ev.ok === false) pushMark(st, t, 'err', failText);
+        break;
+      }
+      case 'waiting': {
+        st.meta.status = 'waiting';
+        st.waiting = { t: t, text: ev.text || 'Claude needs your input' };
+        pushLog(st, t, 'main', 'warn', 'WAITING ON YOU — ' + trunc(st.waiting.text, 120));
+        break;
+      }
+      case 'compact': {
+        pushMark(st, t, 'compact', 'Context compacted (' + (ev.trigger || 'auto') + ')');
+        pushLog(st, t, 'main', 'sys', 'CONTEXT COMPACTED (' + (ev.trigger || 'auto') + ') — earlier detail summarised');
+        break;
+      }
+      case 'usage': {
+        st.usage = { input: ev.input || 0, output: ev.output || 0, cacheRead: ev.cacheRead || 0, cacheWrite: ev.cacheWrite || 0, cost: ev.cost == null ? null : ev.cost };
         break;
       }
       case 'stop': {
         if (st.meta.status !== 'ended') st.meta.status = 'idle';
+        st.waiting = null;
         pushLog(st, t, 'main', 'sys', 'STANDING BY — waiting for operator');
         break;
       }
@@ -268,12 +301,43 @@
     return tk.blockedBy.some(function (k) { var b = st.tasks[k]; return b && !b.deleted && b.status !== 'completed'; });
   }
 
-  function summary(st, m) {
+  var STALL_MS = 5 * 60e3;
+
+  // When did whoever is working on this task last do something?
+  function lastActivity(st, tk) {
+    var ag = tk.agentKey && st.agents[tk.agentKey];
+    if (ag && ag.status === 'running') return Math.max(ag.lastAt || 0, ag.started || 0, tk.started || 0);
+    return Math.max(st.mainLastAt || 0, tk.started || 0);
+  }
+
+  // An in-progress task that has gone quiet for too long. `now` is passed in so tests and
+  // replays can control the clock.
+  // Only while Claude is actually working: waiting on the operator is their hold-up, and after
+  // Stop an in-progress task is just unfinished. ponytail: a single long tool call (a 10-minute
+  // build) reads as stalled, because only finished tool calls count as activity.
+  function isStalled(st, tk, now) {
+    if (tk.status !== 'in_progress' || st.meta.status !== 'active') return false;
+    return now - lastActivity(st, tk) > STALL_MS;
+  }
+
+  // Session totals minus the totals when this mission began.
+  function missionUsage(st, m) {
+    var ms = st.missions[(m == null ? st.mission : m) - 1];
+    var u = st.usage, b = (ms && ms.usageAtStart) || {};
+    if (!u) return null;
+    var next = st.missions[ms ? ms.n : 0], e = (next && next.usageAtStart) || u;
+    return {
+      tokens: (e.input + e.output + e.cacheRead + e.cacheWrite) - ((b.input || 0) + (b.output || 0) + (b.cacheRead || 0) + (b.cacheWrite || 0)),
+      cost: e.cost == null ? null : e.cost - (b.cost || 0)
+    };
+  }
+
+  function summary(st, m, now) {
     var ts = missionTasks(st, m == null ? st.mission : m);
-    var s = { total: ts.length, done: 0, running: 0, blocked: 0, queued: 0 };
+    var s = { total: ts.length, done: 0, running: 0, blocked: 0, queued: 0, stalled: 0 };
     ts.forEach(function (tk) {
       if (tk.status === 'completed') s.done++;
-      else if (tk.status === 'in_progress') s.running++;
+      else if (tk.status === 'in_progress') { s.running++; if (isStalled(st, tk, now || Date.now())) s.stalled++; }
       else if (isBlocked(st, tk)) s.blocked++;
       else s.queued++;
     });
@@ -281,6 +345,7 @@
     s.agentsTotal = st.agentOrder.length;
     s.tools = st.tools;
     s.files = Object.keys(st.files).length;
+    s.usage = missionUsage(st, m);
     return s;
   }
 
@@ -359,14 +424,22 @@
     at(900, { kind: 'tool', name: 'Bash', summary: 'npm test -- passkey', agent: 'ag-test' });
     at(700, { kind: 'task_update', id: '5', status: 'completed', agent: 'ag-test' });
     at(150, { kind: 'agent_stop', agent_id: 'ag-test' });
+    // New signals: a failed command, a permission prompt, context compaction, token usage
+    at(400, { kind: 'tool', name: 'Bash', summary: 'npm run lint', ok: false, error: 'Exit code 1: 2 lint errors' });
+    at(300, { kind: 'usage', input: 41200, output: 9800, cacheRead: 310000, cacheWrite: 52000, cost: 0.62 });
+    at(300, { kind: 'waiting', text: 'Claude needs your permission to use Bash' });
+    at(2500, { kind: 'tool', name: 'Bash', summary: 'npm run lint -- --fix' });
+    at(300, { kind: 'compact', trigger: 'auto' });
     // Docs by main
     at(500, { kind: 'task_update', id: '7', status: 'in_progress' });
     at(1000, { kind: 'tool', name: 'Edit', summary: 'README.md', file: 'README.md' });
     at(900, { kind: 'tool', name: 'Edit', summary: 'CHANGELOG.md', file: 'CHANGELOG.md' });
     at(700, { kind: 'task_update', id: '7', status: 'completed' });
     at(600, { kind: 'stop' });
+    at(50, { kind: 'usage', input: 58400, output: 14100, cacheRead: 468000, cacheWrite: 61000, cost: 0.91 });
     return E;
   }
 
-  return { createState: createState, apply: apply, summary: summary, isBlocked: isBlocked, missionTasks: missionTasks, demoScript: demoScript, trunc: trunc };
+  return { createState: createState, apply: apply, summary: summary, isBlocked: isBlocked, isStalled: isStalled, lastActivity: lastActivity, STALL_MS: STALL_MS,
+    missionTasks: missionTasks, missionUsage: missionUsage, demoScript: demoScript, trunc: trunc };
 });

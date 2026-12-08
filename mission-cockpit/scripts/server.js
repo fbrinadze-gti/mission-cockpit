@@ -113,7 +113,7 @@ function broadcastHangar() {
 // The event kinds hook.js and the demo send. Anything else is refused, so the stored log
 // that every page replays only ever holds shapes core.js knows.
 const KINDS = new Set(['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
-  'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end']);
+  'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage']);
 const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks']);
 
 // Keep scalar fields; keep arrays only where an event carries a list (todo items are flat objects).

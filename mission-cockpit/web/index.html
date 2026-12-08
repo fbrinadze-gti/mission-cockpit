@@ -36,6 +36,12 @@ button,select{font:inherit;color:inherit}
 #clock{font-size:18px;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}
 #status{font-weight:700;letter-spacing:.14em}
 #status.active{color:var(--green)} #status.idle{color:var(--amber)} #status.ended{color:var(--dim)}
+#status.waiting{color:#03121a;background:var(--amber);padding:0 6px;animation:blink 1.2s steps(2) infinite}
+@keyframes blink{50%{opacity:.45}}
+#waiting{display:none;background:#2a1d05;border-bottom:1px solid var(--amber);color:var(--amber);padding:7px 16px;letter-spacing:.08em;font-size:12px}
+#waiting b{color:#fff;margin-right:8px}
+.st.fail{color:var(--red)}
+.l.k-warn .tx{color:var(--amber);font-weight:700}
 #picker-cell{flex-direction:row!important;align-items:center;gap:8px;border-right:0!important}
 select{background:var(--panel2);border:1px solid var(--line2);padding:5px 8px;max-width:260px;border-radius:2px}
 a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(--ink);padding:5px 10px;cursor:pointer;text-decoration:none;letter-spacing:.12em;font-size:10px;border-radius:2px;white-space:nowrap}
@@ -51,7 +57,7 @@ a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(
 .tab.follow.on{border-color:var(--cyan);background:#071a22;color:var(--cyan)}
 
 /* kpis */
-#kpis{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));border-bottom:1px solid var(--line)}
+#kpis{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));border-bottom:1px solid var(--line)}
 .kpi{padding:10px 16px;border-right:1px solid var(--line)}
 .kpi:last-child{border-right:0}
 .kpi .num{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
@@ -146,7 +152,7 @@ text{font-family:var(--mono)}
   <div class="hide-sm"><div class="lbl">Branch</div><div class="val" id="branch">—</div></div>
   <div><div class="lbl">Mission clock</div><div id="clock">T+00:00</div></div>
   <div><div class="lbl">Status</div><div id="status">—</div></div>
-  <div id="picker-cell"><select id="picker" title="Switch session"></select><a class="btn" id="hangar-btn" href="/">ALL SESSIONS</a></div>
+  <div id="picker-cell"><select id="picker" title="Switch session"></select><a class="btn" id="hangar-btn" href="/">ALL SESSIONS</a><button class="btn" id="replay-btn" title="Play this session back from the start">REPLAY</button></div>
 </header>
 <nav id="missions"></nav>
 <section id="kpis">
@@ -154,16 +160,19 @@ text{font-family:var(--mono)}
   <div class="kpi g"><div class="lbl">Complete</div><div class="num" id="k-done">0</div></div>
   <div class="kpi a"><div class="lbl">In flight</div><div class="num" id="k-run">0</div></div>
   <div class="kpi r"><div class="lbl">Blocked</div><div class="num" id="k-blocked">0</div></div>
+  <div class="kpi a" title="In progress with no activity for 5 minutes"><div class="lbl">Stalled</div><div class="num" id="k-stalled">0</div></div>
   <div class="kpi"><div class="lbl">Ready</div><div class="num" id="k-queued">0</div></div>
   <div class="kpi c"><div class="lbl">Agents active</div><div class="num" id="k-agents">0</div></div>
   <div class="kpi"><div class="lbl">Tool calls</div><div class="num" id="k-tools">0</div></div>
   <div class="kpi"><div class="lbl">Files changed</div><div class="num" id="k-files">0</div></div>
+  <div class="kpi c" id="k-usage-cell" title="Tokens this mission (input + output + cache), and the cost at API list prices. Updated each time Claude stops."><div class="lbl">Tokens · cost</div><div class="num" id="k-usage">—</div></div>
 </section>
 <div id="progress"></div>
+<div id="waiting" role="alert"></div>
 <main id="cockpit">
   <section class="panel" id="gantt-panel">
     <h2>FLIGHT PLAN <span>// tasks · dependencies · timeline</span>
-      <span class="legend"><span><i style="background:var(--green)"></i>done</span><span><i style="background:var(--amber)"></i>in flight</span><span><i style="background:transparent;border:1px solid var(--red)"></i>blocked</span><span><i style="background:transparent;border:1px dashed var(--dim)"></i>forecast</span></span>
+      <span class="legend"><span><i style="background:var(--green)"></i>done</span><span><i style="background:var(--amber)"></i>in flight</span><span><i style="background:transparent;border:1px solid var(--red)"></i>blocked</span><span><i style="background:transparent;border:1px dashed var(--dim)"></i>forecast</span><span><i style="background:var(--red)"></i>failure</span><span><i style="background:var(--violet)"></i>compacted</span></span>
     </h2>
     <div id="gantt-wrap"><svg id="gantt"></svg></div>
   </section>
@@ -198,6 +207,7 @@ function dur(ms) {
 function clockStr(ms) { var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600); return 'T+' + (h ? pad(h) + ':' : '') + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); }
 function hhmmss(t) { var d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
 function ago(t) { var s = (now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; }
+function compact(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
 function shortType(t) { t = String(t || 'agent').split(':').pop(); return t.toUpperCase().slice(0, 16); }
 function color(key) {
   if (key === 'main' || !key) return '#e6edf3';
@@ -219,7 +229,12 @@ function renderTop() {
   $('mission-name').title = m ? m.label : '';
   $('project').textContent = st.meta.project || '—';
   $('branch').textContent = st.meta.branch || '—';
-  var s = $('status'); s.className = st.meta.status; s.textContent = demo && st.meta.status === 'active' ? 'DEMO' : (st.meta.status || '—').toUpperCase();
+  var s = $('status'); s.className = st.meta.status;
+  s.textContent = st.meta.status === 'waiting' ? 'WAITING ON YOU' : demo && st.meta.status === 'active' ? (demo === 'replay' ? 'REPLAY' : 'DEMO') : (st.meta.status || '—').toUpperCase();
+  var w = $('waiting');
+  if (st.waiting) { w.style.display = 'block'; w.innerHTML = '<b>⚠ WAITING ON YOU</b>' + esc(st.waiting.text) + ' · ' + dur(now() - st.waiting.t) + ' — answer in Claude Code'; }
+  else w.style.display = 'none';
+  document.title = (st.waiting ? '⚠ Waiting · ' : '') + 'Mission Cockpit';
   renderClock();
 
   var tabs = '';
@@ -235,7 +250,8 @@ function renderTop() {
   var k = Core.summary(st, curMission());
   $('k-total').textContent = k.total; $('k-done').textContent = k.done; $('k-run').textContent = k.running;
   $('k-blocked').textContent = k.blocked; $('k-queued').textContent = k.queued; $('k-agents').textContent = k.agentsActive;
-  $('k-tools').textContent = k.tools; $('k-files').textContent = k.files;
+  $('k-tools').textContent = k.tools; $('k-files').textContent = k.files; $('k-stalled').textContent = k.stalled;
+  $('k-usage').textContent = k.usage ? compact(k.usage.tokens) + (k.usage.cost != null ? ' · $' + k.usage.cost.toFixed(2) : '') : '—';
   var T = Math.max(1, k.total);
   $('progress').innerHTML = '<i style="width:' + (k.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (k.running / T * 100) + '%;background:var(--amber)"></i><i style="width:' + (k.blocked / T * 100) + '%;background:var(--red);opacity:.6"></i>';
 }
@@ -362,8 +378,9 @@ function renderGantt() {
     if (tk.status === 'completed') {
       g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="#3ee08f" opacity=".78"/>');
     } else if (tk.status === 'in_progress') {
-      var xn = X(t);
-      g.push('<rect x="' + xs + '" y="' + by + '" width="' + Math.max(3, xn - xs) + '" height="' + bh + '" fill="#ffb347"/>');
+      var xn = X(t), stalled = Core.isStalled(st, tk, t);
+      g.push('<rect x="' + xs + '" y="' + by + '" width="' + Math.max(3, xn - xs) + '" height="' + bh + '" fill="#ffb347"' + (stalled ? ' stroke="#ff5d5d" stroke-width="2" opacity=".55"' : '') + '/>');
+      if (stalled) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ff5d5d" font-size="9" letter-spacing="1">STALLED ' + esc(dur(t - Core.lastActivity(st, tk))) + '</text>');
       if (xe > xn) g.push('<rect x="' + xn + '" y="' + by + '" width="' + (xe - xn) + '" height="' + bh + '" fill="url(#hatchA)" stroke="#ffb347" stroke-dasharray="3 2" stroke-opacity=".6"/>');
       g.push('<circle class="pulse" cx="' + xn + '" cy="' + cy + '" r="3" fill="#fff"/>');
     } else {
@@ -375,6 +392,15 @@ function renderGantt() {
     }
     g.push('</g>');
     out.push(g.join(''));
+  });
+
+  // event marks on the time axis: failures (red) and context compaction (violet)
+  st.marks.forEach(function (mk) {
+    if (mk.t < t0 || mk.t > t1) return;
+    var xm = X(mk.t), c = mk.kind === 'err' ? '#ff5d5d' : '#a78bfa';
+    out.push('<g class="mark"><title>' + esc(hhmmss(mk.t) + '  ' + mk.text) + '</title>' +
+      '<line x1="' + xm + '" y1="' + (top - 6) + '" x2="' + xm + '" y2="' + H + '" stroke="' + c + '" stroke-opacity=".35"' + (mk.kind === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' +
+      (mk.kind === 'err' ? '<path d="M' + (xm - 4) + ',' + (top - 12) + ' l4,6 l4,-6 z" fill="' + c + '"/>' : '<rect x="' + (xm - 3.5) + '" y="' + (top - 13) + '" width="7" height="7" fill="' + c + '" transform="rotate(45 ' + xm + ' ' + (top - 9.5) + ')"/>') + '</g>');
   });
 
   // now line
@@ -452,7 +478,7 @@ function renderAgents() {
     var a = st.agents[k], c = color(k), run = a.status === 'running';
     var el = (a.stopped || now()) - a.started;
     html.push('<div class="agent' + (run ? '' : ' done') + '" style="--c:' + c + '" data-agent="' + esc(k) + '"><div class="hd"><span class="lamp' + (run ? ' ok pulse' : '') + '" style="' + (run ? 'background:' + c + ';box-shadow:0 0 10px ' + c : '') + '"></span><span class="ty">' + esc(shortType(a.type)) + '</span>' +
-      (a.bg ? '<span class="lbl">bg</span>' : '') + '<span class="st ' + (run ? 'run' : '') + '">' + (run ? 'ON TASK · ' : 'RETURNED · ') + dur(el) + '</span></div>' +
+      (a.bg ? '<span class="lbl">bg</span>' : '') + '<span class="st ' + (run ? 'run' : a.status === 'failed' ? 'fail' : '') + '">' + (run ? 'ON TASK · ' : a.status === 'failed' ? 'FAILED · ' : 'RETURNED · ') + dur(el) + '</span></div>' +
       '<div class="ds" title="' + esc(a.desc) + '">' + esc(a.desc) + '</div>' +
       (a.lastTool ? '<div class="ln" title="' + esc(a.lastTool) + '">↳ ' + esc(a.lastTool) + '</div>' : '') +
       '<div>' + a.tasks.map(function (tk) { var t = st.tasks[tk]; if (!t) return ''; return '<span class="chip ' + (t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'run' : '') + '">#' + esc(t.id) + ' ' + esc(Core.trunc(t.subject, 26)) + '</span>'; }).join('') +
@@ -485,7 +511,7 @@ function renderLog() {
 function renderAll() { renderTop(); renderGantt(); renderAgents(); renderLog(); }
 var hangarMode = false;
 function frame() { if (dirty && !hangarMode) { dirty = false; renderAll(); } requestAnimationFrame(frame); }
-setInterval(function () { if (hangarMode) return; renderClock(); if (st.meta.status === 'active') dirty = true; }, 1000);
+setInterval(function () { if (hangarMode) return; renderClock(); if (st.meta.status === 'active' || st.meta.status === 'waiting') dirty = true; }, 1000);
 window.addEventListener('resize', function () { dirty = true; });
 function feed(ev) { Core.apply(st, ev); dirty = true; }
 
@@ -495,8 +521,12 @@ function connectSession(id) {
   sessionId = id;
   if (es) es.close();
   es = new EventSource('/api/s/' + encodeURIComponent(id) + '/stream');
-  es.addEventListener('init', function (m) { var d = JSON.parse(m.data); st = Core.createState(); d.events.forEach(function (ev) { Core.apply(st, ev); }); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code'); });
-  es.addEventListener('ev', function (m) { feed(JSON.parse(m.data)); });
+  es.addEventListener('init', function (m) {
+    var d = JSON.parse(m.data); recorded = d.events.slice();
+    if (/[?&]replay\b/.test(location.search)) return startReplay();
+    st = Core.createState(); d.events.forEach(function (ev) { Core.apply(st, ev); }); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
+  });
+  es.addEventListener('ev', function (m) { var ev = JSON.parse(m.data); recorded.push(ev); feed(ev); });
   es.addEventListener('focus', function () { sel = null; dirty = true; });
   es.onerror = function () { setLink('warn pulse', 'Reconnecting…'); };
   es.onopen = function () { setLink('ok', 'Live link to Claude Code'); };
@@ -508,6 +538,7 @@ function fillPicker(list) {
   }).join('');
 }
 $('picker').addEventListener('change', function () { location.href = '/s/' + encodeURIComponent(this.value); });
+$('replay-btn').addEventListener('click', function () { if (recorded.length) startReplay(); });
 
 function hangar() {
   hangarMode = true;
@@ -521,12 +552,12 @@ function hangar() {
   src.onerror = function () { setLink('warn pulse', 'Reconnecting…'); };
   src.addEventListener('sessions', function (m) {
     var list = JSON.parse(m.data);
-    var act = list.filter(function (s) { return s.status === 'active'; }).length;
+    var act = list.filter(function (s) { return s.status === 'active' || s.status === 'waiting'; }).length;
     $('status').className = act ? 'active' : 'idle'; $('status').textContent = act + ' ACTIVE';
     if (!list.length) { h.innerHTML = '<div class="empty" style="grid-column:1/-1"><b>HANGAR EMPTY</b>Start building something in Claude Code and its cockpit appears here.</div>'; return; }
     h.innerHTML = list.map(function (s) {
       var T = Math.max(1, s.total);
-      return '<a class="card" href="/s/' + encodeURIComponent(s.id) + '"><div class="p"><span>' + esc((s.project || 'SESSION').toUpperCase()) + (s.branch ? ' @ ' + esc(s.branch) : '') + '</span><span style="color:' + (s.status === 'active' ? 'var(--green)' : 'var(--dim)') + '">' + esc(s.status.toUpperCase()) + '</span></div>' +
+      return '<a class="card" href="/s/' + encodeURIComponent(s.id) + '"><div class="p"><span>' + esc((s.project || 'SESSION').toUpperCase()) + (s.branch ? ' @ ' + esc(s.branch) : '') + '</span><span style="color:' + (s.status === 'active' ? 'var(--green)' : s.status === 'waiting' ? 'var(--amber)' : 'var(--dim)') + '">' + esc(s.status === 'waiting' ? 'WAITING ON YOU' : s.status.toUpperCase()) + '</span></div>' +
         '<div class="lb">' + esc(Core.trunc(s.label || 'Untitled session', 110)) + '</div>' +
         '<div class="bar"><i style="width:' + (s.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (s.running / T * 100) + '%;background:var(--amber)"></i></div>' +
         '<div class="p"><span>' + s.done + '/' + s.total + ' TASKS · ' + s.agentsActive + ' AGENTS · M' + (s.mission || 0) + '</span><span>' + (s.last ? ago(s.last) : '') + '</span></div></a>';
@@ -534,23 +565,45 @@ function hangar() {
   });
 }
 
-/* ---------- demo mode ---------- */
+/* ---------- demo and replay ---------- */
+// Both play a list of [delay ms, event], stamping each event with the current time so the
+// Gantt's NOW line and durations read naturally.
 var demoTimers = [];
-function runDemo() {
+function play(script) {
   demoTimers.forEach(clearTimeout); demoTimers = [];
   st = Core.createState(); sel = null; logSig = ''; dirty = true;
   var acc = 0;
-  Core.demoScript().forEach(function (step) {
+  script.forEach(function (step) {
     acc += step[0];
-    demoTimers.push(setTimeout(function () { feed(Object.assign({ t: now() }, step[1])); }, acc));
+    demoTimers.push(setTimeout(function () { feed(Object.assign({}, step[1], { t: now() })); }, acc));
   });
 }
+function runDemo() { play(Core.demoScript()); }
 function startDemo() {
   demo = true; setLink('demo', 'Demo feed');
   $('picker-cell').style.display = 'none';
   $('demo').style.display = 'flex';
   $('replay').onclick = runDemo;
   runDemo();
+}
+
+// Replay a recorded session: real order, quiet gaps squeezed so an hour plays in about a minute.
+var REPLAY_GAP_MS = 1200;
+var recorded = [];
+function replayScript(events) {
+  var prev = events.length ? events[0].t : 0;
+  return events.map(function (ev) {
+    var gap = Math.max(0, (ev.t || prev) - prev); prev = ev.t || prev;
+    return [ev.kind === 'tool' ? Math.min(gap, 150) : Math.min(gap, REPLAY_GAP_MS), ev];
+  });
+}
+function startReplay() {
+  if (es) { es.close(); es = null; }
+  demo = 'replay'; setLink('demo', 'Replaying a recorded session');
+  $('demo').innerHTML = 'REPLAY · RECORDED SESSION <button class="btn" id="replay">RESTART</button><a class="btn" href="' + location.pathname + '">BACK TO LIVE</a>';
+  $('demo').style.display = 'flex';
+  $('replay').onclick = function () { play(replayScript(recorded)); };
+  play(replayScript(recorded));
 }
 
 /* ---------- boot ---------- */

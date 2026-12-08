@@ -110,6 +110,18 @@ test('the 1.1.0 event kinds are accepted', async () => {
   }
 });
 
+test('per-agent usage keeps numbers and nulls in list items, still flat', async () => {
+  const h = { 'x-cockpit': TOKEN };
+  const agents = [{ id: 'a1', desc: 'Backend', tokens: 5000, cost: 0.12 }, { id: 'a2', desc: '', tokens: 7, cost: null, nested: { x: 1 } }];
+  assert.equal(JSON.parse((await req('POST', '/api/event', { sid: 'k120', kind: 'usage', input: 1, output: 1, cost: 0.2, agents }, h)).body).ok, true);
+  const s = await new Promise(resolve => {
+    http.get({ host: '127.0.0.1', port: PORT, path: '/api/s/k120/stream' }, res => {
+      let d = ''; res.on('data', c => { d += c; const m = /event: init\ndata: (.*)\n/.exec(d); if (m) { res.destroy(); resolve(JSON.parse(m[1])); } });
+    });
+  });
+  assert.deepEqual(s.events[0].agents, [{ id: 'a1', desc: 'Backend', tokens: 5000, cost: 0.12 }, { id: 'a2', desc: '', tokens: 7, cost: null }]);
+});
+
 test('the hook sends nothing to a port held by another program', async () => {
   const o = await impostor({ app: 'something-else' });
   assert.equal(await hookAt(o.port, PROMPT), 0);

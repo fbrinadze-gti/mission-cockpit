@@ -2,6 +2,18 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.2.0] - 2026-12-08
+
+### Added
+- **Critical path and ETA.** The chain of unfinished tasks that decides when the mission ends is outlined in cyan, arrows included. A header cell shows the estimated finish time ("≈ 14:32 (in 12m)", or DONE). It is an estimate: unstarted tasks are forecast at the median duration of finished ones.
+- **Tokens and cost per agent.** Each sub-agent transcript is totalled on its own (matched by agent id, or by description when the id never arrived), and the Crew cards show tokens and cost. The MAIN card shows the rest.
+- **Files per task.** Click a task to pin its panel with a FILES list: edited files first (✎ count), then files read, newest first. Files are credited to the tasks their owner has in progress at the time; when main runs two tasks at once, both get them. Esc or a click elsewhere closes it.
+- **Light theme.** Follows `prefers-color-scheme`; the ☀/☾ header button overrides it and is remembered.
+
+### Changed
+- The forecast (`Core.forecast`) moved from the page into `core.js`, so it is tested.
+- Read events carry the file as `path`; `file` stays edits-only, so "Files changed" means the same as before.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added

@@ -2,12 +2,13 @@
 
 A live command-and-control page for Claude Code. When Claude starts building something, your browser opens a cockpit for that session that shows:
 
-- **Flight plan**: a Gantt chart of every task on a live timeline, with dependency arrows, a NOW line, forecast bars for work not started, and blocked tasks outlined in red. Hover a task to light up everything upstream and downstream of it.
-- **Crew**: the main agent and every sub-agent, the task each one is on, run time and last action.
+- **Flight plan**: a Gantt chart of every task on a live timeline, with dependency arrows, a NOW line, forecast bars for work not started, and blocked tasks outlined in red. The critical path is outlined in cyan, with an ETA in the header. Hover a task to light up everything upstream and downstream of it; click it to see the files it read and edited.
+- **Crew**: the main agent and every sub-agent, the task each one is on, run time, last action, and tokens and cost.
 - **Comms**: a live feed of prompts, task changes, agent launches and tool calls.
 - **KPIs**: tasks, done, in flight, blocked, stalled, ready, active agents, tool calls, files changed, tokens and cost.
 - **Signals**: a "waiting on you" banner during permission prompts, red markers for failures and violet ones for context compaction.
 - **Replay**: play any recorded session back from the start.
+- **Light theme**: follows the system setting; the ☀/☾ header button overrides it.
 - **Missions**: each new feature in a session gets its own tab. `http://127.0.0.1:47777/` lists every session.
 
 ## Install

@@ -269,6 +269,16 @@
         if (ev.id) { if (st.openTools[ev.id]) delete st.openTools[ev.id]; else st.doneTools[ev.id] = 1; }
         st.tools += 1;
         if (ev.file && ev.ok !== false) st.files[ev.file] = t;
+        if ((ev.file || ev.path) && ev.ok !== false) {
+          // ponytail: credited to every task its owner has in progress; main running two tasks at once gets it on both (no finer signal).
+          Object.keys(st.tasks).forEach(function (k) {
+            var tk = st.tasks[k];
+            if (tk.deleted || tk.status !== 'in_progress' || ownerKey(st, tk) !== who) return;
+            var f = (tk.touched = tk.touched || {})[ev.file || ev.path] = tk.touched[ev.file || ev.path] || { reads: 0, edits: 0, last: 0 };
+            if (ev.file) f.edits += 1; else f.reads += 1;
+            f.last = t;
+          });
+        }
         if (who !== 'main' && st.agents[who]) { st.agents[who].tools += 1; st.agents[who].lastTool = ev.name + ' ' + (ev.summary || ''); st.agents[who].lastAt = t; }
         else { st.mainLast = ev.name + ' ' + (ev.summary || ''); st.mainLastAt = t; }
         var failText = (ev.name || 'tool') + ' failed' + (ev.error ? ': ' + trunc(ev.error, 120) : '');
@@ -289,6 +299,17 @@
       }
       case 'usage': {
         st.usage = { input: ev.input || 0, output: ev.output || 0, cacheRead: ev.cacheRead || 0, cacheWrite: ev.cacheWrite || 0, cost: ev.cost == null ? null : ev.cost };
+        // Per agent: match by real agent id, else by description (agents whose id never arrived).
+        var subT = 0, subC = 0;
+        (ev.agents || []).forEach(function (a) {
+          var key = st.realIds[a.id];
+          if (!key && a.desc) key = st.agentOrder.filter(function (k) { return st.agents[k].desc === a.desc; })[0];
+          subT += a.tokens || 0;
+          subC = subC == null || a.cost == null ? null : subC + a.cost;
+          if (key && st.agents[key]) st.agents[key].usage = { tokens: a.tokens || 0, cost: a.cost == null ? null : a.cost };
+        });
+        var allT = st.usage.input + st.usage.output + st.usage.cacheRead + st.usage.cacheWrite;
+        st.mainUsage = { tokens: Math.max(0, allT - subT), cost: st.usage.cost == null || subC == null ? null : Math.max(0, Math.round((st.usage.cost - subC) * 10000) / 10000) };
         break;
       }
       case 'stop': {
@@ -351,6 +372,52 @@
     return now - lastActivity(st, tk) > STALL_MS;
   }
 
+  // Typical task duration: the median of finished tasks. Before any finish, half the mission so far.
+  function estimate(st, m, now) {
+    var d = [];
+    st.order.forEach(function (k) { var t = st.tasks[k]; if (t.status === 'completed' && t.started && t.done > t.started) d.push(t.done - t.started); });
+    if (!d.length) { var ms = st.missions[m - 1]; return Math.max(20e3, ms ? (now - ms.started) * 0.5 : 60e3); }
+    d.sort(function (a, b) { return a - b; });
+    return Math.max(5e3, d[Math.floor(d.length / 2)]);
+  }
+
+  // Forecast every bar of a mission: {sch: key -> {s, e, proj, pending}, eta, critical: {key: 1}}.
+  // eta is when the last unfinished task should end (null when all are done). The critical path
+  // runs back from that task through whichever unfinished blocker ends last, since that one set
+  // its start. ponytail: every task gets the same estimated duration; it's all the data we have.
+  function forecast(st, m, now) {
+    m = m == null ? st.mission : m;
+    var tasks = missionTasks(st, m), est = estimate(st, m, now), sch = {};
+    function go(tk, depth) {
+      if (sch[tk.key]) return sch[tk.key];
+      var r;
+      if (depth > 60) r = { s: now, e: now + est, proj: true };
+      else if (tk.status === 'completed') r = { s: tk.started || tk.created, e: tk.done || tk.started || tk.created };
+      else if (tk.status === 'in_progress') r = { s: tk.started, e: Math.max(now, tk.started + est), proj: true };
+      else {
+        var s = now;
+        tk.blockedBy.forEach(function (k) { var b = st.tasks[k]; if (b && !b.deleted && b.status !== 'completed') s = Math.max(s, go(b, depth + 1).e); });
+        r = { s: s, e: s + est, proj: true, pending: true };
+      }
+      sch[tk.key] = r; return r;
+    }
+    tasks.forEach(function (tk) { go(tk, 0); });
+
+    var last = null;
+    tasks.forEach(function (tk) { if (tk.status !== 'completed' && (!last || sch[tk.key].e > sch[last.key].e)) last = tk; });
+    var critical = {}, cur = last, guard = 0;
+    while (cur && !critical[cur.key] && guard++ < 200) {
+      critical[cur.key] = 1;
+      var next = null;
+      cur.blockedBy.forEach(function (k) {
+        var b = st.tasks[k];
+        if (b && !b.deleted && b.status !== 'completed' && sch[k] && (!next || sch[k].e > sch[next.key].e)) next = b;
+      });
+      cur = next;
+    }
+    return { sch: sch, eta: last ? sch[last.key].e : null, critical: critical };
+  }
+
   // Session totals minus the totals when this mission began.
   function missionUsage(st, m) {
     var ms = st.missions[(m == null ? st.mission : m) - 1];
@@ -407,7 +474,7 @@
     at(150, { kind: 'agent_start', agent_id: 'ag-ex', agent_type: 'Explore' });
     at(200, { kind: 'task_update', id: '1', status: 'in_progress', agent: 'ag-ex' });
     ['src/auth/session.ts', 'src/auth/password.ts', 'src/routes/login.tsx', 'src/db/schema.ts'].forEach(function (f, i) {
-      at(1100, { kind: 'tool', name: i % 2 ? 'Grep' : 'Read', summary: i % 2 ? '"setCookie" in src/' : f, file: i % 2 ? null : f, agent: 'ag-ex' });
+      at(1100, { kind: 'tool', name: i % 2 ? 'Grep' : 'Read', summary: i % 2 ? '"setCookie" in src/' : f, path: i % 2 ? undefined : f, agent: 'ag-ex' });
     });
     at(900, { kind: 'task_update', id: '1', status: 'completed', agent: 'ag-ex' });
     at(200, { kind: 'agent_stop', agent_id: 'ag-ex' });
@@ -457,7 +524,7 @@
     at(150, { kind: 'agent_stop', agent_id: 'ag-test' });
     // New signals: a failed command, a permission prompt, context compaction, token usage
     at(400, { kind: 'tool', name: 'Bash', summary: 'npm run lint', ok: false, error: 'Exit code 1: 2 lint errors' });
-    at(300, { kind: 'usage', input: 41200, output: 9800, cacheRead: 310000, cacheWrite: 52000, cost: 0.62 });
+    at(300, { kind: 'usage', input: 41200, output: 9800, cacheRead: 310000, cacheWrite: 52000, cost: 0.62, agents: [{ id: 'ag-ex', tokens: 61000, cost: 0.08 }] });
     at(300, { kind: 'waiting', text: 'Claude needs your permission to use Bash' });
     at(2500, { kind: 'tool', name: 'Bash', summary: 'npm run lint -- --fix' });
     at(300, { kind: 'compact', trigger: 'auto' });
@@ -467,10 +534,12 @@
     at(900, { kind: 'tool', name: 'Edit', summary: 'CHANGELOG.md', file: 'CHANGELOG.md' });
     at(700, { kind: 'task_update', id: '7', status: 'completed' });
     at(600, { kind: 'stop' });
-    at(50, { kind: 'usage', input: 58400, output: 14100, cacheRead: 468000, cacheWrite: 61000, cost: 0.91 });
+    at(50, { kind: 'usage', input: 58400, output: 14100, cacheRead: 468000, cacheWrite: 61000, cost: 0.91, agents: [
+      { id: 'ag-ex', tokens: 61000, cost: 0.08 }, { id: 'ag-be', tokens: 118000, cost: 0.16 }, { id: 'ag-fe', tokens: 96000, cost: 0.13 },
+      { id: 'ag-sec', tokens: 44000, cost: 0.05 }, { id: 'ag-test', tokens: 52000, cost: 0.06 }] });
     return E;
   }
 
   return { createState: createState, apply: apply, summary: summary, isBlocked: isBlocked, isStalled: isStalled, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, missionUsage: missionUsage, demoScript: demoScript, trunc: trunc };
+    missionTasks: missionTasks, missionUsage: missionUsage, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

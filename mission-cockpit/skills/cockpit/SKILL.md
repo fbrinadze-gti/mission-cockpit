@@ -1,0 +1,57 @@
+---
+name: cockpit
+description: Live mission-control page for Claude Code work - a Gantt of tasks with dependency arrows, the agents on each task, and a live activity feed. Use whenever you start building a feature or any change with 3+ steps or sub-agents (plan it as tasks so the cockpit can show it), and on /cockpit to open, check, demo or stop the dashboard.
+---
+
+# Cockpit
+
+A local web page that shows what Claude Code is doing, like a command-and-control screen:
+
+- **Flight plan**: every task as a Gantt bar on a live timeline, with arrows for dependencies, a NOW line, and forecast bars for work not started yet. Blocked tasks are outlined in red.
+- **Crew**: the main agent and every sub-agent, what task each one is on, how long it has run, and its last action.
+- **Comms**: a live feed of prompts, task changes, agent launches and tool calls.
+- **Missions**: each feature you build in a session is a mission, with its own tab.
+
+## How it opens (you do not need to do anything)
+
+This plugin's hooks send every session, task, agent and tool event to a small server on `http://127.0.0.1:47777`. When Claude starts building (the first task or agent of a new feature), the server opens the session's page in the browser. Each Claude Code session gets its own page (`/s/<session-id>`). If the page is already open, it switches to the new mission instead of opening another tab. All sessions are listed at `http://127.0.0.1:47777/`.
+
+## Plan so the cockpit is useful
+
+The cockpit can only draw what you record. When you build anything with more than two steps:
+
+1. **File the plan first.** Before writing code, create one task per verifiable unit of work with TaskCreate (short imperative `subject`, one-line `description`, `activeForm` for the in-flight label). Use TodoWrite only if the Task tools are not available; it has no dependencies.
+2. **Wire the dependencies.** For every task that must wait for another, call TaskUpdate with `addBlockedBy` (or `addBlocks`). These become the arrows and the blocked state. Leave tasks that can run in parallel unlinked so the chart shows the parallelism.
+3. **Keep status honest.** Set a task to `in_progress` right before starting it and `completed` right after it is verified. Never batch status updates at the end; the timeline is built from these moments.
+4. **Tag delegated work.** When launching a sub-agent for a task, put the task number in its description, for example `Backend endpoints (task #3)`, and tell the agent to mark that task `in_progress` and `completed` itself. Optionally set the task `owner` to the agent's role. This puts the agent on the right row.
+5. **New feature, new mission.** When every task of the current feature is complete and the user asks for something new, create a fresh set of tasks; the cockpit starts a new mission tab automatically.
+
+## /cockpit commands
+
+The control script is two folders up from this skill's base directory: `<base>/../../scripts/cli.js`. Run it with node:
+
+| User says | Run |
+|---|---|
+| `/cockpit`, "open the cockpit" | `node <base>/../../scripts/cli.js open <current session id if known>` |
+| "cockpit status" | `node <base>/../../scripts/cli.js status` |
+| "show me a demo" | `node <base>/../../scripts/cli.js demo` |
+| "stop the cockpit" | `node <base>/../../scripts/cli.js stop` |
+
+Report the URL it prints. If the browser can't be opened (SSH or a remote box), tell the user to forward port 47777 or open the URL themselves.
+
+## Settings
+
+Environment variables, or `~/.claude/cockpit/config.json` with the same keys in lower camel case:
+
+- `COCKPIT_OPEN` = `first-task` (default), `session` (open on every session start) or `never`
+- `COCKPIT_PORT` = port number (default 47777)
+- `COCKPIT_NO_BROWSER=1` never launches a browser; the page still works at the URL
+- `COCKPIT_DISABLE=1` turns the hooks off for one session
+
+Session history is kept in `~/.claude/cockpit/sessions/` for 14 days. The server listens on 127.0.0.1 only, accepts events only with the `x-cockpit` header, masks obvious secrets in shell commands, and shuts itself down after 8 quiet hours.
+
+## Troubleshooting
+
+- **Page never opened**: run `cli.js status`. If no session is listed, the hooks are not running; check `/plugin` shows mission-cockpit enabled and `/hooks` lists its hooks. Node must be on PATH.
+- **Port in use**: set `COCKPIT_PORT` to another port.
+- **Agents not on the right task rows**: the agent description or prompt did not mention `task #N`, and the agent did not update its task itself. Follow rule 4.

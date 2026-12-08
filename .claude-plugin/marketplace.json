@@ -1,0 +1,14 @@
+{
+  "name": "mission-cockpit-local",
+  "owner": {
+    "name": "Golden Touch"
+  },
+  "plugins": [
+    {
+      "name": "mission-cockpit",
+      "source": "./mission-cockpit",
+      "description": "Live mission-control page for Claude Code work"
+    }
+  ],
+  "description": "Mission Cockpit: a live command-and-control page for Claude Code work"
+}

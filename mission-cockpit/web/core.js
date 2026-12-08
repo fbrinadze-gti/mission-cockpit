@@ -1,0 +1,372 @@
+/*
+ * Claude Cockpit — shared state core.
+ * Turns the normalized event stream (from hooks/hook.js) into dashboard state.
+ * Runs in Node (server.js) and in the browser (index.html), so both always agree.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.CockpitCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var LOG_CAP = 600;
+
+  function createState() {
+    return {
+      mission: 0,          // current mission (feature) number; 0 = nothing built yet
+      missions: [],        // [{n, started, label}]
+      tasks: {},           // key "m:id" -> task
+      order: [],           // task keys in creation order
+      agents: {},          // key -> agent
+      agentOrder: [],
+      realIds: {},         // Claude Code agent_id -> our agent key
+      log: [],
+      meta: { label: null, cwd: null, project: null, branch: null, started: null, last: null, status: 'active' },
+      lastPrompt: null,
+      tools: 0,
+      files: {},
+      nextAuto: 1,
+      launchSeq: 0
+    };
+  }
+
+  function trunc(s, n) {
+    if (s == null) return '';
+    s = String(s).replace(/\s+/g, ' ').trim();
+    return s.length > n ? s.slice(0, n - 1) + '…' : s;
+  }
+
+  function pushLog(st, t, who, kind, text) {
+    st.log.push({ t: t, who: who || 'main', kind: kind, text: text });
+    if (st.log.length > LOG_CAP) st.log.splice(0, st.log.length - LOG_CAP);
+  }
+
+  function missionTasks(st, m) {
+    var out = [];
+    for (var i = 0; i < st.order.length; i++) {
+      var tk = st.tasks[st.order[i]];
+      if (tk && tk.mission === m && !tk.deleted) out.push(tk);
+    }
+    return out;
+  }
+
+  function startMission(st, t) {
+    st.mission += 1;
+    st.missions.push({ n: st.mission, started: t, label: st.lastPrompt || st.meta.label || ('Mission ' + st.mission) });
+    pushLog(st, t, 'main', 'mission', 'MISSION ' + st.mission + ' START — ' + trunc(st.missions[st.missions.length - 1].label, 90));
+  }
+
+  // A new mission (feature) begins when tasks are created after every task of the
+  // current mission is finished. The very first task or agent starts mission 1.
+  function maybeStartMission(st, t, kind) {
+    if (st.mission === 0) return startMission(st, t);
+    if (kind === 'task_create' || kind === 'todo_write') {
+      var ts = missionTasks(st, st.mission);
+      if (ts.length && ts.every(function (x) { return x.status === 'completed'; })) startMission(st, t);
+    }
+  }
+
+  function findTask(st, id) {
+    id = String(id);
+    for (var m = st.mission; m >= 1; m--) {
+      var k = m + ':' + id;
+      if (st.tasks[k]) return st.tasks[k];
+    }
+    return null;
+  }
+
+  function newTask(st, id, t, subject) {
+    var m = st.mission || 1;
+    if (!st.mission) startMission(st, t);
+    var key = m + ':' + id;
+    var tk = {
+      key: key, id: String(id), mission: m, subject: subject || ('Task #' + id), description: '', activeForm: '',
+      status: 'pending', created: t, started: null, done: null, blockedBy: [], blocks: [], owner: null, agentKey: null, deleted: false
+    };
+    st.tasks[key] = tk;
+    st.order.push(key);
+    var n = parseInt(id, 10);
+    if (!isNaN(n) && n >= st.nextAuto) st.nextAuto = n + 1;
+    return tk;
+  }
+
+  function link(st, blocker, blocked) {
+    if (!blocker || !blocked || blocker === blocked) return;
+    if (blocked.blockedBy.indexOf(blocker.key) < 0) blocked.blockedBy.push(blocker.key);
+    if (blocker.blocks.indexOf(blocked.key) < 0) blocker.blocks.push(blocked.key);
+  }
+
+  function setStatus(st, tk, status, t, who) {
+    if (!status || status === tk.status) return;
+    if (status === 'deleted') { tk.deleted = true; pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' REMOVED'); return; }
+    if (status === 'in_progress') { tk.started = tk.started || t; tk.done = null; }
+    if (status === 'completed') { tk.started = tk.started || t; tk.done = t; }
+    if (status === 'pending') { tk.done = null; }
+    tk.status = status;
+    pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' → ' + status.replace('_', ' ').toUpperCase() + '  ' + trunc(tk.subject, 70));
+  }
+
+  function agentKeyFor(st, realId) {
+    return realId ? (st.realIds[realId] || null) : null;
+  }
+
+  function linkAgentTask(st, ag, tk) {
+    if (!ag || !tk) return;
+    if (ag.tasks.indexOf(tk.key) < 0) ag.tasks.push(tk.key);
+    if (!tk.agentKey) tk.agentKey = ag.key;
+  }
+
+  function newAgent(st, key, t, type, desc, parent) {
+    var ag = { key: key, realId: null, type: type || 'agent', desc: desc || type || 'agent', status: 'running', launched: t, started: t, stopped: null,
+      tools: 0, lastTool: null, tasks: [], parent: parent || 'main', bg: false, idx: st.agentOrder.length };
+    st.agents[key] = ag;
+    st.agentOrder.push(key);
+    return ag;
+  }
+
+  var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
+
+  function apply(st, ev) {
+    var t = ev.t || Date.now();
+    var who = agentKeyFor(st, ev.agent) || 'main';
+    st.meta.started = st.meta.started || t;
+    st.meta.last = t;
+    if (ev.kind !== 'stop' && ev.kind !== 'session_end' && st.meta.status !== 'ended') st.meta.status = 'active';
+
+    switch (ev.kind) {
+      case 'session_start': {
+        if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = String(ev.cwd).split(/[\\/]/).filter(Boolean).pop() || ev.cwd; }
+        if (ev.branch) st.meta.branch = ev.branch;
+        if (ev.status === 'ended') st.meta.status = 'ended';
+        pushLog(st, t, 'main', 'sys', 'SESSION ' + (ev.source || 'start').toUpperCase() + (st.meta.project ? ' — ' + st.meta.project : '') + (ev.branch ? ' @ ' + ev.branch : ''));
+        break;
+      }
+      case 'prompt': {
+        st.lastPrompt = trunc(ev.text, 200);
+        if (!st.meta.label) st.meta.label = st.lastPrompt;
+        pushLog(st, t, 'user', 'prompt', '» ' + trunc(ev.text, 160));
+        break;
+      }
+      case 'task_create': {
+        maybeStartMission(st, t, 'task_create');
+        var id = ev.id != null && ev.id !== '' ? String(ev.id) : String(st.nextAuto);
+        var tk = st.tasks[st.mission + ':' + id] || newTask(st, id, t, ev.subject);
+        tk.subject = ev.subject || tk.subject;
+        tk.description = ev.description || tk.description;
+        tk.activeForm = ev.activeForm || tk.activeForm;
+        if (ev.agent && agentKeyFor(st, ev.agent)) tk.owner = tk.owner || st.agents[agentKeyFor(st, ev.agent)].desc;
+        pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' FILED  ' + trunc(tk.subject, 80));
+        break;
+      }
+      case 'task_update': {
+        if (ev.id == null) break;
+        var tu = findTask(st, ev.id) || newTask(st, String(ev.id), t, ev.subject);
+        if (ev.subject) tu.subject = ev.subject;
+        if (ev.description) tu.description = ev.description;
+        if (ev.activeForm) tu.activeForm = ev.activeForm;
+        if (ev.owner) tu.owner = ev.owner;
+        (ev.addBlockedBy || []).forEach(function (b) { link(st, findTask(st, b) || newTask(st, String(b), t), tu); });
+        (ev.addBlocks || []).forEach(function (b) { link(st, tu, findTask(st, b) || newTask(st, String(b), t)); });
+        var ak = agentKeyFor(st, ev.agent);
+        if (ak && ev.status === 'in_progress') linkAgentTask(st, st.agents[ak], tu);
+        setStatus(st, tu, ev.status, t, who);
+        if ((ev.addBlockedBy || []).length) pushLog(st, t, who, 'dep', 'TASK #' + tu.id + ' WAITS ON #' + ev.addBlockedBy.join(', #'));
+        if ((ev.addBlocks || []).length) pushLog(st, t, who, 'dep', 'TASK #' + tu.id + ' BLOCKS #' + ev.addBlocks.join(', #'));
+        break;
+      }
+      case 'todo_write': {
+        var todos = ev.todos || [];
+        var cur = missionTasks(st, st.mission);
+        var known = cur.some(function (x) { return todos.some(function (td) { return td.content === x.subject; }); });
+        if (!known) maybeStartMission(st, t, 'todo_write');
+        cur = missionTasks(st, st.mission);
+        var seen = {};
+        todos.forEach(function (td, i) {
+          var ex = null;
+          for (var j = 0; j < cur.length; j++) if (cur[j].subject === td.content) { ex = cur[j]; break; }
+          if (!ex) { ex = newTask(st, 'T' + (st.order.length + 1), t, td.content); pushLog(st, t, who, 'task', 'TODO FILED  ' + trunc(td.content, 80)); }
+          ex.activeForm = td.activeForm || ex.activeForm;
+          seen[ex.key] = 1;
+          setStatus(st, ex, td.status, t, who);
+        });
+        cur.forEach(function (x) { if (!seen[x.key] && x.status !== 'completed') x.deleted = true; });
+        break;
+      }
+      case 'agent_launch': {
+        if (st.mission === 0) startMission(st, t);
+        st.launchSeq += 1;
+        var ag = newAgent(st, 'A' + st.launchSeq, t, ev.type, ev.desc, who);
+        ag.bg = !!ev.bg;
+        var text = (ev.desc || '') + ' ' + (ev.prompt || '');
+        var mt; TASK_REF.lastIndex = 0;
+        while ((mt = TASK_REF.exec(text))) {
+          var ref = findTask(st, mt[1] || mt[2]);
+          if (ref) linkAgentTask(st, ag, ref);
+        }
+        pushLog(st, t, who, 'agent', 'LAUNCH ' + ag.type.toUpperCase() + ' — ' + trunc(ag.desc, 80) + (ag.tasks.length ? '  [#' + ag.tasks.map(function (k) { return st.tasks[k].id; }).join(' #') + ']' : ''));
+        break;
+      }
+      case 'agent_start': {
+        var match = null;
+        for (var i = 0; i < st.agentOrder.length; i++) {
+          var a = st.agents[st.agentOrder[i]];
+          if (!a.realId && a.status === 'running' && (!ev.agent_type || a.type === ev.agent_type)) { match = a; break; }
+        }
+        if (!match) for (var i2 = 0; i2 < st.agentOrder.length; i2++) {
+          var a2 = st.agents[st.agentOrder[i2]];
+          if (!a2.realId && a2.status === 'running') { match = a2; break; }
+        }
+        if (!match) { st.launchSeq += 1; match = newAgent(st, 'A' + st.launchSeq, t, ev.agent_type, ev.agent_type, 'main'); }
+        match.realId = ev.agent_id;
+        if (ev.agent_id) st.realIds[ev.agent_id] = match.key;
+        break;
+      }
+      case 'agent_stop': {
+        var sk = agentKeyFor(st, ev.agent_id);
+        if (sk) {
+          var sa = st.agents[sk];
+          if (sa.status !== 'done') { sa.status = 'done'; sa.stopped = t; pushLog(st, t, sk, 'agent', 'RETURN ' + sa.type.toUpperCase() + ' — ' + trunc(sa.desc, 80)); }
+        }
+        break;
+      }
+      case 'agent_result': {
+        if (ev.bg) break;
+        for (var r = st.agentOrder.length - 1; r >= 0; r--) {
+          var ra = st.agents[st.agentOrder[r]];
+          if (ra.status === 'running' && (!ev.desc || ra.desc === ev.desc)) {
+            ra.status = 'done'; ra.stopped = t;
+            pushLog(st, t, ra.key, 'agent', 'RETURN ' + ra.type.toUpperCase() + ' — ' + trunc(ra.desc, 80));
+            break;
+          }
+        }
+        break;
+      }
+      case 'tool': {
+        st.tools += 1;
+        if (ev.file) st.files[ev.file] = t;
+        if (who !== 'main' && st.agents[who]) { st.agents[who].tools += 1; st.agents[who].lastTool = ev.name + ' ' + (ev.summary || ''); }
+        else st.mainLast = ev.name + ' ' + (ev.summary || '');
+        pushLog(st, t, who, ev.ok === false ? 'err' : 'tool', (ev.name || 'tool') + '  ' + trunc(ev.summary || '', 140));
+        break;
+      }
+      case 'stop': {
+        if (st.meta.status !== 'ended') st.meta.status = 'idle';
+        pushLog(st, t, 'main', 'sys', 'STANDING BY — waiting for operator');
+        break;
+      }
+      case 'session_end': {
+        st.meta.status = 'ended';
+        pushLog(st, t, 'main', 'sys', 'SESSION ENDED' + (ev.reason ? ' (' + ev.reason + ')' : ''));
+        break;
+      }
+    }
+    return st;
+  }
+
+  function isBlocked(st, tk) {
+    if (tk.status !== 'pending') return false;
+    return tk.blockedBy.some(function (k) { var b = st.tasks[k]; return b && !b.deleted && b.status !== 'completed'; });
+  }
+
+  function summary(st, m) {
+    var ts = missionTasks(st, m == null ? st.mission : m);
+    var s = { total: ts.length, done: 0, running: 0, blocked: 0, queued: 0 };
+    ts.forEach(function (tk) {
+      if (tk.status === 'completed') s.done++;
+      else if (tk.status === 'in_progress') s.running++;
+      else if (isBlocked(st, tk)) s.blocked++;
+      else s.queued++;
+    });
+    s.agentsActive = st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; }).length;
+    s.agentsTotal = st.agentOrder.length;
+    s.tools = st.tools;
+    s.files = Object.keys(st.files).length;
+    return s;
+  }
+
+  // Scripted demo: [delay ms after previous, event]. Used by `cli.js demo` and the page's demo mode.
+  function demoScript() {
+    var E = [];
+    function at(d, ev) { E.push([d, ev]); }
+    at(0, { kind: 'session_start', cwd: '/Users/you/code/acme-web', branch: 'feat/passkey-login', source: 'startup' });
+    at(900, { kind: 'prompt', text: 'Add passkey (WebAuthn) sign-in next to the password login, with tests and a security review' });
+    var tasks = [
+      ['Map the current auth flow', 'Find every place sign-in, sessions and cookies are handled', 'Mapping the auth flow'],
+      ['Design passkey data model', 'Credential table, user link, sign counter, migration', 'Designing the data model'],
+      ['Build WebAuthn server endpoints', 'Registration + assertion options and verify routes', 'Building server endpoints'],
+      ['Build passkey sign-in UI', 'Button, browser prompt, fallbacks and errors', 'Building the sign-in UI'],
+      ['Write integration tests', 'Happy path, cancelled prompt, replayed assertion', 'Writing integration tests'],
+      ['Security review', 'Origin checks, challenge expiry, counter rollback', 'Reviewing security'],
+      ['Update docs and changelog', 'README auth section, CHANGELOG entry', 'Updating docs']
+    ];
+    tasks.forEach(function (x, i) { at(500, { kind: 'task_create', id: String(i + 1), subject: x[0], description: x[1], activeForm: x[2] }); });
+    at(400, { kind: 'task_update', id: '2', addBlockedBy: ['1'] });
+    at(250, { kind: 'task_update', id: '3', addBlockedBy: ['2'] });
+    at(250, { kind: 'task_update', id: '4', addBlockedBy: ['2'] });
+    at(250, { kind: 'task_update', id: '5', addBlockedBy: ['3', '4'] });
+    at(250, { kind: 'task_update', id: '6', addBlockedBy: ['3'] });
+    at(250, { kind: 'task_update', id: '7', addBlockedBy: ['5', '6'] });
+    // Task 1 via Explore agent
+    at(600, { kind: 'agent_launch', type: 'Explore', desc: 'Map auth flow (task #1)', prompt: 'Find all auth entry points' });
+    at(150, { kind: 'agent_start', agent_id: 'ag-ex', agent_type: 'Explore' });
+    at(200, { kind: 'task_update', id: '1', status: 'in_progress', agent: 'ag-ex' });
+    ['src/auth/session.ts', 'src/auth/password.ts', 'src/routes/login.tsx', 'src/db/schema.ts'].forEach(function (f, i) {
+      at(1100, { kind: 'tool', name: i % 2 ? 'Grep' : 'Read', summary: i % 2 ? '"setCookie" in src/' : f, file: i % 2 ? null : f, agent: 'ag-ex' });
+    });
+    at(900, { kind: 'task_update', id: '1', status: 'completed', agent: 'ag-ex' });
+    at(200, { kind: 'agent_stop', agent_id: 'ag-ex' });
+    // Task 2 by main
+    at(500, { kind: 'task_update', id: '2', status: 'in_progress' });
+    at(1200, { kind: 'tool', name: 'Write', summary: 'src/db/migrations/0042_passkeys.sql', file: 'src/db/migrations/0042_passkeys.sql' });
+    at(1200, { kind: 'tool', name: 'Edit', summary: 'src/db/schema.ts', file: 'src/db/schema.ts' });
+    at(1000, { kind: 'tool', name: 'Bash', summary: 'Run migration on dev database' });
+    at(900, { kind: 'task_update', id: '2', status: 'completed' });
+    // Fan out: 3 backend + 4 frontend in parallel
+    at(500, { kind: 'agent_launch', type: 'general-purpose', desc: 'Backend: WebAuthn endpoints (task #3)', bg: true });
+    at(100, { kind: 'agent_launch', type: 'frontend', desc: 'Frontend: passkey button (task #4)', bg: true });
+    at(150, { kind: 'agent_start', agent_id: 'ag-be', agent_type: 'general-purpose' });
+    at(100, { kind: 'agent_start', agent_id: 'ag-fe', agent_type: 'frontend' });
+    at(200, { kind: 'task_update', id: '3', status: 'in_progress', agent: 'ag-be' });
+    at(150, { kind: 'task_update', id: '4', status: 'in_progress', agent: 'ag-fe' });
+    var be = ['src/routes/webauthn/register.ts', 'src/routes/webauthn/verify.ts', 'src/auth/challenge.ts'];
+    var fe = ['src/components/PasskeyButton.tsx', 'src/routes/login.tsx', 'src/styles/login.css'];
+    for (var k = 0; k < 3; k++) {
+      at(1100, { kind: 'tool', name: 'Write', summary: be[k], file: be[k], agent: 'ag-be' });
+      at(700, { kind: 'tool', name: k === 1 ? 'Edit' : 'Write', summary: fe[k], file: fe[k], agent: 'ag-fe' });
+    }
+    at(900, { kind: 'tool', name: 'Bash', summary: 'npm run typecheck', agent: 'ag-be' });
+    at(800, { kind: 'task_update', id: '3', status: 'completed', agent: 'ag-be' });
+    at(150, { kind: 'agent_stop', agent_id: 'ag-be' });
+    // Security review starts once #3 is done
+    at(400, { kind: 'agent_launch', type: 'security-auditor', desc: 'Security review of WebAuthn (task #6)', bg: true });
+    at(150, { kind: 'agent_start', agent_id: 'ag-sec', agent_type: 'security-auditor' });
+    at(150, { kind: 'task_update', id: '6', status: 'in_progress', agent: 'ag-sec' });
+    at(900, { kind: 'tool', name: 'Read', summary: 'src/auth/challenge.ts', file: 'src/auth/challenge.ts', agent: 'ag-sec' });
+    at(700, { kind: 'tool', name: 'Edit', summary: 'src/components/PasskeyButton.tsx', file: 'src/components/PasskeyButton.tsx', agent: 'ag-fe' });
+    at(900, { kind: 'task_update', id: '4', status: 'completed', agent: 'ag-fe' });
+    at(150, { kind: 'agent_stop', agent_id: 'ag-fe' });
+    at(700, { kind: 'tool', name: 'Grep', summary: '"expectedOrigin" in src/', agent: 'ag-sec' });
+    // Tests
+    at(500, { kind: 'agent_launch', type: 'test-engineer', desc: 'Integration tests for passkeys (task #5)', bg: true });
+    at(150, { kind: 'agent_start', agent_id: 'ag-test', agent_type: 'test-engineer' });
+    at(150, { kind: 'task_update', id: '5', status: 'in_progress', agent: 'ag-test' });
+    at(1000, { kind: 'tool', name: 'Write', summary: 'tests/passkey.e2e.ts', file: 'tests/passkey.e2e.ts', agent: 'ag-test' });
+    at(900, { kind: 'tool', name: 'Edit', summary: 'src/auth/challenge.ts — expire after 5 min', file: 'src/auth/challenge.ts', agent: 'ag-sec' });
+    at(900, { kind: 'tool', name: 'Bash', summary: 'npm test -- passkey', agent: 'ag-test', ok: false });
+    at(900, { kind: 'tool', name: 'Edit', summary: 'tests/passkey.e2e.ts', file: 'tests/passkey.e2e.ts', agent: 'ag-test' });
+    at(800, { kind: 'task_update', id: '6', status: 'completed', agent: 'ag-sec' });
+    at(150, { kind: 'agent_stop', agent_id: 'ag-sec' });
+    at(900, { kind: 'tool', name: 'Bash', summary: 'npm test -- passkey', agent: 'ag-test' });
+    at(700, { kind: 'task_update', id: '5', status: 'completed', agent: 'ag-test' });
+    at(150, { kind: 'agent_stop', agent_id: 'ag-test' });
+    // Docs by main
+    at(500, { kind: 'task_update', id: '7', status: 'in_progress' });
+    at(1000, { kind: 'tool', name: 'Edit', summary: 'README.md', file: 'README.md' });
+    at(900, { kind: 'tool', name: 'Edit', summary: 'CHANGELOG.md', file: 'CHANGELOG.md' });
+    at(700, { kind: 'task_update', id: '7', status: 'completed' });
+    at(600, { kind: 'stop' });
+    return E;
+  }
+
+  return { createState: createState, apply: apply, summary: summary, isBlocked: isBlocked, missionTasks: missionTasks, demoScript: demoScript, trunc: trunc };
+});

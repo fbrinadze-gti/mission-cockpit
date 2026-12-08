@@ -1,0 +1,16 @@
+{
+  "name": "mission-cockpit",
+  "version": "1.0.0",
+  "description": "Mission-control page for Claude Code: live Gantt of tasks and dependencies, the agents on each task, and an activity feed. Opens automatically when Claude starts building.",
+  "author": {
+    "name": "Golden Touch"
+  },
+  "keywords": [
+    "dashboard",
+    "gantt",
+    "tasks",
+    "agents",
+    "observability"
+  ],
+  "license": "MIT"
+}

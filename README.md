@@ -145,7 +145,7 @@ Yes. CI tests all three operating systems on Node 18, 20 and 22. On a remote or 
 **Does it work in Claude Desktop or Cowork?**
 It needs Claude Code's hooks, `node` and your browser on the same machine.
 - **Claude Code** (terminal, VS Code, JetBrains): yes.
-- **Claude Desktop, Code tab** (local sessions): should work, since it runs Claude Code on your machine. Not yet tested.
+- **Claude Desktop, Code tab** (local sessions): yes. It runs Claude Code on your machine, so its sessions show up on the same dashboard.
 - **Cowork**: not supported yet. Cowork runs commands in a VM, so the dashboard server would start where your browser can't reach it.
 - **Regular Claude chat**: no. Chat has no hooks to listen to.
 

@@ -4,7 +4,7 @@
 //   GET  /api/sessions           session list
 //   GET  /api/stream             live session list (SSE)
 //   GET  /api/s/:id/stream       live events for one session (SSE)
-//   POST /api/open[/:id]         open the page in the browser (cli.js)
+//   POST /api/open[/:id][?force=1] open the page in the browser (cli.js); only with active work unless forced
 //   POST /api/shutdown           stop the server
 //   GET  /, /s/:id               the cockpit page
 'use strict';
@@ -195,7 +195,12 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/event') return json(res, 200, handleEvent(JSON.parse(await readBody(req))));
       if (p === '/api/open' || p.startsWith('/api/open/')) {
         const id = decodeURIComponent(p.slice('/api/open/'.length)) || (listSessions()[0] || {}).id;
-        return json(res, 200, { opened: openBrowser(pageUrl(id)), url: pageUrl(id) });
+        // Every manual open (cli.js, /cockpit, the skill) lands here: no browser for a session
+        // with no active work unless the caller insists with ?force=1.
+        const s = id && sessions.get(id);
+        const idle = !s || !Core.isActive(s.state, Date.now());
+        const go = url.searchParams.get('force') === '1' || !idle;
+        return json(res, 200, { opened: go ? openBrowser(pageUrl(id)) : false, idle, url: pageUrl(id) });
       }
       if (p === '/api/shutdown') { json(res, 200, { ok: true }); return setTimeout(() => process.exit(0), 100); }
       return json(res, 404, {});

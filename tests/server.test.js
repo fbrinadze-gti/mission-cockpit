@@ -171,3 +171,40 @@ test('sessions are saved to disk', async () => {
   await sleep(1300);
   assert.ok(fs.readdirSync(path.join(DIR, 'sessions')).some(f => f.startsWith('e2e-')));
 });
+
+// 1.3.0: the browser opens only while there is active work.
+const CLI = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'cli.js');
+function cli(args) {
+  return new Promise(resolve => {
+    const c = spawn(process.execPath, [CLI, ...args], { env });
+    let out = ''; c.stdout.on('data', d => (out += d)); c.stderr.on('data', d => (out += d));
+    c.on('close', code => resolve({ code, out }));
+  });
+}
+const openRes = async p => JSON.parse((await req('POST', p, null, { 'x-cockpit': TOKEN })).body);
+
+test('open refuses an idle session', async () => {
+  await req('POST', '/api/event', { sid: 'idle1', kind: 'prompt', text: 'just a question' }, { 'x-cockpit': TOKEN });
+  const r = await openRes('/api/open/idle1');
+  assert.equal(r.idle, true);
+  assert.equal(r.opened, false);
+  assert.match(r.url, /\/s\/idle1$/);
+});
+
+test('open accepts a session with work', async () => {
+  await req('POST', '/api/event', { sid: 'busy1', kind: 'task_create', id: '1', subject: 'Build it' }, { 'x-cockpit': TOKEN });
+  assert.equal((await openRes('/api/open/busy1')).idle, false);
+});
+
+test('open with an unknown id is idle', async () => {
+  const r = await req('POST', '/api/open/nope', null, { 'x-cockpit': TOKEN });
+  assert.equal(r.status, 200);
+  assert.equal(JSON.parse(r.body).idle, true);
+});
+
+test('cli open explains an idle session', async () => {
+  const { code, out } = await cli(['open', 'idle1']);
+  assert.equal(code, 0);
+  assert.match(out, /No active work/);
+  assert.match(out, /--force/);
+});

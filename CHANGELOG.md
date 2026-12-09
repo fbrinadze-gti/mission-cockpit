@@ -2,6 +2,12 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.3.1] - 2026-12-09
+
+### Fixed
+- `cli.js open <id>` for a session that does not exist now says "No session <id>" instead of "No active work". `POST /api/open` also reports `known`.
+- The idle hint is a command you can paste: the full path to `cli.js`, and no double space when no id is given.
+
 ## [1.3.0] - 2026-12-08
 
 ### Changed

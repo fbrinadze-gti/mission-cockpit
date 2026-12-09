@@ -249,3 +249,24 @@ test('the cli replaces an older cockpit', async () => {
   o.close();
   assert.ok(o.seen.includes('POST /api/shutdown'), o.seen.join());
 });
+
+// 1.3.1: clearer cli open messages.
+test('open reports whether the session exists', async () => {
+  await req('POST', '/api/event', { sid: 'known1', kind: 'prompt', text: 'hi' }, { 'x-cockpit': TOKEN });
+  assert.equal((await openRes('/api/open/known1')).known, true);
+  assert.equal((await openRes('/api/open/no-such-session')).known, false);
+});
+
+test('cli open names an unknown session instead of calling it idle', async () => {
+  const { code, out } = await cli(['open', 'typo-id']);
+  assert.equal(code, 0);
+  assert.match(out, /No session typo-id/);
+  assert.doesNotMatch(out, /No active work/);
+});
+
+test('cli idle hint is a runnable command', async () => {
+  await req('POST', '/api/event', { sid: 'idle2', kind: 'prompt', text: 'q' }, { 'x-cockpit': TOKEN });
+  const { out } = await cli(['open', 'idle2']);
+  assert.ok(out.includes('node ' + CLI + ' open idle2 --force'), out);
+  assert.doesNotMatch(out, /  --force/);
+});

@@ -82,9 +82,13 @@ async function main() {
   }
   if (cmd === 'open') {
     const r = await call('POST', '/api/open/' + (arg ? encodeURIComponent(arg) : '') + (force ? '?force=1' : ''));
+    if (arg && !r.known) {
+      console.log('No session ' + arg + '. Run: node ' + __filename + ' status');
+      return;
+    }
     if (r.idle && !force) {
       console.log("No active work in this session, so the page wasn't opened.");
-      console.log('Open it anyway: node cli.js open ' + (arg || '') + ' --force');
+      console.log('Open it anyway: node ' + __filename + ' open' + (arg ? ' ' + arg : '') + ' --force');
       console.log('URL: ' + r.url);
       return;
     }

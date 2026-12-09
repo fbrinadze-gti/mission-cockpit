@@ -151,7 +151,8 @@
       case 'session_start': {
         if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = String(ev.cwd).split(/[\\/]/).filter(Boolean).pop() || ev.cwd; }
         if (ev.branch) st.meta.branch = ev.branch;
-        if (ev.status === 'ended') st.meta.status = 'ended';
+        // A new start (e.g. a resumed session) lifts "ended"; isActive would otherwise refuse it for good.
+        st.meta.status = ev.status === 'ended' ? 'ended' : 'active';
         pushLog(st, t, 'main', 'sys', 'SESSION ' + (ev.source || 'start').toUpperCase() + (st.meta.project ? ' — ' + st.meta.project : '') + (ev.branch ? ' @ ' + ev.branch : ''));
         break;
       }

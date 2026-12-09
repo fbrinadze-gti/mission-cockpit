@@ -8,6 +8,8 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 - **The page only opens while there is active work.** "Active" means a sub-agent is running or the current mission has a pending or in-progress task, and something happened in the last 10 minutes. Before, `/cockpit` and the skill opened the page for any session, even right after the skill loaded with nothing going on.
 - `cli.js open` (and `/cockpit`) prints the URL and a reason instead of opening the browser when there is no active work. `--force` opens it anyway. `POST /api/open` takes `?force=1` and reports `idle`.
 - The skill no longer tells Claude to open the page just because it loaded.
+- The automatic open on a new mission also needs active work, so a to-do list filed already complete no longer opens the page.
+- Upgrading takes effect at once: the hook and `cli.js` replace a running cockpit server from an older version (a newer one is left alone). The version comes from `plugin.json` only.
 
 ### Added
 - A favicon: the plugin icon's Gantt bars and NOW line, as an inline SVG.
@@ -15,6 +17,7 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 
 ### Fixed
 - `/api/health` and `cli.js status` reported version 1.0.2.
+- A session that starts again after it ended (for example a resume with the same id) is active again instead of staying "ended".
 
 ## [1.2.1] - 2026-12-08
 

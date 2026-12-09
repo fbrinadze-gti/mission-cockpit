@@ -17,7 +17,7 @@ const crypto = require('crypto');
 const cfg = require('./config');
 const Core = require('../web/core.js');
 
-const VERSION = '1.3.0';
+const VERSION = cfg.version; // from plugin.json, so it can't drift again
 // Written to cfg.tokenFile only once this process owns the port, so a losing racer never overwrites it.
 const TOKEN = crypto.randomBytes(32).toString('hex');
 const WEB = path.join(__dirname, '..', 'web');
@@ -147,7 +147,7 @@ function handleEvent(raw) {
   }
   for (const c of s.clients) send(c, 'ev', ev);
   let opened = false;
-  if (cfg.open === 'first-task' && s.state.mission > before) {
+  if (cfg.open === 'first-task' && s.state.mission > before && Core.isActive(s.state, Date.now())) {
     opened = maybeOpen(s);
     if (!opened) for (const c of s.clients) send(c, 'focus', { mission: s.state.mission });
   }

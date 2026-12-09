@@ -43,6 +43,11 @@ async function ensureServer() {
       if (i - spawnedAt > 8) { spawnedAt = i; spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); }
       await sleep(150); continue;
     }
+    if (id.token && cfg.isOlder(id.h.version, cfg.version)) {
+      // Our own server, from an older plugin version: replace it so this version's behaviour applies.
+      await call('POST', '/api/shutdown', null, id.token);
+      await sleep(150); continue;
+    }
     if (id.token) { auth = id.token; return id.h; }
     if (id.h.app !== 'mission-cockpit') throw new Error('port ' + cfg.port + ' is used by another program');
     if (id.legacy) await call('POST', '/api/shutdown', null, '1'); // a cockpit from before 1.0.2: replace it

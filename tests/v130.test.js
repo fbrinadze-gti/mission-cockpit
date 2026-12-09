@@ -62,3 +62,26 @@ test('ended session is idle', () => {
   const { st, last } = run([start, task('1'), { kind: 'session_end', reason: 'exit' }]);
   assert.equal(Core.isActive(st, last + 1000), false);
 });
+
+// Final-review fixes.
+test('a new session_start clears an ended status', () => {
+  const { st, last } = run([start, { kind: 'session_end', reason: 'exit' }, { kind: 'session_start', cwd: '/p', source: 'resume' }, task('1')]);
+  assert.equal(st.meta.status, 'active');
+  assert.equal(Core.isActive(st, last + 1000), true);
+});
+
+test('a TodoWrite with every item completed starts a mission but is not active work', () => {
+  const { st, last } = run([start, { kind: 'todo_write', todos: [{ content: 'a', status: 'completed' }, { content: 'b', status: 'completed' }] }]);
+  assert.equal(st.mission, 1);
+  assert.equal(Core.isActive(st, last + 1000), false);
+});
+
+test('config knows the plugin version and compares versions numerically', () => {
+  const cfg = require('../mission-cockpit/scripts/config');
+  assert.equal(cfg.version, require('../mission-cockpit/.claude-plugin/plugin.json').version);
+  assert.equal(cfg.isOlder('1.0.2', '1.3.0'), true);
+  assert.equal(cfg.isOlder('1.3.0', '1.3.0'), false);
+  assert.equal(cfg.isOlder('1.10.0', '1.9.0'), false);
+  assert.equal(cfg.isOlder('2.0.0', '1.3.0'), false);
+  assert.equal(cfg.isOlder(undefined, '1.3.0'), true);
+});

@@ -45,7 +45,7 @@ test.before(async () => {
 // A stand-in for whatever else might hold the port. Records every request it gets.
 async function impostor(reply) {
   const seen = [];
-  const s = http.createServer((q, r) => { seen.push(q.method + ' ' + q.url.split('?')[0]); r.end(JSON.stringify(reply)); });
+  const s = http.createServer((q, r) => { seen.push(q.method + ' ' + q.url.split('?')[0]); r.end(JSON.stringify(typeof reply === 'function' ? reply(q) : reply)); });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   return { seen, port: s.address().port, close: () => s.close() };
 }
@@ -207,4 +207,45 @@ test('cli open explains an idle session', async () => {
   assert.equal(code, 0);
   assert.match(out, /No active work/);
   assert.match(out, /--force/);
+});
+
+// A cockpit that proves the token but reports the given version.
+function provenAt(version) {
+  const cfg = require('../mission-cockpit/scripts/config');
+  return q => {
+    const nonce = new URL(q.url, 'http://x').searchParams.get('nonce');
+    return nonce ? { app: 'mission-cockpit', version, proof: cfg.proof(TOKEN, nonce) } : { ok: true };
+  };
+}
+
+test('an older cockpit that proves the token is replaced, and gets no event', async () => {
+  const o = await impostor(provenAt('1.0.2'));
+  assert.equal(await hookAt(o.port, PROMPT), 0);
+  o.close();
+  assert.ok(o.seen.includes('POST /api/shutdown'), o.seen.join());
+  assert.ok(!o.seen.includes('POST /api/event'), o.seen.join());
+});
+
+test('a cockpit of this version is kept and gets the event', async () => {
+  const o = await impostor(provenAt(require('../mission-cockpit/scripts/config').version));
+  assert.equal(await hookAt(o.port, PROMPT), 0);
+  o.close();
+  assert.deepEqual(o.seen, ['GET /api/health', 'POST /api/event']);
+});
+
+test('a newer cockpit is left alone', async () => {
+  const o = await impostor(provenAt('99.0.0'));
+  assert.equal(await hookAt(o.port, PROMPT), 0);
+  o.close();
+  assert.ok(!o.seen.includes('POST /api/shutdown'), o.seen.join());
+});
+
+test('the cli replaces an older cockpit', async () => {
+  const o = await impostor(provenAt('1.0.2'));
+  await new Promise(resolve => {
+    const c = spawn(process.execPath, [CLI, 'status'], { env: { ...env, COCKPIT_PORT: String(o.port) } });
+    c.on('close', resolve);
+  });
+  o.close();
+  assert.ok(o.seen.includes('POST /api/shutdown'), o.seen.join());
 });

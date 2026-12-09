@@ -200,7 +200,7 @@ const server = http.createServer(async (req, res) => {
         const s = id && sessions.get(id);
         const idle = !s || !Core.isActive(s.state, Date.now());
         const go = url.searchParams.get('force') === '1' || !idle;
-        return json(res, 200, { opened: go ? openBrowser(pageUrl(id)) : false, idle, url: pageUrl(id) });
+        return json(res, 200, { opened: go ? openBrowser(pageUrl(id)) : false, idle, known: !!s, url: pageUrl(id) });
       }
       if (p === '/api/shutdown') { json(res, 200, { ok: true }); return setTimeout(() => process.exit(0), 100); }
       return json(res, 404, {});

@@ -56,7 +56,8 @@ Local only: the server binds to 127.0.0.1, only accepts events carrying an `x-co
 ## Commands
 
 ```
-node scripts/cli.js open [sessionId]   # open the page
+node scripts/cli.js open [sessionId]   # open the page (only with active work)
+node scripts/cli.js open [id] --force  # open it even when idle
 node scripts/cli.js status             # list sessions and URLs
 node scripts/cli.js demo               # play a demo session
 node scripts/cli.js stop               # stop the server

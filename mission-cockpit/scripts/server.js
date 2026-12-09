@@ -17,7 +17,7 @@ const crypto = require('crypto');
 const cfg = require('./config');
 const Core = require('../web/core.js');
 
-const VERSION = '1.0.2';
+const VERSION = '1.3.0';
 // Written to cfg.tokenFile only once this process owns the port, so a losing racer never overwrites it.
 const TOKEN = crypto.randomBytes(32).toString('hex');
 const WEB = path.join(__dirname, '..', 'web');

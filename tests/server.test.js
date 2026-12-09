@@ -45,7 +45,7 @@ test.before(async () => {
 // A stand-in for whatever else might hold the port. Records every request it gets.
 async function impostor(reply) {
   const seen = [];
-  const s = http.createServer((q, r) => { seen.push(q.method + ' ' + q.url.split('?')[0]); r.end(JSON.stringify(reply)); });
+  const s = http.createServer((q, r) => { seen.push(q.method + ' ' + q.url.split('?')[0]); r.end(JSON.stringify(typeof reply === 'function' ? reply(q) : reply)); });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   return { seen, port: s.address().port, close: () => s.close() };
 }
@@ -170,4 +170,82 @@ test('a hook with bad input never fails Claude', async () => {
 test('sessions are saved to disk', async () => {
   await sleep(1300);
   assert.ok(fs.readdirSync(path.join(DIR, 'sessions')).some(f => f.startsWith('e2e-')));
+});
+
+// 1.3.0: the browser opens only while there is active work.
+const CLI = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'cli.js');
+function cli(args) {
+  return new Promise(resolve => {
+    const c = spawn(process.execPath, [CLI, ...args], { env });
+    let out = ''; c.stdout.on('data', d => (out += d)); c.stderr.on('data', d => (out += d));
+    c.on('close', code => resolve({ code, out }));
+  });
+}
+const openRes = async p => JSON.parse((await req('POST', p, null, { 'x-cockpit': TOKEN })).body);
+
+test('open refuses an idle session', async () => {
+  await req('POST', '/api/event', { sid: 'idle1', kind: 'prompt', text: 'just a question' }, { 'x-cockpit': TOKEN });
+  const r = await openRes('/api/open/idle1');
+  assert.equal(r.idle, true);
+  assert.equal(r.opened, false);
+  assert.match(r.url, /\/s\/idle1$/);
+});
+
+test('open accepts a session with work', async () => {
+  await req('POST', '/api/event', { sid: 'busy1', kind: 'task_create', id: '1', subject: 'Build it' }, { 'x-cockpit': TOKEN });
+  assert.equal((await openRes('/api/open/busy1')).idle, false);
+});
+
+test('open with an unknown id is idle', async () => {
+  const r = await req('POST', '/api/open/nope', null, { 'x-cockpit': TOKEN });
+  assert.equal(r.status, 200);
+  assert.equal(JSON.parse(r.body).idle, true);
+});
+
+test('cli open explains an idle session', async () => {
+  const { code, out } = await cli(['open', 'idle1']);
+  assert.equal(code, 0);
+  assert.match(out, /No active work/);
+  assert.match(out, /--force/);
+});
+
+// A cockpit that proves the token but reports the given version.
+function provenAt(version) {
+  const cfg = require('../mission-cockpit/scripts/config');
+  return q => {
+    const nonce = new URL(q.url, 'http://x').searchParams.get('nonce');
+    return nonce ? { app: 'mission-cockpit', version, proof: cfg.proof(TOKEN, nonce) } : { ok: true };
+  };
+}
+
+test('an older cockpit that proves the token is replaced, and gets no event', async () => {
+  const o = await impostor(provenAt('1.0.2'));
+  assert.equal(await hookAt(o.port, PROMPT), 0);
+  o.close();
+  assert.ok(o.seen.includes('POST /api/shutdown'), o.seen.join());
+  assert.ok(!o.seen.includes('POST /api/event'), o.seen.join());
+});
+
+test('a cockpit of this version is kept and gets the event', async () => {
+  const o = await impostor(provenAt(require('../mission-cockpit/scripts/config').version));
+  assert.equal(await hookAt(o.port, PROMPT), 0);
+  o.close();
+  assert.deepEqual(o.seen, ['GET /api/health', 'POST /api/event']);
+});
+
+test('a newer cockpit is left alone', async () => {
+  const o = await impostor(provenAt('99.0.0'));
+  assert.equal(await hookAt(o.port, PROMPT), 0);
+  o.close();
+  assert.ok(!o.seen.includes('POST /api/shutdown'), o.seen.join());
+});
+
+test('the cli replaces an older cockpit', async () => {
+  const o = await impostor(provenAt('1.0.2'));
+  await new Promise(resolve => {
+    const c = spawn(process.execPath, [CLI, 'status'], { env: { ...env, COCKPIT_PORT: String(o.port) } });
+    c.on('close', resolve);
+  });
+  o.close();
+  assert.ok(o.seen.includes('POST /api/shutdown'), o.seen.join());
 });

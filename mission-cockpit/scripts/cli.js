@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cockpit control:  node cli.js <open [sessionId] | status | stop | demo | url>
+// Cockpit control:  node cli.js <open [sessionId] [--force] | status | stop | demo | url>
 'use strict';
 const http = require('http');
 const path = require('path');
@@ -43,6 +43,11 @@ async function ensureServer() {
       if (i - spawnedAt > 8) { spawnedAt = i; spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); }
       await sleep(150); continue;
     }
+    if (id.token && cfg.isOlder(id.h.version, cfg.version)) {
+      // Our own server, from an older plugin version: replace it so this version's behaviour applies.
+      await call('POST', '/api/shutdown', null, id.token);
+      await sleep(150); continue;
+    }
     if (id.token) { auth = id.token; return id.h; }
     if (id.h.app !== 'mission-cockpit') throw new Error('port ' + cfg.port + ' is used by another program');
     if (id.legacy) await call('POST', '/api/shutdown', null, '1'); // a cockpit from before 1.0.2: replace it
@@ -52,7 +57,9 @@ async function ensureServer() {
 }
 
 async function main() {
-  const [cmd = 'open', arg] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const force = args.includes('--force');
+  const [cmd = 'open', arg] = args.filter(a => a !== '--force');
   const base = `http://${cfg.host}:${cfg.port}/`;
   if (cmd === 'url') { console.log(arg ? base + 's/' + encodeURIComponent(arg) : base); return; }
   if (cmd === 'stop') {
@@ -74,14 +81,20 @@ async function main() {
     return;
   }
   if (cmd === 'open') {
-    const r = await call('POST', '/api/open/' + (arg ? encodeURIComponent(arg) : ''));
+    const r = await call('POST', '/api/open/' + (arg ? encodeURIComponent(arg) : '') + (force ? '?force=1' : ''));
+    if (r.idle && !force) {
+      console.log("No active work in this session, so the page wasn't opened.");
+      console.log('Open it anyway: node cli.js open ' + (arg || '') + ' --force');
+      console.log('URL: ' + r.url);
+      return;
+    }
     console.log((r.opened ? 'Opened ' : 'Open this in your browser: ') + r.url);
     return;
   }
   if (cmd === 'demo') {
     const sid = 'demo-' + Date.now().toString(36);
     console.log('Playing a demo session: ' + base + 's/' + sid);
-    await call('POST', '/api/open/' + sid);
+    await call('POST', '/api/open/' + sid + '?force=1'); // no events yet, so the session is idle
     for (const [delay, ev] of Core.demoScript()) {
       await sleep(delay);
       await call('POST', '/api/event', Object.assign({ sid, t: Date.now() }, ev));
@@ -89,7 +102,7 @@ async function main() {
     console.log('Demo finished.');
     return;
   }
-  console.log('Usage: node cli.js <open [sessionId] | status | stop | demo | url [sessionId]>');
+  console.log('Usage: node cli.js <open [sessionId] [--force] | status | stop | demo | url [sessionId]>');
 }
 
 main().catch(e => { console.error('Cockpit: ' + e.message); process.exit(1); });

@@ -16,6 +16,8 @@ A local web page that shows what Claude Code is doing, like a command-and-contro
 
 This plugin's hooks send every session, task, agent and tool event to a small server on `http://127.0.0.1:47777`. When Claude starts building (the first task or agent of a new feature), the server opens the session's page in the browser. Each Claude Code session gets its own page (`/s/<session-id>`). If the page is already open, it switches to the new mission instead of opening another tab. All sessions are listed at `http://127.0.0.1:47777/`.
 
+The page only ever opens while there is active work: a running sub-agent, or a pending or in-progress task in the current feature, with activity in the last 10 minutes. **Do not run `cli.js open` just because this skill loaded.** Run it only when the user asks for the cockpit.
+
 ## Plan so the cockpit is useful
 
 The cockpit can only draw what you record. When you build anything with more than two steps:
@@ -37,7 +39,7 @@ The control script is two folders up from this skill's base directory: `<base>/.
 | "show me a demo" | `node <base>/../../scripts/cli.js demo` |
 | "stop the cockpit" | `node <base>/../../scripts/cli.js stop` |
 
-Report the URL it prints. If the browser can't be opened (SSH or a remote box), tell the user to forward port 47777 or open the URL themselves.
+Report the URL it prints. If it says there is no active work, tell the user that and give the URL; add `--force` only if they insist on opening it anyway. If the browser can't be opened (SSH or a remote box), tell the user to forward port 47777 or open the URL themselves.
 
 ## Settings
 

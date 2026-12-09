@@ -253,6 +253,12 @@ async function post(ev) {
   }
   const token = cfg.readToken();
   if (!token || !cfg.sameSecret(h.proof, cfg.proof(token, nonce))) return {};
+  if (cfg.isOlder(h.version, cfg.version)) {
+    // Our own server, from an older plugin version: stop it and report the port as free, so
+    // main() starts this version's server and delivers the event to it.
+    await call('POST', '/api/shutdown', null, token);
+    throw Object.assign(new Error('replaced cockpit ' + h.version), { code: 'ECONNREFUSED' });
+  }
   return call('POST', '/api/event', ev, token);
 }
 

@@ -76,7 +76,7 @@ Press **REPLAY** on any session to play it back from the start, with quiet stret
 </tr>
 </table>
 
-**It opens by itself.** No command to remember. When Claude files the first task or launches the first agent of a feature, your browser opens on that session's cockpit. If it's already open, it switches to the new mission instead of opening another tab.
+**It opens by itself.** No command to remember. When Claude files the first task or launches the first agent of a feature, your browser opens on that session's cockpit. If it's already open, it switches to the new mission instead of opening another tab. It never opens when nothing is happening: only while a sub-agent is running or the current feature still has open tasks, with activity in the last 10 minutes.
 
 **Zero setup, zero dependencies.** It's plain Node, which Claude Code already needs, and everything runs on your machine.
 
@@ -139,7 +139,7 @@ Set these as environment variables, or put them in `~/.claude/cockpit/config.jso
 | `COCKPIT_NO_BROWSER` | off | `1` never launches a browser; the page still works at its URL |
 | `COCKPIT_DISABLE` | off | `1` turns the hooks off for that session |
 
-Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop`.
+Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop`. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway.
 
 ## Privacy and safety
 
@@ -172,7 +172,7 @@ Todos show up as tasks too. They just don't have dependency arrows.
 Yes. Each session has its own page, and `http://127.0.0.1:47777/` lists them all.
 
 **The page never opened.**
-Run `/cockpit status`. If no sessions are listed, check that `/plugin` shows mission-cockpit enabled and that `node` is on your PATH. Server errors are written to `~/.claude/cockpit/server.log`.
+It only opens while there is active work (see above), so a quick question with no tasks or agents never opens it. Run `/cockpit status`. If no sessions are listed, check that `/plugin` shows mission-cockpit enabled and that `node` is on your PATH. Server errors are written to `~/.claude/cockpit/server.log`.
 
 ## Roadmap
 
@@ -182,9 +182,12 @@ Ideas for future versions. [Pick one up](CONTRIBUTING.md)!
 - [x] Token and cost per agent (1.2.0)
 - [x] Click a task to see the files it touched (1.2.0)
 - [x] Light theme (1.2.0)
+- [x] Open only while there is active work; favicon; launch-board animations (1.3.0)
 - [ ] Replay speed control
 - [ ] Desktop notifications when a task gets blocked or a mission finishes
 - [ ] Export a mission as a Markdown report
+- [ ] Gamification of the page (planned for 1.4.0)
+- [ ] Show when local CI and GitHub Actions runs are in progress (planned for 1.4.0)
 
 ## Contributing
 

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mission Cockpit</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c1117'/%3E%3Crect x='4' y='7' width='12' height='5' rx='1.5' fill='%233ee08f'/%3E%3Cpath d='M16 9.5h2.5V17' stroke='%233ee08f' stroke-width='1.6' fill='none'/%3E%3Crect x='16' y='15' width='12' height='5' rx='1.5' fill='%23ffb347'/%3E%3Cpath d='M22.5 3v26' stroke='%234fd1ff' stroke-width='1.6' stroke-dasharray='2.2 1.6'/%3E%3Crect x='4' y='23' width='5' height='4' rx='1' fill='%234fd1ff'/%3E%3C/svg%3E">
 <meta name="claude:search" content="A dark mission-control dashboard for Claude Code sessions. It shows a live Gantt chart of tasks with dependency arrows, the sub-agents working on each task, KPI counters and a scrolling activity log. Opened without a local server it plays a simulated build session. Also known as a command-and-control screen, task timeline or agent monitor.">
 <style>
 :root{
@@ -152,6 +153,37 @@ text{font-family:var(--mono)}
 
 #demo{position:fixed;right:14px;bottom:14px;z-index:70;background:var(--cyanbg);border:1px solid var(--cyan);color:var(--cyan);padding:7px 10px;display:none;gap:10px;align-items:center;letter-spacing:.12em;font-size:10.5px}
 #demo button{border-color:var(--cyan);color:var(--cyan)}
+
+/* launch board (1.3.0): boot checklist and mission liftoff. Kept in one place for 1.4.0 to build on. */
+#launch{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .5s cubic-bezier(.7,0,.3,1)}
+#launch.away{transform:translateY(-100%)}
+#launch .board{border:1px solid var(--line2);background:var(--panel);padding:22px 28px;min-width:340px;box-shadow:0 0 40px var(--shadow)}
+#launch h1{margin:0 0 4px;font-size:13px;letter-spacing:.3em;color:var(--hi)}
+#launch h1 b{color:var(--amber)}
+#launch .sub{color:var(--dim);font-size:10px;letter-spacing:.2em;margin-bottom:14px}
+#launch .row{display:flex;align-items:center;gap:12px;padding:6px 0;border-top:1px dashed var(--line);letter-spacing:.16em}
+#launch .row span{flex:1}
+#launch .row em{font-style:normal;font-weight:700;color:var(--amber)}
+#launch .row .lamp{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+#launch .row.go em{color:var(--green)}
+#launch .row.go .lamp{background:var(--green);box-shadow:0 0 10px var(--green)}
+#launch .all{margin-top:14px;text-align:center;font-weight:700;letter-spacing:.4em;color:var(--green);opacity:0;transition:opacity .2s}
+#launch .all.on{opacity:1;text-shadow:0 0 12px var(--green)}
+#launch .skip{margin-top:10px;text-align:center;color:var(--faint);font-size:9.5px;letter-spacing:.18em}
+body.powerup #top,body.powerup #kpis,body.powerup main>.panel,body.powerup #hangar{animation:powerup .5s ease-out both}
+body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-delay:.16s} body.powerup #agents-panel{animation-delay:.24s} body.powerup #log-panel{animation-delay:.32s}
+@keyframes powerup{0%{opacity:0;filter:brightness(2.2) saturate(0)}40%{opacity:.7}55%{opacity:.3}100%{opacity:1;filter:none}}
+#gantt-panel{position:relative}
+#liftoff{position:absolute;left:50%;top:40px;z-index:5;pointer-events:none;white-space:nowrap;border:1px solid var(--cyan);background:var(--cyanbg);color:var(--cyan);padding:8px 18px;font-weight:700;letter-spacing:.3em;font-size:13px;box-shadow:0 0 24px var(--cyan);animation:liftoff 2s ease-out forwards}
+#liftoff.go{color:var(--hi);border-color:var(--green);box-shadow:0 0 28px var(--green)}
+@keyframes liftoff{0%{opacity:0;transform:translate(-50%,8px)}8%,82%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-24px)}}
+#progress{position:relative;overflow:hidden}
+#progress.ignite:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,var(--cyan),transparent);animation:ignite .9s ease-out forwards}
+@keyframes ignite{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){
+  #launch,#liftoff,#progress.ignite:after{display:none!important}
+  body.powerup #top,body.powerup #kpis,body.powerup main>.panel,body.powerup #hangar{animation:none!important}
+}
 
 @media (max-width:1050px){
   main{grid-template-columns:1fr;grid-template-rows:minmax(320px,auto) auto 260px}
@@ -542,7 +574,61 @@ $('theme-btn').addEventListener('click', function () { var t = theme === 'light'
 function frame() { if (dirty && !hangarMode) { dirty = false; renderAll(); } requestAnimationFrame(frame); }
 setInterval(function () { if (hangarMode) return; renderClock(); if (st.meta.status === 'active' || st.meta.status === 'waiting') dirty = true; }, 1000);
 window.addEventListener('resize', function () { dirty = true; });
-function feed(ev) { Core.apply(st, ev); dirty = true; }
+// Live events only: the init replay applies history with Core.apply directly, so past
+// missions don't each fire a liftoff when the page loads.
+function feed(ev) { var m = st.mission; Core.apply(st, ev); dirty = true; if (st.mission > m) Launch.liftoff(st.mission); }
+
+/* ---------- launch board (1.3.0; 1.4.0 gamification builds on this) ---------- */
+var Launch = (function () {
+  var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var CHECKS = ['UPLINK', 'TELEMETRY', 'FLIGHT PLAN', 'CREW', 'COMMS'];
+  var STEP = 160, LEAD = 200, HOLD = 500;
+  function powerUp() {
+    document.body.classList.add('powerup');
+    setTimeout(function () { document.body.classList.remove('powerup'); }, 1000);
+  }
+  // Pre-flight checklist, once per tab. Click or any key skips it.
+  function boot() {
+    if (still) return;
+    try { if (sessionStorage.getItem('cockpit-booted')) return; sessionStorage.setItem('cockpit-booted', '1'); } catch (_) {}
+    var el = document.createElement('div');
+    el.id = 'launch'; el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = '<div class="board"><h1>CC<b>//</b>LAUNCH CONTROL</h1><div class="sub">PRE-FLIGHT CHECKLIST</div>' +
+      CHECKS.map(function (c) { return '<div class="row"><i class="lamp"></i><span>' + c + '</span><em>STBY</em></div>'; }).join('') +
+      '<div class="all">ALL SYSTEMS GO</div><div class="skip">CLICK OR PRESS ANY KEY TO SKIP</div></div>';
+    document.body.appendChild(el);
+    var timers = [], done = false;
+    function finish() {
+      if (done) return; done = true;
+      timers.forEach(clearTimeout); document.removeEventListener('keydown', finish);
+      el.classList.add('away'); powerUp();
+      setTimeout(function () { el.remove(); }, 550);
+    }
+    el.addEventListener('click', finish); document.addEventListener('keydown', finish);
+    el.querySelectorAll('.row').forEach(function (r, i) {
+      timers.push(setTimeout(function () { r.classList.add('go'); r.querySelector('em').textContent = 'GO'; }, LEAD + i * STEP));
+    });
+    var end = LEAD + CHECKS.length * STEP;
+    timers.push(setTimeout(function () { el.querySelector('.all').classList.add('on'); }, end));
+    timers.push(setTimeout(finish, end + HOLD));
+  }
+  // Countdown banner over the flight plan when a new mission starts. Never blocks clicks.
+  function liftoff(n) {
+    if (still || hangarMode) return;
+    if ($('launch')) return setTimeout(function () { liftoff(n); }, 300); // wait for the boot board to clear
+    var old = $('liftoff'); if (old) old.remove();
+    var b = document.createElement('div');
+    b.id = 'liftoff'; b.setAttribute('aria-hidden', 'true');
+    $('gantt-panel').appendChild(b);
+    var steps = ['T-3', 'T-2', 'T-1', 'MISSION ' + n + ' · LIFTOFF'];
+    steps.forEach(function (s, i) {
+      setTimeout(function () { b.textContent = s; if (i === steps.length - 1) b.className = 'go'; }, i * 300);
+    });
+    var p = $('progress'); p.classList.remove('ignite'); void p.offsetWidth; p.classList.add('ignite');
+    setTimeout(function () { b.remove(); p.classList.remove('ignite'); }, 2100);
+  }
+  return { boot: boot, liftoff: liftoff };
+})();
 
 /* ---------- live mode ---------- */
 function setLink(cls, title) { var l = $('link'); l.className = 'lamp ' + cls; l.title = title; }
@@ -637,6 +723,7 @@ function startReplay() {
 
 /* ---------- boot ---------- */
 function boot() {
+  Launch.boot();
   if (/[?&]demo\b/.test(location.search) || !/^https?:$/.test(location.protocol) || !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) return startDemo();
   var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   var to = setTimeout(function () { if (ctl) ctl.abort(); }, 1500);

@@ -151,7 +151,8 @@
       case 'session_start': {
         if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = String(ev.cwd).split(/[\\/]/).filter(Boolean).pop() || ev.cwd; }
         if (ev.branch) st.meta.branch = ev.branch;
-        if (ev.status === 'ended') st.meta.status = 'ended';
+        // A new start (e.g. a resumed session) lifts "ended"; isActive would otherwise refuse it for good.
+        st.meta.status = ev.status === 'ended' ? 'ended' : 'active';
         pushLog(st, t, 'main', 'sys', 'SESSION ' + (ev.source || 'start').toUpperCase() + (st.meta.project ? ' — ' + st.meta.project : '') + (ev.branch ? ' @ ' + ev.branch : ''));
         break;
       }
@@ -372,6 +373,16 @@
     return now - lastActivity(st, tk) > STALL_MS;
   }
 
+  // Is Claude doing work worth showing? The session is live, something happened recently, and
+  // either a sub-agent is running or the current mission still has work to do. The recency rule
+  // also retires agents whose SubagentStop never arrived. Gates every browser open (server.js).
+  var ACTIVE_MS = 10 * 60e3;
+  function isActive(st, now) {
+    if (st.meta.status === 'ended' || now - (st.meta.last || 0) > ACTIVE_MS) return false;
+    for (var k in st.agents) if (st.agents[k].status === 'running') return true;
+    return missionTasks(st, st.mission).some(function (tk) { return tk.status === 'pending' || tk.status === 'in_progress'; });
+  }
+
   // Typical task duration: the median of finished tasks. Before any finish, half the mission so far.
   function estimate(st, m, now) {
     var d = [];
@@ -540,6 +551,6 @@
     return E;
   }
 
-  return { createState: createState, apply: apply, summary: summary, isBlocked: isBlocked, isStalled: isStalled, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { createState: createState, apply: apply, summary: summary, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, missionUsage: missionUsage, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

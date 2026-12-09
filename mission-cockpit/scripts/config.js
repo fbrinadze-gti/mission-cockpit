@@ -31,8 +31,19 @@ function allowedHosts(p) {
   return new Set(names.map(n => `${n}:${p}`).concat(p === 80 ? names : []));
 }
 
+// This plugin's version, from its manifest (always shipped with the plugin). A running server
+// older than this is replaced, so an upgrade takes effect without waiting for the old server's
+// idle shutdown. Newer ones are kept, so two installed versions never take turns restarting each other.
+const { version } = require('../.claude-plugin/plugin.json');
+function isOlder(a, b) {
+  const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+  return false;
+}
+
 module.exports = {
   dir,
+  version, isOlder,
   host: '127.0.0.1',
   port,
   tokenFile, readToken, proof, sameSecret, allowedHosts,

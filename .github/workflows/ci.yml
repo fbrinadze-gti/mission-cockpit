@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,10 +26,11 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm test
 
-  # GitHub's macOS runners are often out of capacity: queued jobs get cancelled after 15 minutes
-  # without ever running ("not acquired by Runner"). One Node version, and it can't fail the run.
+  # GitHub's macOS runners are often out of capacity, and a queued job holds a push's run open for
+  # hours. So macOS runs only on demand (Actions > CI > Run workflow), never on pushes or PRs.
   test-macos:
     name: Test (macos-latest, Node 22, best effort)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 10
     continue-on-error: true

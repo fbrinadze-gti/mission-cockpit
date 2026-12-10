@@ -63,8 +63,10 @@ a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(
 #missions{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);overflow-x:auto;align-items:center}
 #missions:empty{display:none}
 .tab{border:1px solid var(--line2);background:var(--panel);padding:4px 10px;cursor:pointer;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis;border-radius:2px;color:var(--dim)}
+.tab.live{border-color:var(--cyan);color:var(--hi)}
 .tab.on{border-color:var(--amber);color:var(--hi);background:var(--tabon)}
 .tab .n{color:var(--amber);margin-right:6px}
+.tab.done .n{color:var(--green)}
 .tab.follow{border-style:dashed}
 .tab.follow.on{border-color:var(--cyan);background:var(--cyanbg);color:var(--cyan)}
 
@@ -309,8 +311,9 @@ function renderTop() {
   if (st.missions.length > 1) {
     tabs += '<button class="tab follow' + (sel ? '' : ' on') + '" data-m="0">● FOLLOW LIVE</button>';
     st.missions.forEach(function (mm) {
-      var sum = Core.summary(st, mm.n);
-      tabs += '<button class="tab' + (sel === mm.n ? ' on' : '') + '" data-m="' + mm.n + '" title="' + esc(mm.label) + '"><span class="n">M' + mm.n + '</span>' + esc(Core.trunc(mm.label, 46)) + ' · ' + sum.done + '/' + sum.total + '</button>';
+      var sum = Core.summary(st, mm.n), ms = Core.missionState(st, mm.n);
+      tabs += '<button class="tab' + (ms ? ' ' + ms : '') + (sel === mm.n ? ' on' : '') + '" data-m="' + mm.n + '" title="' + esc(mm.label) + (ms === 'done' ? ' — complete' : ms === 'live' ? ' — in flight' : '') +
+        '"><span class="n">' + (ms === 'done' ? '✓ ' : ms === 'live' ? '🚀 ' : '') + 'M' + mm.n + '</span>' + esc(Core.trunc(mm.label, 46)) + ' · ' + sum.done + '/' + sum.total + '</button>';
     });
   }
   $('missions').innerHTML = tabs;

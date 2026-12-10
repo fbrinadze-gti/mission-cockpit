@@ -133,6 +133,17 @@ test('a session ending closes the agents that never reported back (#28)', () => 
   assert.equal(Core.summary(st).agentsActive, 0);
 });
 
+test('mission tabs know which mission is done and which is in flight', () => {
+  const evs = [{ kind: 'prompt', text: 'One' }, { kind: 'task_create', id: '1', subject: 'a' }, { kind: 'task_update', id: '1', status: 'completed' },
+    { kind: 'prompt', text: 'Two' }, { kind: 'task_create', id: '2', subject: 'b' }];
+  let st = run(evs);
+  assert.deepEqual([1, 2].map(n => Core.missionState(st, n)), ['done', 'live']);
+  st = run(evs.concat({ kind: 'task_update', id: '2', status: 'completed' }));
+  assert.deepEqual([1, 2].map(n => Core.missionState(st, n)), ['done', 'done'], 'the last mission finished');
+  st = run(evs.concat({ kind: 'session_end' }));
+  assert.equal(Core.missionState(st, 2), '', 'nothing is in flight once the session ends');
+});
+
 test('a session in a worktree is named after its repository (#29)', () => {
   const project = cwd => run([{ kind: 'session_start', cwd }]).meta.project;
   assert.equal(project('/home/u/shop'), 'shop');

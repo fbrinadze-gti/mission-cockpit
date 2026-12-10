@@ -68,14 +68,19 @@
     pushLog(st, t, 'main', 'mission', 'MISSION ' + st.mission + ' START — ' + trunc(st.missions[st.missions.length - 1].label, 90));
   }
 
+  // 'done' once every task of mission n is complete; 'live' for the newest mission while the
+  // session can still work on it; '' for an earlier mission left unfinished.
+  function missionState(st, n) {
+    var ts = missionTasks(st, n);
+    if (ts.length && ts.every(function (x) { return x.status === 'completed'; })) return 'done';
+    return n === st.mission && st.meta.status !== 'ended' ? 'live' : '';
+  }
+
   // A new mission (feature) begins when tasks are created after every task of the
   // current mission is finished. The very first task or agent starts mission 1.
   function maybeStartMission(st, t, kind) {
     if (st.mission === 0) return startMission(st, t);
-    if (kind === 'task_create' || kind === 'todo_write') {
-      var ts = missionTasks(st, st.mission);
-      if (ts.length && ts.every(function (x) { return x.status === 'completed'; })) startMission(st, t);
-    }
+    if ((kind === 'task_create' || kind === 'todo_write') && missionState(st, st.mission) === 'done') startMission(st, t);
   }
 
   function findTask(st, id) {
@@ -657,6 +662,6 @@
     return E;
   }
 
-  return { createState: createState, apply: apply, summary: summary, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { createState: createState, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

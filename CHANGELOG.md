@@ -2,6 +2,12 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.4.1] - 2026-12-10
+
+### Changed
+- **One cockpit window, not a pile of them.** When a new session starts its first feature while a cockpit page is open, that page is reused instead of a new window opening. A page whose session has ended moves to the new session; a page on a session that's still going shows a **FOLLOW IT →** link (✕ to dismiss), and so does the ALL SESSIONS page. If the page meant to move doesn't connect within 5 seconds (a frozen background tab, say), a window opens after all. Manual opens (`cli.js open`, `/cockpit`) are unchanged (#24).
+- When a session ends, its page says so: "SESSION ENDED · This window switches to your next session" (or "You can close this window" with `COCKPIT_OPEN=never`).
+
 ## [1.4.0] - 2026-12-10
 
 ### Added

@@ -88,11 +88,22 @@ function openBrowser(url) {
   } catch (_) { return false; }
 }
 
-// Open the page for this session unless someone is already watching it.
+// Open the page for this session unless someone is already watching it. If cockpit pages are
+// open on other sessions, reuse one instead of piling up windows (#24): a page left on an ended
+// session switches over, and every other page is offered a link.
 function maybeOpen(s) {
-  if (s.clients.size > 0 || Date.now() - s.openedAt < 20e3) return false;
+  if (s.clients.size > 0 || Date.now() - s.openedAt < 20e3) return {};
   s.openedAt = Date.now();
-  return openBrowser(pageUrl(s.id));
+  const others = [...sessions.values()].filter(o => o !== s && o.clients.size);
+  if (!others.length && !hangarClients.size) return { opened: openBrowser(pageUrl(s.id)) };
+  const ended = others.filter(o => o.state.meta.status === 'ended').sort((a, b) => (b.state.meta.last || 0) - (a.state.meta.last || 0))[0];
+  const target = ended && ended.clients.values().next().value;
+  const info = sessionInfo(s), next = { id: s.id, label: info.label, project: info.project };
+  for (const o of others) for (const c of o.clients) send(c, 'next', { ...next, auto: c === target });
+  for (const c of hangarClients) send(c, 'next', { ...next, auto: false });
+  // A frozen background tab can take the event and never move: open a window after all.
+  if (target) setTimeout(() => { if (!s.clients.size) openBrowser(pageUrl(s.id)); }, 5000).unref();
+  return { reused: target ? 'switched' : 'offered' };
 }
 
 function sse(res) {
@@ -144,15 +155,15 @@ function handleEvent(raw) {
     s.events = s.events.filter(e => !((e.kind === 'tool' || e.kind === 'tool_start') && drop-- > 0));
   }
   for (const c of s.clients) send(c, 'ev', ev);
-  let opened = false;
+  let open = {};
   if (cfg.open === 'first-task' && s.state.mission > before && Core.isActive(s.state, Date.now())) {
-    opened = maybeOpen(s);
-    if (!opened) for (const c of s.clients) send(c, 'focus', { mission: s.state.mission });
+    open = maybeOpen(s);
+    if (!open.opened) for (const c of s.clients) send(c, 'focus', { mission: s.state.mission });
   }
-  if (cfg.open === 'session' && ev.kind === 'session_start') opened = maybeOpen(s);
+  if (cfg.open === 'session' && ev.kind === 'session_start') open = maybeOpen(s);
   save(s);
   broadcastHangar();
-  return { ok: true, opened, url: pageUrl(s.id), mission: s.state.mission };
+  return { ok: true, opened: !!open.opened, reused: open.reused, url: pageUrl(s.id), mission: s.state.mission };
 }
 
 function readBody(req, limit = 256 * 1024) {
@@ -219,7 +230,7 @@ const server = http.createServer(async (req, res) => {
     if (m) {
       const s = getSession(decodeURIComponent(m[1]));
       sse(res);
-      send(res, 'init', { id: s.id, events: s.events, summaryFooter: cfg.summaryFooter });
+      send(res, 'init', { id: s.id, events: s.events, summaryFooter: cfg.summaryFooter, open: cfg.open });
       s.clients.add(res);
       lastActivity = Date.now();
       broadcastHangar();

@@ -151,8 +151,8 @@ text{font-family:var(--mono)}
 .bar{height:4px;background:var(--line);display:flex;margin-bottom:8px}
 .bar i{display:block;height:100%}
 
-#demo{position:fixed;right:14px;bottom:14px;z-index:70;background:var(--cyanbg);border:1px solid var(--cyan);color:var(--cyan);padding:7px 10px;display:none;gap:10px;align-items:center;letter-spacing:.12em;font-size:10.5px}
-#demo button{border-color:var(--cyan);color:var(--cyan)}
+#demo,#notice{position:fixed;right:14px;bottom:14px;z-index:70;background:var(--cyanbg);border:1px solid var(--cyan);color:var(--cyan);padding:7px 10px;display:none;gap:10px;align-items:center;letter-spacing:.12em;font-size:10.5px}
+#demo button,#notice .btn{border-color:var(--cyan);color:var(--cyan)}
 #foot{flex-shrink:0;padding:5px 14px;border-top:1px solid var(--line);color:var(--faint);font-size:10px;letter-spacing:.2em}
 #foot a{color:var(--dim);text-decoration:none} #foot a:hover{color:var(--amber)}
 
@@ -236,6 +236,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
 <footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a></footer>
 <div id="tip"></div>
 <div id="demo">DEMO FEED · SIMULATED SESSION <button class="btn" id="replay">REPLAY</button></div>
+<div id="notice" role="status"></div>
 
 <script src="core.js"></script>
 <script>
@@ -297,6 +298,7 @@ function renderTop() {
   $('branch').textContent = st.meta.branch || '—';
   var s = $('status'); s.className = st.meta.status;
   s.textContent = st.meta.status === 'waiting' ? 'WAITING ON YOU' : demo && st.meta.status === 'active' ? (demo === 'replay' ? 'REPLAY' : 'DEMO') : (st.meta.status || '—').toUpperCase();
+  renderNotice();
   var w = $('waiting');
   if (st.waiting) { w.style.display = 'block'; w.innerHTML = '<b>⚠ WAITING ON YOU</b>' + esc(st.waiting.text) + ' · ' + dur(now() - st.waiting.t) + ' — answer in Claude Code'; }
   else w.style.display = 'none';
@@ -634,6 +636,32 @@ var Launch = (function () {
   return { boot: boot, liftoff: liftoff };
 })();
 
+/* ---------- notice: a newer session to follow, or this one has ended (#24) ---------- */
+// The server sends 'next' instead of opening another window. Only a page left on an ended
+// session gets auto: true and moves; the others (and the hangar) are offered a link.
+var openMode = 'first-task', offer = null, noticeSig = null;
+function renderNotice() {
+  var html = '';
+  if (offer) html = 'NEW SESSION · ' + esc((offer.project || 'SESSION').toUpperCase() + ' — ' + Core.trunc(offer.label || offer.id, 50)) +
+    ' <a class="btn" href="/s/' + encodeURIComponent(offer.id) + '">FOLLOW IT →</a><button class="btn" id="notice-x" title="Dismiss">✕</button>';
+  else if (!demo && !hangarMode && st.meta.status === 'ended') html = 'SESSION ENDED · ' + (openMode === 'never' ? 'You can close this window.' : 'This window switches to your next session.');
+  if (html === noticeSig) return;
+  noticeSig = html;
+  var n = $('notice'); n.innerHTML = html; n.style.display = html ? 'flex' : 'none';
+}
+$('notice').addEventListener('click', function (e) { if (e.target.id === 'notice-x') { offer = null; renderNotice(); } });
+function onNext(m, mayFollow) {
+  var d = JSON.parse(m.data);
+  if (mayFollow && d.auto) { location.href = '/s/' + encodeURIComponent(d.id); return; }
+  offer = d; renderNotice();
+}
+// Chrome parks a page left behind in its back/forward cache with its streams still open, and the
+// server would go on counting it as an open window (and pick it to switch). Close the streams on
+// the way out; reload if the page is ever restored, so it reconnects cleanly.
+var hangarSrc = null;
+window.addEventListener('pagehide', function () { if (es) es.close(); if (hangarSrc) hangarSrc.close(); });
+window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+
 /* ---------- live mode ---------- */
 function setLink(cls, title) { var l = $('link'); l.className = 'lamp ' + cls; l.title = title; }
 function connectSession(id) {
@@ -641,12 +669,13 @@ function connectSession(id) {
   if (es) es.close();
   es = new EventSource('/api/s/' + encodeURIComponent(id) + '/stream');
   es.addEventListener('init', function (m) {
-    var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false;
+    var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false; openMode = d.open || openMode;
     if (/[?&]replay\b/.test(location.search)) return startReplay();
     st = Core.replay(d.events); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
   });
   es.addEventListener('ev', function (m) { var ev = JSON.parse(m.data); recorded.push(ev); feed(ev); });
   es.addEventListener('focus', function () { sel = null; dirty = true; });
+  es.addEventListener('next', function (m) { onNext(m, true); });
   es.onerror = function () { setLink('warn pulse', 'Reconnecting…'); };
   es.onopen = function () { setLink('ok', 'Live link to Claude Code'); };
 }
@@ -681,9 +710,10 @@ function hangar() {
   $('picker-cell').style.display = 'none';
   $('mission-name').textContent = 'Hangar — all Claude Code sessions';
   var h = $('hangar'); h.style.display = 'grid';
-  var src = new EventSource('/api/stream');
+  var src = hangarSrc = new EventSource('/api/stream');
   src.onopen = function () { setLink('ok', 'Live'); };
   src.onerror = function () { setLink('warn pulse', 'Reconnecting…'); };
+  src.addEventListener('next', function (m) { onNext(m, false); });
   src.addEventListener('sessions', function (m) {
     var list = JSON.parse(m.data);
     var act = list.filter(function (s) { return s.status === 'active' || s.status === 'waiting'; }).length;

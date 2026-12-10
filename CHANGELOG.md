@@ -2,18 +2,19 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## Unreleased
-
-### Changed
-- Leaner repo, same behaviour: tests grouped by subject (core, hook, server, cli), duplicated and dead code removed, merged planning docs and unused images dropped. The server no longer writes `~/.claude/cockpit/server.pid`, which nothing read.
-
 ## [1.4.0] - 2026-12-10
 
 ### Added
 - **PR summaries.** A **COPY SUMMARY** button in the session header and a `cli.js summary [sessionId] [--mission N]` command. Both give the mission as Markdown ready to paste into a pull request: status and duration, a task table, the agents with tokens and cost, the files edited, and counts of errors and context compactions. The command reads saved sessions, so it works without the server. Set `COCKPIT_SUMMARY_FOOTER=0` (or `"summaryFooter": false`) to drop the "Tracked with Mission Cockpit" line. The skill tells Claude to use it when it opens a PR (#18).
 
+### Changed
+- Leaner repo, same behaviour: tests grouped by subject (core, hook, server, cli), duplicated and dead code removed, merged planning docs and unused images dropped. The server no longer writes `~/.claude/cockpit/server.pid`, which nothing read.
+
 ### Fixed
 - File paths stay relative to the project after Claude `cd`s into a subfolder. Before, the same file could show up as `core.js`, `web/core.js` and an absolute path, and count three times in FILES CHANGED.
+- Agents launched in parallel stay on their own row. A background launch used to close its row the moment it started, and the agent then showed up as an extra row with no name; agents of the same type could also swap rows.
+- In the light theme, hex codes in task names, agent descriptions and the log (say `#fff`) show as typed instead of being recoloured.
+- `cli.js summary --mission` without a number says it needs one, instead of printing "No mission NaN".
 
 ## [1.3.2] - 2026-12-10
 

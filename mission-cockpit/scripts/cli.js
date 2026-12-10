@@ -73,6 +73,7 @@ function samePath(a, b) {
 // With no id: the newest session started in this folder, else the newest session.
 function summary(id, mission) {
   const fail = msg => { console.log(msg); process.exitCode = 1; };
+  if (mission !== undefined && !(Number.isInteger(mission) && mission > 0)) return fail('--mission needs a mission number, e.g. --mission 2');
   const dir = cfg.sessionsDir;
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => path.join(dir, f)) : [];
   if (!files.length) return fail('No saved sessions in ' + dir);

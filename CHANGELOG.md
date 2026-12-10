@@ -2,6 +2,12 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.4.3] - 2026-12-10
+
+### Fixed
+- **PR summaries no longer show local paths.** Under "Files edited", a file outside the project (a scratch note in a temp folder, say) was listed by its full path, home folder included. Such files are now counted ("plus 3 files outside the project"), and files edited in a worktree are listed relative to the repository instead of under `.claude/worktrees/<name>/`. Older sessions' summaries are fixed too (#31).
+- The footer's GitHub link is readable in dark mode: the footer text was 2.5:1 against the background and the link a dim grey. The text is now 5.6:1 and the link cyan (11.3:1); both pass WCAG AA in the light theme too.
+
 ## [1.4.2] - 2026-12-10
 
 ### Added

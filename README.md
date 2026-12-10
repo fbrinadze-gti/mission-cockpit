@@ -73,7 +73,7 @@ Follows your system setting. The ☀/☾ button in the header overrides it and r
 Press **REPLAY** on any session to play it back from the start, with quiet stretches squeezed.
 
 ### 📋 PR summary
-Press **COPY SUMMARY** to copy the mission as Markdown for a pull request: tasks, agents, files edited, tokens and cost.
+Press **COPY SUMMARY** to copy the mission as Markdown for a pull request: tasks, agents, files edited, tokens and cost. Files are listed relative to the repository; files outside the project are counted, not named, so no local paths end up in the PR.
 
 </td>
 </tr>

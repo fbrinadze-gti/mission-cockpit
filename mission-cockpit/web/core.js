@@ -150,6 +150,14 @@
     return parts.pop() || String(cwd);
   }
 
+  // An edited file as a PR reader sees it: a worktree path (.claude/worktrees/<name>/...) becomes
+  // repo-relative, and a file outside the project (the hook keeps those absolute) is null, so the
+  // summary counts it instead of naming a local folder (#31).
+  function repoPath(f) {
+    f = String(f).replace(/\\/g, '/');
+    return /^([a-z]:)?\//i.test(f) ? null : f.replace(/^\.claude\/worktrees\/[^/]+\//, '');
+  }
+
   // A started agent takes the first unpaired running launch of its type, else of any type, else a row of its own.
   function claim(st, t, id, type) {
     var free = st.agentOrder.map(function (k) { return st.agents[k]; }).filter(function (a) { return !a.realId && a.status === 'running'; });
@@ -538,10 +546,10 @@
     var ms = st.missions[m - 1];
     if (!ms) return null;
     var now = opts.now || Date.now(), end = missionEnd(st, m);
-    var ts = missionTasks(st, m), done = 0, last = ms.started, files = {};
+    var ts = missionTasks(st, m), done = 0, last = ms.started, files = {}, outside = {};
     var rows = ts.map(function (tk) {
       if (tk.status === 'completed') { done++; if (tk.done > last) last = tk.done; }
-      Object.keys(tk.touched || {}).forEach(function (f) { if (tk.touched[f].edits > 0) files[f] = 1; });
+      Object.keys(tk.touched || {}).forEach(function (f) { if (tk.touched[f].edits > 0) { var p = repoPath(f); if (p) files[p] = 1; else outside[f] = 1; } });
       var time = tk.started ? dur((tk.done || now) - tk.started) : '—';
       return '| ' + tk.id + ' | ' + mdCell(tk.subject, 80) + ' | ' + statusWord(st, tk) + ' | ' + mdCell(agentName(st, tk), 24) + ' | ' + time + ' |';
     });
@@ -559,8 +567,9 @@
         out.push('| ' + mdCell(ag.type, 24) + ' | ' + mdCell(ag.desc, 60) + ' | ' + ag.tools + ' | ' + (ag.usage ? compact(ag.usage.tokens) : '—') + ' | ' + fmtCost(ag.usage && ag.usage.cost) + ' |');
       });
     }
-    var fl = Object.keys(files).sort();
-    if (fl.length) { out.push('', '### Files edited', ''); fl.forEach(function (f) { out.push('- `' + f + '`'); }); }
+    var fl = Object.keys(files).sort(), nOut = Object.keys(outside).length;
+    if (fl.length || nOut) { out.push('', '### Files edited', ''); fl.forEach(function (f) { out.push('- `' + f + '`'); }); }
+    if (nOut) out.push('- ' + (fl.length ? 'plus ' : '') + nOut + ' file' + (nOut > 1 ? 's' : '') + ' outside the project');
     var errs = 0, comps = 0;
     st.marks.forEach(function (k) { if (k.t >= ms.started && k.t < end) { if (k.kind === 'err') errs++; else if (k.kind === 'compact') comps++; } });
     var u = missionUsage(st, m);

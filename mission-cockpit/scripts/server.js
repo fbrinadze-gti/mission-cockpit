@@ -4,6 +4,7 @@
 //   GET  /api/sessions           session list
 //   GET  /api/stream             live session list (SSE)
 //   GET  /api/s/:id/stream       live events for one session (SSE)
+//   POST /api/s/:id/budget       set or clear a mission budget (the page's form; same-origin only, no token)
 //   POST /api/open[/:id][?force=1] open the page in the browser (cli.js); only with active work unless forced
 //   POST /api/shutdown           stop the server
 //   GET  /, /s/:id               the cockpit page
@@ -26,11 +27,13 @@ fs.mkdirSync(cfg.sessionsDir, { recursive: true });
 const sessions = new Map(); // id -> {id, events, state, clients:Set, openedAt}
 const hangarClients = new Set();
 let lastActivity = Date.now();
+// Loop thresholds and the budget heads-up ratio from the settings; sent to pages in `init` too.
+const CORE_OPTS = { loop: cfg.loop, warnAt: cfg.budget.warnAt };
 
 function getSession(id) {
   let s = sessions.get(id);
   if (!s) {
-    s = { id, events: [], state: Core.createState(), clients: new Set(), openedAt: 0, saveTimer: null };
+    s = { id, events: [], state: Core.createState(CORE_OPTS), clients: new Set(), openedAt: 0, saveTimer: null };
     sessions.set(id, s);
   }
   return s;
@@ -122,7 +125,7 @@ function broadcastHangar() {
 // The event kinds hook.js and the demo send. Anything else is refused, so the stored log
 // that every page replays only ever holds shapes core.js knows.
 const KINDS = new Set(['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
-  'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start']);
+  'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start', 'budget']);
 const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks', 'agents']);
 
 // Keep scalar fields; keep arrays only where an event carries a list (items are flat objects of strings/numbers).
@@ -140,12 +143,8 @@ function clean(ev) {
   return out;
 }
 
-function handleEvent(raw) {
-  const ev = clean(raw);
-  if (!ev) return { ok: false };
-  lastActivity = Date.now();
-  const s = getSession(ev.sid);
-  const before = s.state.mission;
+// Store an event, apply it, stream it to the session's pages and save the log.
+function record(s, ev) {
   ev.t = ev.t || Date.now();
   s.events.push(ev);
   Core.apply(s.state, ev);
@@ -155,15 +154,60 @@ function handleEvent(raw) {
     s.events = s.events.filter(e => !((e.kind === 'tool' || e.kind === 'tool_start') && drop-- > 0));
   }
   for (const c of s.clients) send(c, 'ev', ev);
+  save(s);
+}
+
+const RANK = { ok: 0, warn: 1, over: 2 };
+
+function handleEvent(raw) {
+  const ev = clean(raw);
+  if (!ev) return { ok: false };
+  lastActivity = Date.now();
+  const s = getSession(ev.sid);
+  const before = s.state.mission;
+  const cur = s.state.missions[before - 1], levelBefore = cur && cur.budgetLevel;
+  record(s, ev);
+  // A new mission starts with the default budget from the settings, if there is one (#16).
+  const { missionCost, missionTokens } = cfg.budget;
+  if (s.state.mission > before && (missionCost || missionTokens)) {
+    record(s, { sid: s.id, kind: 'budget', mission: s.state.mission, cost: missionCost, tokens: missionTokens, source: 'default', t: ev.t });
+  }
+  // A turn's usage that pushes the mission past the heads-up or the limit: the Stop hook prints
+  // this in Claude Code, so it says so once per crossing. A budget lowered from the page doesn't.
+  let budget;
+  if (ev.kind === 'usage' && cur && (RANK[cur.budgetLevel] || 0) > (RANK[levelBefore] || 0)) {
+    budget = { mission: cur.n, level: cur.budgetLevel, text: 'Cockpit: ' + Core.budgetNote(s.state, cur.n) + '.' };
+  }
   let open = {};
   if (cfg.open === 'first-task' && s.state.mission > before && Core.isActive(s.state, Date.now())) {
     open = maybeOpen(s);
     if (!open.opened) for (const c of s.clients) send(c, 'focus', { mission: s.state.mission });
   }
   if (cfg.open === 'session' && ev.kind === 'session_start') open = maybeOpen(s);
-  save(s);
   broadcastHangar();
-  return { ok: true, opened: !!open.opened, reused: open.reused, url: pageUrl(s.id), mission: s.state.mission };
+  return { ok: true, opened: !!open.opened, reused: open.reused, url: pageUrl(s.id), mission: s.state.mission, budget };
+}
+
+// The page's budget form (#16). This is the one POST without the token: the page can't read the
+// token file. It takes only a same-origin request from a cockpit page instead. Browsers set Origin
+// and Sec-Fetch-Site themselves (a script can't forge them), and a cross-site JSON POST needs a
+// CORS preflight this server never answers. Returns [status, body].
+async function pageBudget(req, id) {
+  const host = String(req.headers.host || '').toLowerCase();
+  if (req.headers.origin !== 'http://' + host) return [403, { ok: false, error: 'only the cockpit page can set a budget' }];
+  const site = req.headers['sec-fetch-site'];
+  if (site && site !== 'same-origin') return [403, { ok: false, error: 'only the cockpit page can set a budget' }];
+  if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) return [400, { ok: false, error: 'send JSON' }];
+  if (Number(req.headers['content-length']) > 1024) return [400, { ok: false, error: 'too large' }];
+  const b = JSON.parse(await readBody(req, 1024));
+  const s = sessions.get(id);
+  const okCost = b && (b.cost === null || (typeof b.cost === 'number' && b.cost > 0 && b.cost <= 100000));
+  const okTokens = b && (b.tokens === null || (Number.isInteger(b.tokens) && b.tokens > 0 && b.tokens <= 1e10));
+  if (!s || !okCost || !okTokens || !Number.isInteger(b.mission) || !s.state.missions[b.mission - 1]) {
+    return [400, { ok: false, error: 'no such mission, or the limit is not a positive number' }];
+  }
+  record(s, { sid: s.id, kind: 'budget', mission: b.mission, cost: b.cost, tokens: b.tokens, source: 'page', t: Date.now() });
+  return [200, { ok: true }];
 }
 
 function readBody(req, limit = 256 * 1024) {
@@ -197,6 +241,8 @@ const server = http.createServer(async (req, res) => {
   // and could send x-cockpit or read the streams, but its requests still carry its own Host.
   if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(421); return res.end('wrong host'); }
   try {
+    const pb = req.method === 'POST' && /^\/api\/s\/([^/]+)\/budget$/.exec(p);
+    if (pb) { const [code, body] = await pageBudget(req, decodeURIComponent(pb[1])); return json(res, code, body); }
     if (req.method === 'POST') {
       // The header carries the token from cfg.tokenFile, which only this user can read. A web page
       // couldn't send a custom header anyway without a CORS preflight we never answer.
@@ -230,7 +276,7 @@ const server = http.createServer(async (req, res) => {
     if (m) {
       const s = getSession(decodeURIComponent(m[1]));
       sse(res);
-      send(res, 'init', { id: s.id, events: s.events, summaryFooter: cfg.summaryFooter, open: cfg.open });
+      send(res, 'init', { id: s.id, events: s.events, summaryFooter: cfg.summaryFooter, open: cfg.open, loop: cfg.loop, warnAt: cfg.budget.warnAt });
       s.clients.add(res);
       lastActivity = Date.now();
       broadcastHangar();

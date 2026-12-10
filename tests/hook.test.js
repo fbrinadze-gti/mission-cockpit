@@ -172,3 +172,14 @@ test('config knows the plugin version and compares versions numerically', () => 
   assert.equal(cfg.isOlder('2.0.0', '1.3.0'), false);
   assert.equal(cfg.isOlder(undefined, '1.3.0'), true);
 });
+
+test('budget and loop settings ignore junk (#13, #16)', () => {
+  const { budgetSettings, loopSettings } = require('../mission-cockpit/scripts/config');
+  assert.deepEqual(budgetSettings({ budget: { missionCost: 5, warnAt: 3 } }, {}), { missionCost: 5, missionTokens: null, warnAt: 0.8 });
+  assert.equal(budgetSettings({ budget: { missionCost: 5 } }, { COCKPIT_BUDGET_COST: '2.5' }).missionCost, 2.5);
+  assert.equal(budgetSettings({ budget: { missionTokens: 2e6 } }, { COCKPIT_BUDGET_TOKENS: 'lots' }).missionTokens, 2e6);
+  assert.deepEqual(budgetSettings({ budget: { missionCost: '5', missionTokens: -1, warnAt: 0.5 } }, {}), { missionCost: null, missionTokens: null, warnAt: 0.5 });
+  assert.equal(budgetSettings({}, {}).missionCost, null);
+  assert.deepEqual(loopSettings({ loop: { edits: '6', fails: 0, repeats: 5, editMinutes: -1 } }), { repeats: 5 });
+  assert.deepEqual(loopSettings({}), {});
+});

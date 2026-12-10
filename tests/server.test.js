@@ -14,10 +14,10 @@ const env = { ...process.env, COCKPIT_PORT: String(PORT), COCKPIT_DIR: DIR, COCK
 const SERVER = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'server.js');
 const HOOK = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'hook.js');
 
-function req(method, p, body, headers = {}) {
+function req(method, p, body, headers = {}, port = PORT) {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : '';
-    const r = http.request({ host: '127.0.0.1', port: PORT, path: p, method, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), ...headers } }, res => {
+    const r = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), ...headers } }, res => {
       let d = ''; res.on('data', c => (d += c)); res.on('end', () => resolve({ status: res.statusCode, body: d }));
     });
     r.on('error', reject); r.end(data);
@@ -331,4 +331,91 @@ test('cli idle hint is a runnable command', async () => {
   const { out } = await cliAsync(['open', 'idle2']);
   assert.ok(out.includes('node ' + CLI + ' open idle2 --force'), out);
   assert.doesNotMatch(out, /  --force/);
+});
+
+// ---- budgets from the page (#16) ----
+const ORIGIN = 'http://127.0.0.1:' + PORT;
+function setBudget(sid, body, headers = {}) {
+  const h = { origin: ORIGIN, ...headers };
+  if (h.origin === null) delete h.origin;
+  return req('POST', '/api/s/' + encodeURIComponent(sid) + '/budget', body, h);
+}
+const post = ev => req('POST', '/api/event', ev, { 'x-cockpit': TOKEN });
+async function initOf(sid) {
+  const w = watch('/api/s/' + encodeURIComponent(sid) + '/stream');
+  await w.ready;
+  const init = (await w.until('init'))[0];
+  w.close();
+  return init;
+}
+const budgetsIn = init => init.events.filter(e => e.kind === 'budget');
+
+test('the page sets a mission budget and it is streamed and saved (#16)', async () => {
+  await post({ sid: 'b1', kind: 'task_create', id: '1', subject: 'a' });
+  const r = await setBudget('b1', { mission: 1, cost: 5, tokens: null });
+  assert.equal(r.status, 200, r.body);
+  const init = await initOf('b1');
+  const b = budgetsIn(init);
+  assert.equal(b.length, 1);
+  assert.deepEqual([b[0].mission, b[0].cost, b[0].tokens, b[0].source], [1, 5, null, 'page']);
+  assert.equal(init.warnAt, 0.8);
+  assert.equal(typeof init.loop, 'object');
+  await sleep(1300);
+  assert.match(fs.readFileSync(path.join(DIR, 'sessions', 'b1.json'), 'utf8'), /"kind":"budget"/);
+});
+
+test('budget requests from anywhere else are refused, and change nothing', async () => {
+  await post({ sid: 'b2', kind: 'task_create', id: '1', subject: 'a' });
+  await post({ sid: 'b3', kind: 'prompt', text: 'just talk' }); // a session with no mission yet
+  const good = { mission: 1, cost: 5, tokens: null };
+  const cases = [
+    [403, 'b2', good, { origin: null }],
+    [403, 'b2', good, { origin: 'http://evil.example' }],
+    [403, 'b2', good, { origin: 'http://localhost:' + PORT }],
+    [403, 'b2', good, { 'sec-fetch-site': 'cross-site' }],
+    [400, 'b2', good, { 'content-type': 'text/plain' }],
+    [400, 'b2', { ...good, cost: 0 }],
+    [400, 'b2', { ...good, cost: '5' }],
+    [400, 'b2', { ...good, cost: 200000 }],
+    [400, 'b2', { mission: 1, cost: null, tokens: 1.5 }],
+    [400, 'b2', { ...good, mission: 9 }],
+    [400, 'b2', { ...good, pad: 'x'.repeat(1100) }],
+    [400, 'nope-' + PORT, good],
+    [400, 'b3', good]
+  ];
+  for (const [code, sid, body, headers] of cases) {
+    const r = await setBudget(sid, body, headers);
+    assert.equal(r.status, code, sid + ' ' + JSON.stringify(headers || body).slice(0, 80) + ' -> ' + r.body);
+  }
+  assert.equal(budgetsIn(await initOf('b2')).length, 0);
+  assert.equal(budgetsIn(await initOf('b3')).length, 0);
+});
+
+test('a usage event that raises the budget level says so once', async () => {
+  await post({ sid: 'b4', kind: 'task_create', id: '1', subject: 'a' });
+  assert.equal((await setBudget('b4', { mission: 1, cost: 0.01, tokens: null })).status, 200);
+  const use = { sid: 'b4', kind: 'usage', input: 10000, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0.03 };
+  const first = JSON.parse((await post(use)).body);
+  assert.deepEqual([first.budget.mission, first.budget.level], [1, 'over']);
+  assert.equal(first.budget.text, 'Cockpit: mission 1 is over its $0.01 budget ($0.03).');
+  assert.equal(JSON.parse((await post(use)).body).budget, undefined);
+});
+
+test('a default budget is stamped on each new mission', async () => {
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-test-'));
+  const port2 = PORT + 1000;
+  const s2 = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(port2), COCKPIT_DIR: dir2, COCKPIT_BUDGET_COST: '5' }, stdio: 'ignore' });
+  try {
+    let token2;
+    for (let i = 0; i < 40 && !token2; i++) {
+      try { await req('GET', '/api/health', null, {}, port2); token2 = fs.readFileSync(path.join(dir2, 'token'), 'utf8'); }
+      catch (_) { await sleep(100); }
+    }
+    await req('POST', '/api/event', { sid: 'd1', kind: 'task_create', id: '1', subject: 'a' }, { 'x-cockpit': token2 }, port2);
+    await sleep(1300);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir2, 'sessions', 'd1.json'), 'utf8'));
+    const b = saved.events.filter(e => e.kind === 'budget');
+    assert.equal(b.length, 1);
+    assert.deepEqual([b[0].mission, b[0].cost, b[0].tokens, b[0].source], [1, 5, null, 'default']);
+  } finally { s2.kill(); fs.rmSync(dir2, { recursive: true, force: true }); }
 });

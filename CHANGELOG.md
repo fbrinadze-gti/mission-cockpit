@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.4.0] - 2026-12-10
+
+### Added
+- **PR summaries.** A **COPY SUMMARY** button in the session header and a `cli.js summary [sessionId] [--mission N]` command. Both give the mission as Markdown ready to paste into a pull request: status and duration, a task table, the agents with tokens and cost, the files edited, and counts of errors and context compactions. The command reads saved sessions, so it works without the server. Set `COCKPIT_SUMMARY_FOOTER=0` (or `"summaryFooter": false`) to drop the "Tracked with Mission Cockpit" line. The skill tells Claude to use it when it opens a PR (#18).
+
 ## [1.3.2] - 2026-12-10
 
 ### Added

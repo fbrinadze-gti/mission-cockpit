@@ -38,6 +38,9 @@ The control script is two folders up from this skill's base directory: `<base>/.
 | "cockpit status" | `node <base>/../../scripts/cli.js status` |
 | "show me a demo" | `node <base>/../../scripts/cli.js demo` |
 | "stop the cockpit" | `node <base>/../../scripts/cli.js stop` |
+| "a PR summary", "summarize the mission" | `node <base>/../../scripts/cli.js summary` |
+
+When you open a pull request for work tracked in the cockpit, run `cli.js summary` and use its output in the PR body.
 
 Report the URL it prints. If it says there is no active work, tell the user that and give the URL; add `--force` only if they insist on opening it anyway. If the browser can't be opened (SSH or a remote box), tell the user to forward port 47777 or open the URL themselves.
 
@@ -49,6 +52,7 @@ Environment variables, or `~/.claude/cockpit/config.json` with the same keys in 
 - `COCKPIT_PORT` = port number (default 47777)
 - `COCKPIT_NO_BROWSER=1` never launches a browser; the page still works at the URL
 - `COCKPIT_DISABLE=1` turns the hooks off for one session
+- `COCKPIT_SUMMARY_FOOTER=0` drops the "Tracked with Mission Cockpit" line from PR summaries
 
 Session history is kept in `~/.claude/cockpit/sessions/` for 14 days. The server listens on 127.0.0.1 only, accepts events only with its per-run token (`~/.claude/cockpit/token`), masks obvious secrets in shell commands, and shuts itself down after 8 quiet hours.
 

@@ -457,6 +457,16 @@ test('pipes and newlines cannot break the table', () => {
   assert.ok(rowOf(md, 1).includes('| a \\| b c |'), md);
 });
 
+test('the summary names files as a PR reader sees them and only counts the ones outside the project (#31)', () => {
+  const edit = file => ({ kind: 'tool', name: 'Edit', file });
+  const md = Core.missionReport(run([task('1', 'One'), status('1', 'in_progress'),
+    edit('src/a.js'), edit('.claude/worktrees/fix-x/src/b.js'), edit('.claude/worktrees/fix-y/src/a.js'),
+    edit('C:\\Users\\someone\\AppData\\Local\\Temp\\note.md'), edit('/home/someone/plan.md'), edit('\\\\fileserver\\share\\x.md')]));
+  const files = md.split('### Files edited\n\n')[1].split('\n\n')[0].split('\n');
+  assert.deepEqual(files, ['- `src/a.js`', '- `src/b.js`', '- plus 3 files outside the project']);
+  assert.doesNotMatch(md, /someone|fileserver/);
+});
+
 test('a running mission is timed to now', () => {
   const st = run([task('1', 'One'), task('2', 'Two'), task('3', 'Three'), status('1', 'in_progress'), status('1', 'completed'), status('2', 'in_progress')]);
   const md = Core.missionReport(st, 1, { now: st.tasks['1:2'].started + 65000 });

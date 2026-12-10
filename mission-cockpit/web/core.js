@@ -47,8 +47,10 @@
   }
 
   var MARK_CAP = 300;
-  function pushMark(st, t, kind, text) {
-    st.marks.push({ t: t, kind: kind, text: text });
+  function pushMark(st, t, kind, text, level) {
+    var m = { t: t, kind: kind, text: text };
+    if (level) m.level = level;
+    st.marks.push(m);
     if (st.marks.length > MARK_CAP) st.marks.splice(0, st.marks.length - MARK_CAP);
   }
 
@@ -239,14 +241,14 @@
     if (prev) claim(st, t, prev, row.type);
   }
 
-  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1 };
+  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, budget: 1 };
   var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
 
   function apply(st, ev) {
     var t = ev.t || Date.now();
     var who = agentKeyFor(st, ev.agent) || 'main';
     st.meta.started = st.meta.started || t;
-    st.meta.last = t;
+    if (ev.kind !== 'budget') st.meta.last = t; // setting a budget later is not work: the timeline end stays put
     // Any sign of work clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
     if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') { st.meta.status = 'active'; st.waiting = null; }
 
@@ -408,6 +410,16 @@
         });
         var allT = st.usage.input + st.usage.output + st.usage.cacheRead + st.usage.cacheWrite;
         st.mainUsage = { tokens: Math.max(0, allT - subT), cost: st.usage.cost == null || subC == null ? null : Math.max(0, Math.round((st.usage.cost - subC) * 10000) / 10000) };
+        if (st.mission) budgetLevel(st, t, st.mission);
+        break;
+      }
+      case 'budget': {
+        var bm = st.missions[(ev.mission | 0) - 1];
+        if (!bm) break;
+        var bc = posNum(ev.cost), bt = posNum(ev.tokens);
+        bm.budget = bc == null && bt == null ? null : { cost: bc, tokens: bt, source: ev.source === 'default' ? 'default' : 'page' };
+        pushLog(st, t, 'main', 'sys', 'BUDGET M' + bm.n + (bm.budget ? ' — ' + budgetText(bm.budget) + (bm.budget.source === 'page' ? ' (from the page)' : ' (from settings)') : ' cleared'));
+        budgetLevel(st, t, bm.n);
         break;
       }
       case 'stop': {
@@ -544,6 +556,46 @@
   // A whole recorded event log as fresh state (the page on connect, `cli.js summary`).
   function replay(events, opts) { var st = createState(opts); events.forEach(function (ev) { apply(st, ev); }); return st; }
 
+  // ---- budgets (#16): a cost and/or token limit per mission ----
+  function posNum(x) { return typeof x === 'number' && x > 0 && isFinite(x) ? x : null; }
+  function budgetText(b) { return [b.cost != null ? fmtCost(b.cost) : null, b.tokens != null ? compact(b.tokens) + ' tokens' : null].filter(Boolean).join(' or '); }
+  var LEVEL_RANK = { ok: 0, warn: 1, over: 2 };
+
+  // How much of mission m's budget is used. A cost limit doesn't apply while the cost is unknown
+  // (a model with no price): the token limit, if any, still does.
+  function budgetStatus(st, m) {
+    var ms = st.missions[(m == null ? st.mission : m) - 1], b = ms && ms.budget;
+    if (!b) return null;
+    var u = missionUsage(st, ms.n);
+    var costUnknown = b.cost != null && !!u && u.cost == null;
+    var usedTokens = u ? u.tokens : 0, usedCost = u && u.cost != null ? u.cost : 0;
+    var byCost = b.cost != null && !costUnknown ? usedCost / b.cost : 0, byTokens = b.tokens != null ? usedTokens / b.tokens : 0;
+    var ratio = Math.round(Math.max(byCost, byTokens) * 10000) / 10000;
+    return { cost: b.cost, tokens: b.tokens, source: b.source, usedTokens: usedTokens, usedCost: usedCost, costUnknown: costUnknown,
+      ratio: ratio, byCost: byCost >= byTokens && b.cost != null && !costUnknown,
+      level: ratio >= 1 ? 'over' : ratio >= st.opts.warnAt ? 'warn' : 'ok' };
+  }
+
+  // One line for Claude Code and the log; worded by whichever limit is nearest.
+  function budgetNote(st, m) {
+    var s = budgetStatus(st, m), n = m == null ? st.mission : m;
+    if (!s || s.level === 'ok') return null;
+    var lim = s.byCost ? fmtCost(s.cost) + ' budget' : compact(s.tokens) + ' token budget';
+    var used = s.byCost ? fmtCost(s.usedCost) : compact(s.usedTokens);
+    return 'mission ' + n + (s.level === 'over' ? ' is over its ' + lim : ' has used ' + Math.floor(s.ratio * 100 + 1e-9) + '% of its ' + lim) + ' (' + used + ')';
+  }
+
+  // A rise (ok to warn, warn to over) is logged and marked once; going back down is silent.
+  function budgetLevel(st, t, n) {
+    var ms = st.missions[n - 1], s = budgetStatus(st, n), lv = s ? s.level : null;
+    if (lv && LEVEL_RANK[lv] > LEVEL_RANK[ms.budgetLevel || 'ok']) {
+      var note = budgetNote(st, n);
+      pushLog(st, t, 'main', 'warn', (lv === 'over' ? 'OVER BUDGET — ' : 'BUDGET WARNING — ') + note);
+      pushMark(st, t, 'budget', note, lv);
+    }
+    ms.budgetLevel = lv;
+  }
+
   function summary(st, m, now) {
     var ts = missionTasks(st, m == null ? st.mission : m);
     var s = { total: ts.length, done: 0, running: 0, blocked: 0, queued: 0, stalled: 0 };
@@ -652,6 +704,8 @@
       ['Update docs and changelog', 'README auth section, CHANGELOG entry', 'Updating docs']
     ];
     tasks.forEach(function (x, i) { at(500, { kind: 'task_create', id: String(i + 1), subject: x[0], description: x[1], activeForm: x[2] }); });
+    at(300, { kind: 'budget', mission: 1, cost: 1, tokens: null, source: 'default' }); // ends at 91%: the amber heads-up
+
     at(400, { kind: 'task_update', id: '2', addBlockedBy: ['1'] });
     at(250, { kind: 'task_update', id: '3', addBlockedBy: ['2'] });
     at(250, { kind: 'task_update', id: '4', addBlockedBy: ['2'] });
@@ -737,5 +791,5 @@
   }
 
   return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
+    missionTasks: missionTasks, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

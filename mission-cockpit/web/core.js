@@ -136,6 +136,15 @@
     return ag;
   }
 
+  // The folder's name, except that <repo>/.claude/worktrees/<name>[/...] (a worktree session or a
+  // sub-agent's worktree) is named after <repo>: a session started there, or compacted while Claude
+  // worked there, would otherwise be listed under the worktree (#29).
+  function projectName(cwd) {
+    var parts = String(cwd).split(/[\\/]/).filter(Boolean);
+    for (var i = 1; i < parts.length - 2; i++) if (parts[i] === '.claude' && parts[i + 1] === 'worktrees') { parts = parts.slice(0, i); break; }
+    return parts.pop() || String(cwd);
+  }
+
   // A started agent takes the first unpaired running launch of its type, else of any type, else a row of its own.
   function claim(st, t, id, type) {
     var free = st.agentOrder.map(function (k) { return st.agents[k]; }).filter(function (a) { return !a.realId && a.status === 'running'; });
@@ -176,7 +185,7 @@
 
     switch (ev.kind) {
       case 'session_start': {
-        if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = String(ev.cwd).split(/[\\/]/).filter(Boolean).pop() || ev.cwd; }
+        if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = projectName(ev.cwd); }
         if (ev.branch) st.meta.branch = ev.branch;
         // A new start (e.g. a resumed session) lifts "ended"; isActive would otherwise refuse it for good.
         st.meta.status = ev.status === 'ended' ? 'ended' : 'active';
@@ -341,6 +350,8 @@
       }
       case 'session_end': {
         st.meta.status = 'ended';
+        // Ending is final: an agent that never reported back isn't running any more (#28).
+        st.agentOrder.forEach(function (k) { var a = st.agents[k]; if (a.status === 'running') { a.status = 'done'; a.stopped = t; } });
         pushLog(st, t, 'main', 'sys', 'SESSION ENDED' + (ev.reason ? ' (' + ev.reason + ')' : ''));
         break;
       }

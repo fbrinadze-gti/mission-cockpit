@@ -59,7 +59,9 @@ test.after(() => { server && server.kill(); fs.rmSync(DIR, { recursive: true, fo
 test('health and page are served', async () => {
   const h = JSON.parse((await req('GET', '/api/health')).body);
   assert.equal(h.app, 'mission-cockpit');
-  assert.match((await req('GET', '/s/abc')).body, /<title>Mission Cockpit<\/title>/);
+  const page = (await req('GET', '/s/abc')).body;
+  assert.match(page, /<title>Mission Cockpit<\/title>/);
+  assert.match(page, /<footer id="foot">[\s\S]*href="https:\/\/github\.com\/fbrinadze-gti\/mission-cockpit" target="_blank" rel="noopener"/);
   assert.match((await req('GET', '/s/core.js')).body, /CockpitCore/);
 });
 

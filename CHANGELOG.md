@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.3.2] - 2026-12-10
+
+### Added
+- A footer with a link to the project on GitHub (#21).
+
 ## [1.3.1] - 2026-12-09
 
 ### Fixed

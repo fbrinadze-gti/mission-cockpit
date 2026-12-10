@@ -72,6 +72,9 @@ Follows your system setting. The ☀/☾ button in the header overrides it and r
 ### ⏪ Replay
 Press **REPLAY** on any session to play it back from the start, with quiet stretches squeezed.
 
+### 📋 PR summary
+Press **COPY SUMMARY** to copy the mission as Markdown for a pull request: tasks, agents, files edited, tokens and cost.
+
 </td>
 </tr>
 </table>
@@ -138,8 +141,9 @@ Set these as environment variables, or put them in `~/.claude/cockpit/config.jso
 | `COCKPIT_PORT` | `47777` | any free port |
 | `COCKPIT_NO_BROWSER` | off | `1` never launches a browser; the page still works at its URL |
 | `COCKPIT_DISABLE` | off | `1` turns the hooks off for that session |
+| `COCKPIT_SUMMARY_FOOTER` | on | `0` drops the "Tracked with Mission Cockpit" line from PR summaries |
 
-Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop`. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway.
+Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop | summary`. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway. `summary [sessionId] [--mission N]` prints a mission as Markdown for a PR body (default: the newest session in the current folder, its current mission), the same text as the **COPY SUMMARY** button.
 
 ## Privacy and safety
 

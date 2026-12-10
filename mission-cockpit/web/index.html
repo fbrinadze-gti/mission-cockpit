@@ -205,7 +205,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   <div><div class="lbl">Mission clock</div><div id="clock">T+00:00</div></div>
   <div title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><div class="lbl">ETA (est.)</div><div id="eta">—</div></div>
   <div id="status-cell" style="flex-direction:row;align-items:center;gap:10px"><div><div class="lbl">Status</div><div id="status">—</div></div><button class="btn" id="theme-btn" title="Light / dark theme">☀</button></div>
-  <div id="picker-cell"><select id="picker" title="Switch session"></select><a class="btn" id="hangar-btn" href="/">ALL SESSIONS</a><button class="btn" id="replay-btn" title="Play this session back from the start">REPLAY</button></div>
+  <div id="picker-cell"><select id="picker" title="Switch session"></select><a class="btn" id="hangar-btn" href="/">ALL SESSIONS</a><button class="btn" id="replay-btn" title="Play this session back from the start">REPLAY</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">COPY SUMMARY</button></div>
 </header>
 <nav id="missions"></nav>
 <section id="kpis">
@@ -258,20 +258,15 @@ var sel = null;              // selected mission, null = follow latest
 var hover = null;            // {type:'task'|'agent', key}
 var live = false, demo = false, sessionId = null, es = null;
 var dirty = true;
+var summaryFooter = true;    // server setting: end COPY SUMMARY with the "Tracked with" link
 
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function now() { return Date.now(); }
-function pad(n) { return (n < 10 ? '0' : '') + n; }
-function dur(ms) {
-  if (ms == null || ms < 0) return '—';
-  var s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
-  return h ? h + 'h ' + pad(m) + 'm' : m ? m + 'm ' + pad(s % 60) + 's' : s + 's';
-}
+var pad = Core.pad, dur = Core.dur, compact = Core.compact;
 function clockStr(ms) { var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600); return 'T+' + (h ? pad(h) + ':' : '') + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); }
 function hhmmss(t) { var d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
 function ago(t) { var s = (now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; }
 function usageTxt(u) { return u ? ' · ' + compact(u.tokens) + (u.cost != null ? ' · $' + u.cost.toFixed(2) : '') : ''; }
-function compact(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
 function shortType(t) { t = String(t || 'agent').split(':').pop(); return t.toUpperCase().slice(0, 16); }
 function color(key) {
   if (key === 'main' || !key) return '#e6edf3';
@@ -640,9 +635,9 @@ function connectSession(id) {
   if (es) es.close();
   es = new EventSource('/api/s/' + encodeURIComponent(id) + '/stream');
   es.addEventListener('init', function (m) {
-    var d = JSON.parse(m.data); recorded = d.events.slice();
+    var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false;
     if (/[?&]replay\b/.test(location.search)) return startReplay();
-    st = Core.createState(); d.events.forEach(function (ev) { Core.apply(st, ev); }); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
+    st = Core.replay(d.events); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
   });
   es.addEventListener('ev', function (m) { var ev = JSON.parse(m.data); recorded.push(ev); feed(ev); });
   es.addEventListener('focus', function () { sel = null; dirty = true; });
@@ -657,6 +652,21 @@ function fillPicker(list) {
 }
 $('picker').addEventListener('change', function () { location.href = '/s/' + encodeURIComponent(this.value); });
 $('replay-btn').addEventListener('click', function () { if (recorded.length) startReplay(); });
+// Clipboard API where allowed, else a hidden textarea + execCommand (older browsers, denied permission).
+function copyText(text, done) {
+  function legacy() {
+    var t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;left:-9999px';
+    document.body.appendChild(t); t.select();
+    var ok = document.execCommand('copy'); document.body.removeChild(t); done(ok);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, legacy);
+  else legacy();
+}
+$('copy-btn').addEventListener('click', function () {
+  var b = this, md = Core.missionReport(st, curMission(), { footer: summaryFooter });
+  if (!md) return;
+  copyText(md, function (ok) { b.textContent = ok ? 'COPIED ✓' : 'COPY FAILED'; setTimeout(function () { b.textContent = 'COPY SUMMARY'; }, 1500); });
+});
 
 function hangar() {
   hangarMode = true;

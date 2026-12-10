@@ -11,6 +11,10 @@ try { file = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
 
 const port = Number(process.env.COCKPIT_PORT || file.port || 47777);
 
+// One saved event log per session (server.js writes them, cli.js summary reads them).
+const sessionsDir = path.join(dir, 'sessions');
+function sessionFile(id) { return path.join(sessionsDir, String(id).replace(/[^\w.-]/g, '_') + '.json'); }
+
 // Shared secret: the running server writes a fresh token here (readable by this user only).
 // The hook and CLI check the server knows it before sending anything, then use it to post.
 const tokenFile = path.join(dir, 'token');
@@ -42,7 +46,7 @@ function isOlder(a, b) {
 }
 
 module.exports = {
-  dir,
+  dir, sessionsDir, sessionFile,
   version, isOlder,
   host: '127.0.0.1',
   port,
@@ -52,6 +56,8 @@ module.exports = {
   // never:      don't open; visit the URL yourself or run /cockpit
   open: process.env.COCKPIT_OPEN || file.open || 'first-task',
   noBrowser: process.env.COCKPIT_NO_BROWSER === '1' || file.noBrowser === true,
+  // End PR summaries (cli.js summary, COPY SUMMARY) with a "Tracked with Mission Cockpit" link.
+  summaryFooter: process.env.COCKPIT_SUMMARY_FOOTER !== '0' && file.summaryFooter !== false,
   retentionDays: Number(file.retentionDays || 14),
   idleShutdownHours: Number(file.idleShutdownHours || 8)
 };

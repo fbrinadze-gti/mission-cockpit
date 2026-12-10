@@ -48,6 +48,7 @@ Environment variables, or `~/.claude/cockpit/config.json` (`{"open":"session","p
 | `COCKPIT_PORT` | default `47777` |
 | `COCKPIT_NO_BROWSER=1` | never launch a browser |
 | `COCKPIT_DISABLE=1` | turn the hooks off for this session |
+| `COCKPIT_SUMMARY_FOOTER=0` | drop the "Tracked with Mission Cockpit" line from PR summaries |
 
 ## Privacy and safety
 
@@ -61,4 +62,7 @@ node scripts/cli.js open [id] --force  # open it even when idle
 node scripts/cli.js status             # list sessions and URLs
 node scripts/cli.js demo               # play a demo session
 node scripts/cli.js stop               # stop the server
+node scripts/cli.js summary [id] [--mission N]  # a mission as Markdown for a PR body
 ```
+
+The **COPY SUMMARY** button in the page header copies the same Markdown.

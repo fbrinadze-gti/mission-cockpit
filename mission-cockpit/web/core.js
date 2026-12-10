@@ -441,6 +441,9 @@
     };
   }
 
+  // A whole recorded event log as fresh state (the page on connect, `cli.js summary`).
+  function replay(events) { var st = createState(); events.forEach(function (ev) { apply(st, ev); }); return st; }
+
   function summary(st, m, now) {
     var ts = missionTasks(st, m == null ? st.mission : m);
     var s = { total: ts.length, done: 0, running: 0, blocked: 0, queued: 0, stalled: 0 };
@@ -456,6 +459,80 @@
     s.files = Object.keys(st.files).length;
     s.usage = missionUsage(st, m);
     return s;
+  }
+
+  /* ---------- mission summary as Markdown, for a pull request (#18) ---------- */
+  var REPO_URL = 'https://github.com/fbrinadze-gti/mission-cockpit';
+  function mdCell(s, n) { return trunc(s, n).replace(/\|/g, '\\|'); }
+  // Formatting shared with the page, so the cockpit and the PR text agree.
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function dur(ms) {
+    if (ms == null || ms < 0) return '—';
+    var s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+    return h ? h + 'h ' + pad(m) + 'm' : m ? m + 'm ' + pad(s % 60) + 's' : s + 's';
+  }
+  function compact(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
+  function fmtCost(c) { return c == null ? '—' : '$' + c.toFixed(2); }
+  function utcMinute(t) { return new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; }
+  function statusWord(st, tk) {
+    if (tk.status === 'completed') return 'done';
+    if (tk.status === 'in_progress') return 'in progress';
+    return isBlocked(st, tk) ? 'blocked' : 'pending';
+  }
+  function agentName(st, tk) {
+    if (tk.agentKey && st.agents[tk.agentKey]) return st.agents[tk.agentKey].type;
+    if (tk.owner) return tk.owner;
+    return tk.status === 'pending' ? '—' : 'main';
+  }
+
+  // Which agents count toward mission m: the rows of the summary's Agents table, in launch order.
+  // Linked tasks decide; an agent never tied to a task falls back to the mission it was launched in.
+  function missionEnd(st, m) { var next = st.missions[m]; return next ? next.started : Infinity; }
+  function missionAgents(st, m) {
+    var start = st.missions[m - 1].started, end = missionEnd(st, m), pre = m + ':';
+    return st.agentOrder.map(function (k) { return st.agents[k]; }).filter(function (ag) {
+      if (ag.tasks.length) return ag.tasks.some(function (key) { return key.indexOf(pre) === 0; });
+      return ag.launched >= start && ag.launched < end;
+    });
+  }
+
+  // Mission m (default: the current one) as Markdown ready to paste into a PR. null if there's no such mission.
+  // opts.footer (default true) adds the "Tracked with" line; opts.now times unfinished work.
+  function missionReport(st, m, opts) {
+    opts = opts || {};
+    m = m == null ? st.mission : m;
+    var ms = st.missions[m - 1];
+    if (!ms) return null;
+    var now = opts.now || Date.now(), end = missionEnd(st, m);
+    var ts = missionTasks(st, m), done = 0, last = ms.started, files = {};
+    var rows = ts.map(function (tk) {
+      if (tk.status === 'completed') { done++; if (tk.done > last) last = tk.done; }
+      Object.keys(tk.touched || {}).forEach(function (f) { if (tk.touched[f].edits > 0) files[f] = 1; });
+      var time = tk.started ? dur((tk.done || now) - tk.started) : '—';
+      return '| ' + tk.id + ' | ' + mdCell(tk.subject, 80) + ' | ' + statusWord(st, tk) + ' | ' + mdCell(agentName(st, tk), 24) + ' | ' + time + ' |';
+    });
+    var complete = ts.length > 0 && done === ts.length;
+    var out = [
+      '## Mission ' + m + ': ' + trunc(ms.label, 100), '',
+      '**Started** ' + utcMinute(ms.started) + ' · **Duration** ' + dur((complete ? last : now) - ms.started) +
+        ' · **Status** ' + (complete ? 'complete' : 'in progress') + ' (' + done + '/' + ts.length + ' tasks)', '',
+      '### Tasks', '', '| # | Task | Status | Agent | Time |', '|---|---|---|---|---|'
+    ].concat(rows);
+    var ags = missionAgents(st, m);
+    if (ags.length) {
+      out.push('', '### Agents', '', '| Agent | Description | Tool calls | Tokens | Cost |', '|---|---|---|---|---|');
+      ags.forEach(function (ag) {
+        out.push('| ' + mdCell(ag.type, 24) + ' | ' + mdCell(ag.desc, 60) + ' | ' + ag.tools + ' | ' + (ag.usage ? compact(ag.usage.tokens) : '—') + ' | ' + fmtCost(ag.usage && ag.usage.cost) + ' |');
+      });
+    }
+    var fl = Object.keys(files).sort();
+    if (fl.length) { out.push('', '### Files edited', ''); fl.forEach(function (f) { out.push('- `' + f + '`'); }); }
+    var errs = 0, comps = 0;
+    st.marks.forEach(function (k) { if (k.t >= ms.started && k.t < end) { if (k.kind === 'err') errs++; else if (k.kind === 'compact') comps++; } });
+    var u = missionUsage(st, m);
+    out.push('', '**Errors** ' + errs + ' · **Context compactions** ' + comps + ' · **Tokens** ' + (u ? compact(u.tokens) : '—') + ' · **Cost** ' + fmtCost(u && u.cost) + ' (API list prices)');
+    if (opts.footer !== false) out.push('', '<sub>Tracked with [Mission Cockpit](' + REPO_URL + ')</sub>');
+    return out.join('\n') + '\n';
   }
 
   // Scripted demo: [delay ms after previous, event]. Used by `cli.js demo` and the page's demo mode.
@@ -552,5 +629,5 @@
   }
 
   return { createState: createState, apply: apply, summary: summary, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, missionUsage: missionUsage, forecast: forecast, demoScript: demoScript, trunc: trunc };
+    missionTasks: missionTasks, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

@@ -250,8 +250,15 @@ var LIGHT = { '#3ee08f': '#1a7f37', '#ffb347': '#bf6a02', '#ff5d5d': '#cf222e', 
   '#fff': '#0d1117', '#ffffff': '#0d1117', '#ff6bd6': '#bf3989', '#b6f35a': '#4d7c0f', '#ffa94d': '#bc4c00',
   '#5eead4': '#0f766e', '#f87171': '#b91c1c', '#facc15': '#9a6700' };
 var theme = 'dark';
-function th(html) { return theme === 'light' ? html.replace(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi, function (m) { return LIGHT[m.toLowerCase()] || m; }) : html; }
-function setTheme(t) { theme = t; document.documentElement.setAttribute('data-theme', t); $('theme-btn').textContent =t === 'light' ? '☾' : '☀'; dirty = true; }
+// Light theme: swap colours only inside the attributes that carry them. Walking attributes in
+// order keeps a title tooltip whole, and esc() leaves no quotes in user text, so '#fff' in a task name stays as typed.
+function th(html) {
+  if (theme !== 'light') return html;
+  return html.replace(/([\w-]+)="([^"]*)"/g, function (a, name, val) {
+    return /^(fill|stroke|style)$/.test(name) ? name + '="' + val.replace(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi, function (m) { return LIGHT[m.toLowerCase()] || m; }) + '"' : a;
+  });
+}
+function setTheme(t) { theme = t; document.documentElement.setAttribute('data-theme', t); $('theme-btn').textContent = t === 'light' ? '☾' : '☀'; dirty = true; }
 var PALETTE = ['#4fd1ff', '#ff6bd6', '#b6f35a', '#ffa94d', '#a78bfa', '#5eead4', '#f87171', '#facc15'];
 var st = Core.createState();
 var sel = null;              // selected mission, null = follow latest

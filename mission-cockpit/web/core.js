@@ -136,6 +136,33 @@
     return ag;
   }
 
+  // A started agent takes the first unpaired running launch of its type, else of any type, else a row of its own.
+  function claim(st, t, id, type) {
+    var free = st.agentOrder.map(function (k) { return st.agents[k]; }).filter(function (a) { return !a.realId && a.status === 'running'; });
+    var match = free.filter(function (a) { return !type || a.type === type; })[0] || free[0];
+    if (!match) { st.launchSeq += 1; match = newAgent(st, 'A' + st.launchSeq, t, type, type, 'main'); }
+    match.realId = id;
+    if (id) st.realIds[id] = match.key;
+  }
+
+  // The launch result names its agent, which beats pairing by start order: give that id to
+  // the launch, take it from any row that guessed it, and re-pair the id the launch held.
+  function bindLaunch(st, t, desc, id) {
+    var row = null;
+    for (var i = 0; i < st.agentOrder.length && !row; i++) {
+      var a = st.agents[st.agentOrder[i]];
+      if (a.desc === desc && a.status === 'running' && !a.bound) row = a;
+    }
+    if (!row) return;
+    row.bound = true;
+    if (row.realId === id) return;
+    var prev = row.realId, holder = st.agents[st.realIds[id]];
+    if (holder) holder.realId = null;
+    row.realId = id;
+    st.realIds[id] = row.key;
+    if (prev) claim(st, t, prev, row.type);
+  }
+
   var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1 };
   var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
 
@@ -221,15 +248,9 @@
         pushLog(st, t, who, 'agent', 'LAUNCH ' + ag.type.toUpperCase() + ' — ' + trunc(ag.desc, 80) + (ag.tasks.length ? '  [#' + ag.tasks.map(function (k) { return st.tasks[k].id; }).join(' #') + ']' : ''));
         break;
       }
-      case 'agent_start': {
-        // The first unclaimed running launch of this type, else of any type.
-        var free = st.agentOrder.map(function (k) { return st.agents[k]; }).filter(function (a) { return !a.realId && a.status === 'running'; });
-        var match = free.filter(function (a) { return !ev.agent_type || a.type === ev.agent_type; })[0] || free[0];
-        if (!match) { st.launchSeq += 1; match = newAgent(st, 'A' + st.launchSeq, t, ev.agent_type, ev.agent_type, 'main'); }
-        match.realId = ev.agent_id;
-        if (ev.agent_id) st.realIds[ev.agent_id] = match.key;
+      case 'agent_start':
+        if (!(ev.agent_id && st.realIds[ev.agent_id])) claim(st, t, ev.agent_id, ev.agent_type); // a launch result may have paired it already
         break;
-      }
       case 'agent_stop': {
         var sk = agentKeyFor(st, ev.agent_id);
         if (sk) for (var oid in st.openTools) if (st.openTools[oid].who === sk) delete st.openTools[oid];
@@ -240,7 +261,8 @@
         break;
       }
       case 'agent_result': {
-        if (ev.bg && ev.ok !== false) break;
+        if (ev.agent_id) bindLaunch(st, t, ev.desc, ev.agent_id);
+        if (ev.bg && ev.ok !== false) break; // a background launch returning is not the agent finishing
         for (var r = st.agentOrder.length - 1; r >= 0; r--) {
           var ra = st.agents[st.agentOrder[r]];
           if (ra.status === 'running' && (!ev.desc || ra.desc === ev.desc)) {

@@ -64,6 +64,8 @@ test('cli summary explains what is missing', () => {
     [cli(['summary', 'nope']), /No session nope/],
     [cli(['summary', 'empty']), /No mission in this session/],
     [cli(['summary', 'one', '--mission', '9']), /No mission 9 in this session/],
+    [cli(['summary', 'one', '--mission']), /--mission needs a mission number/],
+    [cli(['summary', 'one', '--mission', 'two']), /--mission needs a mission number/],
     [cli(['summary'], { env: { COCKPIT_DIR: EMPTY } }), /No saved sessions/]
   ];
   for (const [r, re] of cases) {

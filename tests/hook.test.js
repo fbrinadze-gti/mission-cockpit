@@ -49,6 +49,20 @@ test('activity mode records tools but skips task tools (no double counting)', ()
   assert.equal(normalize({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: {} }, 'tasks'), null);
 });
 
+test('a background agent launch is known by its result, which names the agent', () => {
+  const launched = { ...base, hook_event_name: 'PostToolUse', tool_name: 'Agent', tool_input: { description: 'Review', subagent_type: 'general-purpose' },
+    tool_response: { isAsync: true, status: 'async_launched', agentId: 'a6fd' } }; // no run_in_background in the input
+  const ev = normalize(launched, 'tasks');
+  assert.deepEqual([ev.kind, ev.bg, ev.agent_id], ['agent_result', true, 'a6fd']);
+  assert.equal(normalize({ ...launched, tool_response: { status: 'completed', content: [] } }, 'tasks').bg, false);
+});
+
+test('a mode passed to normalize applies to that call only', () => {
+  const edit = { ...base, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: '/repo/a.ts' } };
+  assert.equal(normalize(edit, 'activity').kind, 'tool');
+  assert.equal(normalize(edit), null, 'the next call is back in the default (tasks) mode');
+});
+
 test('MCP tool names are shortened', () => {
   const ev = normalize({ ...base, hook_event_name: 'PostToolUse', tool_name: 'mcp__github__create_issue', tool_input: { title: 'Bug' } }, 'activity');
   assert.equal(ev.name, 'github:create_issue');

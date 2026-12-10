@@ -14,7 +14,7 @@ const crypto = require('crypto');
 const cfg = require('./config');
 const { trunc } = require('../web/core.js');
 
-let MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
+const MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
 const TASK_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite', 'Task', 'Agent', 'TaskList', 'TaskGet', 'TaskOutput', 'TaskStop']);
 const AGENT_TOOLS = new Set(['Task', 'Agent']);
 
@@ -88,7 +88,6 @@ function summarize(name, ti, cwd) {
 }
 
 function normalize(input, mode) {
-  if (mode) MODE = mode;
   const ev = input.hook_event_name;
   const ti = input.tool_input || {};
   const name = input.tool_name;
@@ -96,7 +95,7 @@ function normalize(input, mode) {
   const cwd = input.cwd;
   const root = process.env.CLAUDE_PROJECT_DIR || cwd; // cwd follows Claude's `cd`; file paths stay relative to the project
 
-  if (MODE === 'activity') {
+  if ((mode || MODE) === 'activity') {
     const id = input.tool_use_id || null;
     // A call starting, so a long command (a 10-minute build) reads as busy, not stalled.
     if (ev === 'PreToolUse') return name && id && !TASK_TOOLS.has(name) ? { kind: 'tool_start', id, agent } : null;
@@ -129,7 +128,11 @@ function normalize(input, mode) {
         return e;
       }
       if (name === 'TodoWrite') return { kind: 'todo_write', todos: (ti.todos || []).map(t => ({ content: trunc(t.content, 160), status: t.status, activeForm: trunc(t.activeForm, 120) })), agent };
-      if (AGENT_TOOLS.has(name)) return { kind: 'agent_result', desc: trunc(ti.description || ti.name, 120), bg: !!ti.run_in_background, agent };
+      if (AGENT_TOOLS.has(name)) {
+        // A background launch returns at once, sometimes without run_in_background in the input; the response says so and names the agent.
+        const r = input.tool_response || {};
+        return { kind: 'agent_result', desc: trunc(ti.description || ti.name, 120), bg: !!ti.run_in_background || r.status === 'async_launched', agent_id: r.agentId, agent };
+      }
       return null;
     case 'SubagentStart': return { kind: 'agent_start', agent_id: input.agent_id, agent_type: input.agent_type };
     case 'SubagentStop': return { kind: 'agent_stop', agent_id: input.agent_id, agent_type: input.agent_type };

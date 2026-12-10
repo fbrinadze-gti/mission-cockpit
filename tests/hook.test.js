@@ -1,7 +1,11 @@
 'use strict';
+// scripts/hook.js: event normalising, secret redaction, transcript usage and pricing, plus the config version check.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalize, redact, extractId } = require('../mission-cockpit/scripts/hook.js');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { normalize, redact, extractId, readUsage, priceFor } = require('../mission-cockpit/scripts/hook.js');
 
 const base = { session_id: 's', cwd: '/repo' };
 delete process.env.CLAUDE_PROJECT_DIR; // tests run inside Claude Code may inherit it
@@ -55,4 +59,91 @@ test('secrets are masked', () => {
   assert.equal(redact('API_KEY=supersecret npm start'), 'API_KEY=*** npm start');
   assert.equal(redact('use ghp_aaaaaaaaaaaaaaaaaaaa now'), 'use *** now');
   assert.equal(redact('npm test'), 'npm test');
+});
+
+// ---- Claude Code events and usage ----
+test('the hook turns the new Claude Code events into cockpit events', () => {
+  const perm = normalize({ ...base, hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' }, 'tasks');
+  assert.deepEqual(perm, { kind: 'waiting', text: 'Claude needs your permission to use Bash' });
+  assert.equal(normalize({ ...base, hook_event_name: 'Notification', notification_type: 'idle_prompt', message: 'idle' }, 'tasks'), null);
+  assert.deepEqual(normalize({ ...base, hook_event_name: 'PreCompact', trigger: 'auto' }, 'tasks'), { kind: 'compact', trigger: 'auto' });
+
+  const fail = normalize({ ...base, hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'npm test' }, error: 'Exit code 1 TOKEN=abc123' }, 'activity');
+  assert.equal(fail.kind, 'tool');
+  assert.equal(fail.ok, false);
+  assert.equal(fail.error, 'Exit code 1 TOKEN=***');
+  const agentFail = normalize({ ...base, hook_event_name: 'PostToolUseFailure', tool_name: 'Agent', tool_input: { description: 'Backend' }, error: 'boom' }, 'activity');
+  assert.deepEqual([agentFail.kind, agentFail.ok], ['agent_result', false]);
+  assert.equal(normalize({ ...base, hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: {}, error: 'x', is_interrupt: true }, 'activity'), null);
+
+  assert.deepEqual(normalize({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'tu9', tool_input: {} }, 'activity'), { kind: 'tool_start', id: 'tu9', agent: null });
+  assert.equal(normalize({ ...base, hook_event_name: 'PreToolUse', tool_name: 'TaskUpdate', tool_use_id: 'tu8', tool_input: {} }, 'activity'), null);
+  assert.equal(normalize({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {} }, 'activity'), null, 'no id, nothing to match');
+  assert.equal(normalize({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'tu9', tool_input: {} }, 'activity').id, 'tu9');
+});
+
+test('transcript usage counts each message once, includes sub-agents, and prices known models', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-usage-'));
+  try {
+    const line = (id, model, u) => JSON.stringify({ type: 'assistant', message: { id, model, usage: u } });
+    const u = { input_tokens: 1000, output_tokens: 2000, cache_read_input_tokens: 10000, cache_creation_input_tokens: 4000, cache_creation: { ephemeral_1h_input_tokens: 1000 } };
+    const main = path.join(dir, 'sess.jsonl');
+    // Same message written twice (one line per content block), plus a half-written line.
+    fs.writeFileSync(main, [line('m1', 'claude-opus-5-5', u), line('m1', 'claude-opus-5-5', u), '{"type":"assistant","message":{"usage"'].join('\n'));
+    fs.mkdirSync(path.join(dir, 'sess', 'subagents'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'sess', 'subagents', 'agent-a.jsonl'), line('m2', 'claude-haiku-5-5', { input_tokens: 1000000, output_tokens: 0 }));
+    const tot = readUsage(main);
+    assert.deepEqual([tot.input, tot.output, tot.cacheRead, tot.cacheWrite], [1001000, 2000, 10000, 4000]);
+    // Opus 5.5: 1000*4 + 2000*20 + 10000*0.2 + 3000*4*1.25 + 1000*4*2 = 69000 per 1e6; Haiku 5.5: 1e6 * 0.1
+    assert.equal(tot.cost, Math.round((0.069 + 0.1) * 10000) / 10000);
+    // An unpriced model still counts tokens but gives no cost.
+    fs.appendFileSync(main, '\n' + line('m3', 'some-other-model', { input_tokens: 5, output_tokens: 5 }));
+    assert.equal(readUsage(main).cost, null);
+    assert.equal(readUsage(path.join(dir, 'missing.jsonl')), null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('model ids from Bedrock, dated snapshots and context suffixes map to the same price', () => {
+  assert.deepEqual(priceFor('us.anthropic.claude-opus-5-5'), priceFor('claude-opus-5-5'));
+  assert.deepEqual(priceFor('claude-opus-5-5[1m]'), priceFor('claude-opus-5-5'));
+  assert.deepEqual(priceFor('claude-haiku-4-5-20251001'), priceFor('claude-haiku-4-5'));
+});
+
+test('readUsage splits sub-agent totals by transcript and reads the description', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-agents-'));
+  try {
+    const line = (id, u) => JSON.stringify({ type: 'assistant', message: { id, model: 'claude-haiku-5-5', usage: u } });
+    const main = path.join(dir, 'sess.jsonl'), sub = path.join(dir, 'sess', 'subagents');
+    fs.writeFileSync(main, line('m1', { input_tokens: 10, output_tokens: 10 }));
+    fs.mkdirSync(sub, { recursive: true });
+    fs.writeFileSync(path.join(sub, 'agent-abc.jsonl'), [line('m2', { input_tokens: 1000000, output_tokens: 0 }), line('m3', { input_tokens: 0, output_tokens: 5 })].join('\n'));
+    fs.writeFileSync(path.join(sub, 'agent-abc.meta.json'), JSON.stringify({ description: 'Backend (task #3)', agentType: 'general-purpose' }));
+    fs.writeFileSync(path.join(sub, 'agent-def.jsonl'), line('m4', { input_tokens: 7, output_tokens: 0 }));
+    const tot = readUsage(main);
+    const byId = Object.fromEntries(tot.agents.map(a => [a.id, a]));
+    assert.equal(byId.abc.desc, 'Backend (task #3)');
+    assert.equal(byId.abc.tokens, 1000005);
+    assert.equal(byId.def.desc, '', 'no meta file');
+    assert.equal(byId.def.tokens, 7);
+    assert.equal(tot.agents.length, 2, 'main is not an agent');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('reads send a path, edits send a file', () => {
+  const base = { session_id: 's', cwd: '/repo' };
+  const r = normalize({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: '/repo/src/a.ts' } }, 'activity');
+  assert.deepEqual([r.file, r.path], [null, 'src/a.ts']);
+  const e = normalize({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: '/repo/src/a.ts' } }, 'activity');
+  assert.deepEqual([e.file, e.path], ['src/a.ts', undefined]);
+});
+
+// ---- config version ----
+test('config knows the plugin version and compares versions numerically', () => {
+  const cfg = require('../mission-cockpit/scripts/config');
+  assert.equal(cfg.version, require('../mission-cockpit/.claude-plugin/plugin.json').version);
+  assert.equal(cfg.isOlder('1.0.2', '1.3.0'), true);
+  assert.equal(cfg.isOlder('1.3.0', '1.3.0'), false);
+  assert.equal(cfg.isOlder('1.10.0', '1.9.0'), false);
+  assert.equal(cfg.isOlder('2.0.0', '1.3.0'), false);
+  assert.equal(cfg.isOlder(undefined, '1.3.0'), true);
 });

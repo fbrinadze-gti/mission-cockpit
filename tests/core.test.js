@@ -1,6 +1,9 @@
 'use strict';
+// web/core.js: the reducer, forecast, activity/idle, signals, usage per mission, files per task and the mission report.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const Core = require('../mission-cockpit/web/core.js');
 
 function run(events) {
@@ -11,6 +14,7 @@ function run(events) {
 }
 const task = (id, subject) => ({ kind: 'task_create', id, subject });
 
+// ---- reducer ----
 test('tasks, dependencies and status timeline', () => {
   const st = run([
     { kind: 'prompt', text: 'Build export' },
@@ -101,4 +105,354 @@ test('the demo script replays cleanly and finishes every task', () => {
   assert.equal(s.done, 7);
   assert.equal(s.agentsActive, 0);
   assert.equal(st.meta.status, 'idle');
+});
+
+// ---- signals: waiting, stalls, failures, compaction, usage per mission ----
+function apply(st, t, ev) { Core.apply(st, Object.assign({ t }, ev)); return st; }
+
+test('waiting on the operator is set by a blocking prompt and cleared by the next activity', () => {
+  const st = Core.createState();
+  apply(st, 1000, { kind: 'prompt', text: 'go' });
+  apply(st, 2000, { kind: 'waiting', text: 'Claude needs your permission to use Bash' });
+  assert.equal(st.meta.status, 'waiting');
+  assert.equal(st.waiting.text, 'Claude needs your permission to use Bash');
+  apply(st, 3000, { kind: 'tool', name: 'Bash', summary: 'ls' });
+  assert.equal(st.meta.status, 'active');
+  assert.equal(st.waiting, null);
+});
+
+test('Stop clears waiting, and usage arriving after Stop leaves the session idle', () => {
+  const st = Core.createState();
+  apply(st, 1000, { kind: 'waiting', text: 'x' });
+  apply(st, 2000, { kind: 'stop' });
+  apply(st, 2100, { kind: 'usage', input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0 });
+  assert.equal(st.meta.status, 'idle');
+  assert.equal(st.waiting, null);
+});
+
+test('a task is stalled only while Claude is working and nothing has happened for STALL_MS', () => {
+  const st = Core.createState();
+  apply(st, 0, { kind: 'task_create', id: '1', subject: 'Build' });
+  apply(st, 1000, { kind: 'task_update', id: '1', status: 'in_progress' });
+  apply(st, 2000, { kind: 'tool', name: 'Edit', summary: 'a.js' });
+  const tk = st.tasks['1:1'];
+  assert.equal(Core.isStalled(st, tk, 2000 + Core.STALL_MS - 1), false);
+  assert.equal(Core.isStalled(st, tk, 2000 + Core.STALL_MS + 1), true);
+  assert.equal(Core.summary(st, null, 2000 + Core.STALL_MS + 1).stalled, 1);
+  // Waiting on the operator, or Claude stopped: not Claude's stall.
+  apply(st, 2500, { kind: 'waiting', text: 'permission' });
+  assert.equal(Core.isStalled(st, tk, 2500 + Core.STALL_MS * 2), false);
+  apply(st, 2600, { kind: 'stop' });
+  assert.equal(Core.isStalled(st, tk, 2600 + Core.STALL_MS * 2), false);
+});
+
+test("a task owned by a running sub-agent goes by that agent's activity", () => {
+  const st = Core.createState();
+  apply(st, 0, { kind: 'task_create', id: '1', subject: 'Backend' });
+  apply(st, 100, { kind: 'agent_launch', type: 'general-purpose', desc: 'Backend (task #1)' });
+  apply(st, 200, { kind: 'agent_start', agent_id: 'ag', agent_type: 'general-purpose' });
+  apply(st, 300, { kind: 'task_update', id: '1', status: 'in_progress', agent: 'ag' });
+  const later = 300 + Core.STALL_MS + 1000;
+  apply(st, later - 10, { kind: 'tool', name: 'Read', summary: 'x', agent: 'ag' });
+  assert.equal(Core.isStalled(st, st.tasks['1:1'], later), false);
+  assert.equal(Core.isStalled(st, st.tasks['1:1'], later - 10 + Core.STALL_MS + 1), true);
+});
+
+test('a call still running keeps the task busy, until it looks hung', () => {
+  const st = Core.createState();
+  apply(st, 0, { kind: 'task_create', id: '1', subject: 'Build' });
+  apply(st, 1000, { kind: 'task_update', id: '1', status: 'in_progress' });
+  apply(st, 2000, { kind: 'tool_start', id: 'tu1' }); // a 10-minute build starts
+  const tk = st.tasks['1:1'];
+  assert.equal(Core.isStalled(st, tk, 2000 + Core.STALL_MS * 2), false);
+  assert.equal(Core.isStalled(st, tk, 2000 + Core.HUNG_MS + 1), true);
+  apply(st, 3000, { kind: 'tool', name: 'Bash', summary: 'npm run build', id: 'tu1' });
+  assert.equal(Core.busySince(st, tk), null);
+  assert.equal(Core.isStalled(st, tk, 3000 + Core.STALL_MS + 1), true);
+});
+
+test('a call that finishes before its start arrives is not left open', () => {
+  const st = Core.createState();
+  apply(st, 1000, { kind: 'tool', name: 'Read', summary: 'a', id: 'tu2' });
+  apply(st, 1001, { kind: 'tool_start', id: 'tu2' });
+  assert.deepEqual(st.openTools, {});
+  assert.deepEqual(st.doneTools, {});
+});
+
+test("a sub-agent's running call doesn't keep the main agent's task busy", () => {
+  const st = Core.createState();
+  apply(st, 0, { kind: 'task_create', id: '1', subject: 'Docs' });
+  apply(st, 100, { kind: 'task_update', id: '1', status: 'in_progress' });
+  apply(st, 200, { kind: 'agent_launch', type: 'Explore', desc: 'Look around' });
+  apply(st, 300, { kind: 'agent_start', agent_id: 'ag', agent_type: 'Explore' });
+  apply(st, 400, { kind: 'tool_start', id: 'tu3', agent: 'ag' });
+  assert.equal(Core.isStalled(st, st.tasks['1:1'], 400 + Core.STALL_MS + 1), true);
+  apply(st, 500, { kind: 'agent_stop', agent_id: 'ag', agent_type: 'Explore' });
+  assert.deepEqual(st.openTools, {});
+});
+
+test('Stop clears calls that never reported back, and a late tool_start keeps "waiting"', () => {
+  const st = Core.createState();
+  apply(st, 1000, { kind: 'tool_start', id: 'denied' });
+  apply(st, 1100, { kind: 'waiting', text: 'permission' });
+  apply(st, 1101, { kind: 'tool_start', id: 'late' }); // async hooks can arrive out of order
+  assert.equal(st.meta.status, 'waiting');
+  apply(st, 2000, { kind: 'stop' });
+  assert.deepEqual(st.openTools, {});
+});
+
+test('failed tools and agents are marked on the timeline; failed edits do not count as changed files', () => {
+  const st = Core.createState();
+  apply(st, 1000, { kind: 'agent_launch', type: 'Explore', desc: 'Map code' });
+  apply(st, 2000, { kind: 'tool', name: 'Edit', summary: 'a.js', file: 'a.js', ok: false, error: 'old_string not found' });
+  apply(st, 3000, { kind: 'agent_result', desc: 'Map code', ok: false, error: 'API error' });
+  assert.equal(st.marks.length, 2);
+  assert.ok(st.marks.every(m => m.kind === 'err'));
+  assert.equal(Object.keys(st.files).length, 0);
+  assert.equal(st.agents.A1.status, 'failed');
+  assert.ok(st.log.some(l => l.kind === 'err' && /old_string not found/.test(l.text)));
+});
+
+test('compaction leaves a mark and a log line', () => {
+  const st = apply(Core.createState(), 1000, { kind: 'compact', trigger: 'manual' });
+  assert.deepEqual(st.marks.map(m => m.kind), ['compact']);
+  assert.ok(/COMPACTED \(manual\)/.test(st.log[0].text));
+});
+
+test('token usage is split per mission', () => {
+  const st = Core.createState();
+  apply(st, 1000, { kind: 'task_create', id: '1', subject: 'A' });
+  apply(st, 2000, { kind: 'usage', input: 100, output: 50, cacheRead: 800, cacheWrite: 50, cost: 1 });
+  apply(st, 3000, { kind: 'task_update', id: '1', status: 'completed' });
+  apply(st, 4000, { kind: 'task_create', id: '2', subject: 'B' }); // mission 2 begins
+  apply(st, 5000, { kind: 'usage', input: 200, output: 100, cacheRead: 1600, cacheWrite: 100, cost: 2.5 });
+  assert.deepEqual(Core.missionUsage(st, 1), { tokens: 1000, cost: 1 });
+  assert.deepEqual(Core.missionUsage(st, 2), { tokens: 1000, cost: 1.5 });
+});
+
+test('the demo script exercises every new signal', () => {
+  const kinds = new Set(Core.demoScript().map(s => s[1].kind));
+  for (const k of ['waiting', 'compact', 'usage']) assert.ok(kinds.has(k), k);
+  assert.ok(Core.demoScript().some(s => s[1].ok === false));
+});
+
+// ---- forecast, usage per agent, files per task ----
+// Like run(), but the clock starts at 0.
+function runFrom0(events) {
+  const st = Core.createState(); let t = 0;
+  for (const ev of events) Core.apply(st, Object.assign({ t: (t += 1000) }, ev));
+  return st;
+}
+const key = (st, id) => Object.keys(st.tasks).find(k => st.tasks[k].id === id);
+
+test('forecast: a chain is all critical and the ETA is the end of its last task', () => {
+  const st = runFrom0([{ kind: 'prompt', text: 'go' }, task('1', 'A'), task('2', 'B'), task('3', 'C'),
+    { kind: 'task_update', id: '2', addBlockedBy: ['1'] }, { kind: 'task_update', id: '3', addBlockedBy: ['2'] }]);
+  const fc = Core.forecast(st, null, 10000);
+  assert.deepEqual(Object.keys(fc.critical).map(k => st.tasks[k].id).sort(), ['1', '2', '3']);
+  assert.equal(fc.eta, fc.sch[key(st, '3')].e);
+  assert.ok(fc.eta > 10000);
+});
+
+test('forecast: on a diamond only the longer branch is critical', () => {
+  // 1 -> {2 (done fast), 3 (still running, long)} -> 4
+  const st = runFrom0([{ kind: 'prompt', text: 'go' }, task('1', 'A'), task('2', 'B'), task('3', 'C'), task('4', 'D'),
+    { kind: 'task_update', id: '2', addBlockedBy: ['1'] }, { kind: 'task_update', id: '3', addBlockedBy: ['1'] },
+    { kind: 'task_update', id: '4', addBlockedBy: ['2', '3'] },
+    { kind: 'task_update', id: '1', status: 'in_progress' }, { kind: 'task_update', id: '1', status: 'completed' },
+    { kind: 'task_update', id: '2', status: 'in_progress' }, { kind: 'task_update', id: '2', status: 'completed' },
+    { kind: 'task_update', id: '3', status: 'in_progress' }]);
+  const fc = Core.forecast(st, null, 60000);
+  const crit = Object.keys(fc.critical).map(k => st.tasks[k].id).sort();
+  assert.deepEqual(crit, ['3', '4'], 'finished tasks and the short branch are off the path');
+  assert.equal(fc.eta, fc.sch[key(st, '4')].e);
+});
+
+test('forecast: all done gives no ETA and no critical path', () => {
+  const st = runFrom0([task('1', 'A'), { kind: 'task_update', id: '1', status: 'in_progress' }, { kind: 'task_update', id: '1', status: 'completed' }]);
+  const fc = Core.forecast(st, null, 9000);
+  assert.equal(fc.eta, null);
+  assert.deepEqual(fc.critical, {});
+});
+
+test('usage per agent: id match, description fallback, main gets the rest', () => {
+  const st = runFrom0([
+    { kind: 'agent_launch', type: 'Explore', desc: 'Look around' },
+    { kind: 'agent_launch', type: 'general-purpose', desc: 'Backend work' },
+    { kind: 'agent_start', agent_id: 'x1', agent_type: 'Explore' },
+    { kind: 'usage', input: 100, output: 100, cacheRead: 700, cacheWrite: 100, cost: 1,
+      agents: [{ id: 'x1', desc: 'Look around', tokens: 300, cost: 0.25 }, { id: 'zz', desc: 'Backend work', tokens: 200, cost: 0.25 }] }]);
+  const [a1, a2] = st.agentOrder.map(k => st.agents[k]);
+  assert.deepEqual(a1.usage, { tokens: 300, cost: 0.25 });
+  assert.deepEqual(a2.usage, { tokens: 200, cost: 0.25 }, 'matched by description');
+  assert.deepEqual(st.mainUsage, { tokens: 500, cost: 0.5 });
+  // An unpriced agent makes the main remainder unknown, not wrong.
+  Core.apply(st, { t: 99000, kind: 'usage', input: 1000, output: 0, cacheRead: 0, cacheWrite: 0, cost: null, agents: [{ id: 'x1', tokens: 10, cost: null }] });
+  assert.deepEqual(st.mainUsage, { tokens: 990, cost: null });
+});
+
+test('files are credited to the tasks their owner has in progress', () => {
+  const st = runFrom0([
+    task('1', 'A'), task('2', 'B'), task('3', 'C'),
+    { kind: 'tool', name: 'Read', path: 'early.ts' }, // nothing in progress: not credited
+    { kind: 'agent_launch', type: 'general-purpose', desc: 'Backend (task #3)' },
+    { kind: 'agent_start', agent_id: 'x1', agent_type: 'general-purpose' },
+    { kind: 'task_update', id: '3', status: 'in_progress', agent: 'x1' },
+    { kind: 'task_update', id: '1', status: 'in_progress' },
+    { kind: 'task_update', id: '2', status: 'in_progress' },
+    { kind: 'tool', name: 'Read', path: 'm.ts' },
+    { kind: 'tool', name: 'Edit', file: 'm.ts' },
+    { kind: 'tool', name: 'Edit', file: 'x.ts', ok: false }, // failed edit: not credited
+    { kind: 'tool', name: 'Write', file: 'api.ts', agent: 'x1' }]);
+  const T = id => st.tasks[key(st, id)].touched || {};
+  assert.deepEqual(Object.keys(T('1')), ['m.ts'], 'main runs #1 and #2: both get it');
+  assert.deepEqual(Object.keys(T('2')), ['m.ts']);
+  assert.deepEqual([T('1')['m.ts'].reads, T('1')['m.ts'].edits], [1, 1]);
+  assert.deepEqual(Object.keys(T('3')), ['api.ts'], 'the agent task gets only the agent\'s files');
+});
+
+// ---- activity and idle detection ----
+// Events at t = 1000, 2000, ...; returns the state and the time of the last event.
+function runTimed(events) {
+  const st = Core.createState(); let t = 0;
+  for (const ev of events) Core.apply(st, Object.assign({ t: (t += 1000) }, ev));
+  return { st, last: t };
+}
+const startEv = { kind: 'session_start', cwd: '/p' };
+const promptEv = { kind: 'prompt', text: 'go' };
+const taskEv = id => ({ kind: 'task_create', id, subject: 'T' + id });
+const agentEvs = [{ kind: 'agent_launch', type: 'Explore', desc: 'look around' }, { kind: 'agent_start', agent_id: 'a1', agent_type: 'Explore' }];
+
+test('ACTIVE_MS is 10 minutes', () => assert.equal(Core.ACTIVE_MS, 600000));
+
+test('fresh session with only a prompt is idle', () => {
+  const { st, last } = runTimed([startEv, promptEv]);
+  assert.equal(Core.isActive(st, last + 1000), false);
+});
+
+test('pending task is active', () => {
+  const { st, last } = runTimed([startEv, promptEv, taskEv('1')]);
+  assert.equal(Core.isActive(st, last + 1000), true);
+});
+
+test('in-progress task is active', () => {
+  const { st, last } = runTimed([startEv, taskEv('1'), { kind: 'task_update', id: '1', status: 'in_progress' }]);
+  assert.equal(Core.isActive(st, last + 1000), true);
+});
+
+test('all tasks completed is idle', () => {
+  const { st, last } = runTimed([startEv, taskEv('1'), { kind: 'task_update', id: '1', status: 'completed' }]);
+  assert.equal(Core.isActive(st, last + 1000), false);
+});
+
+test('deleted task does not count', () => {
+  const { st, last } = runTimed([startEv, taskEv('1'), { kind: 'task_update', id: '1', status: 'deleted' }]);
+  assert.equal(Core.isActive(st, last + 1000), false);
+});
+
+test('running agent alone is active', () => {
+  const { st, last } = runTimed([startEv, promptEv].concat(agentEvs));
+  assert.equal(Core.isActive(st, last + 1000), true);
+});
+
+test('stale running agent is idle', () => {
+  const { st, last } = runTimed([startEv, promptEv].concat(agentEvs));
+  assert.equal(Core.isActive(st, last + Core.ACTIVE_MS + 1), false);
+});
+
+test('pending task with no event for 10 minutes is idle', () => {
+  const { st, last } = runTimed([startEv, taskEv('1')]);
+  assert.equal(Core.isActive(st, last + Core.ACTIVE_MS), true);
+  assert.equal(Core.isActive(st, last + Core.ACTIVE_MS + 1), false);
+});
+
+test('ended session is idle', () => {
+  const { st, last } = runTimed([startEv, taskEv('1'), { kind: 'session_end', reason: 'exit' }]);
+  assert.equal(Core.isActive(st, last + 1000), false);
+});
+
+// Final-review fixes.
+test('a new session_start clears an ended status', () => {
+  const { st, last } = runTimed([startEv, { kind: 'session_end', reason: 'exit' }, { kind: 'session_start', cwd: '/p', source: 'resume' }, taskEv('1')]);
+  assert.equal(st.meta.status, 'active');
+  assert.equal(Core.isActive(st, last + 1000), true);
+});
+
+test('a TodoWrite with every item completed starts a mission but is not active work', () => {
+  const { st, last } = runTimed([startEv, { kind: 'todo_write', todos: [{ content: 'a', status: 'completed' }, { content: 'b', status: 'completed' }] }]);
+  assert.equal(st.mission, 1);
+  assert.equal(Core.isActive(st, last + 1000), false);
+});
+
+// ---- mission report (Markdown summary) ----
+function demoState() {
+  const st = Core.createState();
+  let t = Date.UTC(2026, 11, 10, 14, 0, 0);
+  for (const [d, ev] of Core.demoScript()) Core.apply(st, Object.assign({ t: (t += d) }, ev));
+  return st;
+}
+const status = (id, s) => ({ kind: 'task_update', id, status: s });
+const rowOf = (md, id) => md.split('\n').find(l => l.startsWith('| ' + id + ' |'));
+const FIX = path.join(__dirname, 'fixtures', 'demo-summary.md');
+
+test('demo summary matches the fixture', () => {
+  const md = Core.missionReport(demoState(), 1);
+  if (process.env.UPDATE_FIXTURES) { fs.mkdirSync(path.dirname(FIX), { recursive: true }); fs.writeFileSync(FIX, md); }
+  assert.equal(md, fs.readFileSync(FIX, 'utf8').replace(/\r\n/g, '\n'));
+});
+
+test('no mission gives null', () => {
+  assert.equal(Core.missionReport(run([{ kind: 'prompt', text: 'just a question' }])), null);
+  assert.equal(Core.missionReport(demoState(), 5), null);
+});
+
+test('pipes and newlines cannot break the table', () => {
+  const md = Core.missionReport(run([task('1', 'a | b\nc')]));
+  assert.ok(rowOf(md, 1).includes('| a \\| b c |'), md);
+});
+
+test('a running mission is timed to now', () => {
+  const st = run([task('1', 'One'), task('2', 'Two'), task('3', 'Three'), status('1', 'in_progress'), status('1', 'completed'), status('2', 'in_progress')]);
+  const md = Core.missionReport(st, 1, { now: st.tasks['1:2'].started + 65000 });
+  assert.match(md, /\*\*Status\*\* in progress \(1\/3 tasks\)/);
+  assert.ok(rowOf(md, 2).endsWith('| 1m 05s |'), rowOf(md, 2));
+  assert.ok(rowOf(md, 3).endsWith('| — |'), rowOf(md, 3));
+});
+
+test('missing usage and unknown cost show a dash', () => {
+  const st = run([task('1', 'One')]);
+  assert.match(Core.missionReport(st), /\*\*Tokens\*\* — · \*\*Cost\*\* —/);
+  Core.apply(st, { kind: 'usage', t: 99000, input: 10, output: 5, cacheRead: 0, cacheWrite: 0, cost: null });
+  const md = Core.missionReport(st);
+  assert.match(md, /\*\*Tokens\*\* 15 · \*\*Cost\*\* — \(API list prices\)/);
+  assert.doesNotMatch(md, /NaN|null|undefined/);
+});
+
+test('footer can be turned off', () => {
+  assert.doesNotMatch(Core.missionReport(demoState(), 1, { footer: false }), /Tracked with/); // the fixture pins the footer itself
+});
+
+test('agents belong to their own mission', () => {
+  const st = run([
+    task('1', 'First'), status('1', 'in_progress'),
+    { kind: 'agent_launch', type: 'Explore', desc: 'Alpha scan (task #1)' },
+    status('1', 'completed'),
+    task('2', 'Second'), status('2', 'in_progress'),
+    { kind: 'agent_launch', type: 'Plan', desc: 'Beta plan (task #2)' }
+  ]);
+  assert.equal(st.mission, 2);
+  const m1 = Core.missionReport(st, 1), m2 = Core.missionReport(st, 2);
+  assert.match(m1, /Alpha scan/); assert.doesNotMatch(m1, /Beta plan/);
+  assert.match(m2, /Beta plan/); assert.doesNotMatch(m2, /Alpha scan/);
+});
+
+test('an agent with no task counts toward the mission it was launched in', () => {
+  const st = run([
+    task('1', 'First'), status('1', 'in_progress'),
+    { kind: 'agent_launch', type: 'Explore', desc: 'Untagged look-around' },
+    status('1', 'completed'),
+    task('2', 'Second')
+  ]);
+  assert.match(Core.missionReport(st, 1), /Untagged look-around/);
+  assert.doesNotMatch(Core.missionReport(st, 2), /Untagged look-around/);
 });

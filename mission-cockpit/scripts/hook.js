@@ -6,11 +6,10 @@
 //   node hook.js --tasks     sync hooks: session, prompt, task and agent events
 //   node hook.js --activity  async hook: every other tool call (the COMMS feed)
 'use strict';
-const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
 const crypto = require('crypto');
+const { setTimeout: sleep } = require('timers/promises');
 const cfg = require('./config');
 const { trunc } = require('../web/core.js');
 
@@ -224,36 +223,20 @@ function readUsage(transcriptPath) {
   return tot;
 }
 
-function call(method, p, ev, auth) {
-  return new Promise((resolve, reject) => {
-    const body = ev ? JSON.stringify(ev) : '';
-    const req = http.request({ host: cfg.host, port: cfg.port, path: p, method, timeout: 1200,
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-cockpit': auth || '' } }, res => {
-      let d = '';
-      res.on('data', c => (d += c));
-      res.on('end', () => { try { resolve(JSON.parse(d)); } catch (_) { resolve({}); } });
-    });
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
-    req.end(body);
-  });
-}
+const TIMEOUT = 1200; // short: the hook has 4 s in all
+const call = (method, p, body, key) => cfg.call(method, p, body, key, TIMEOUT);
 
-// Prompts and commands only go to the port once it proves it holds our token: it must answer a
-// fresh nonce with HMAC(token, nonce). Anything else gets nothing. Connection errors still throw,
-// so the caller can start the server.
+// Prompts and commands only go to the port once it proves it holds our token (cfg.identify).
+// Anything else gets nothing. Connection errors still throw, so the caller can start the server.
 async function post(ev) {
-  const nonce = crypto.randomBytes(16).toString('hex');
-  const h = await call('GET', '/api/health?nonce=' + nonce);
-  if (h.app !== 'mission-cockpit') return {};
-  if (!h.proof) {
+  const { h, token, legacy } = await cfg.identify(TIMEOUT);
+  if (legacy) {
     // A cockpit from before 1.0.2 (no proofs). Ask it to stop so this version can take the port;
     // the request carries no data, so it's harmless if an impostor gets it. This event is dropped.
     await call('POST', '/api/shutdown', null, '1');
     return {};
   }
-  const token = cfg.readToken();
-  if (!token || !cfg.sameSecret(h.proof, cfg.proof(token, nonce))) return {};
+  if (!token) return {};
   if (cfg.isOlder(h.version, cfg.version)) {
     // Our own server, from an older plugin version: stop it and report the port as free, so
     // main() starts this version's server and delivers the event to it.
@@ -262,15 +245,6 @@ async function post(ev) {
   }
   return call('POST', '/api/event', ev, token);
 }
-
-function startServer() {
-  let out = 'ignore';
-  try { fs.mkdirSync(cfg.dir, { recursive: true }); out = fs.openSync(path.join(cfg.dir, 'server.log'), 'a'); } catch (_) {}
-  const child = spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, stdio: ['ignore', out, out], windowsHide: true });
-  child.unref();
-}
-
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function main() {
   let raw = '';
@@ -288,10 +262,10 @@ async function main() {
   try { res = await post(ev); }
   catch (e) {
     if (e.code !== 'ECONNREFUSED') return done();
-    startServer();
+    cfg.startServer();
     for (let i = 0; i < 15 && !res; i++) {
       await sleep(150);
-      if (i === 7) startServer(); // the port may have been held by a server that was shutting down
+      if (i === 7) cfg.startServer(); // the port may have been held by a server that was shutting down
       try { res = await post(ev); } catch (_) {}
     }
   }

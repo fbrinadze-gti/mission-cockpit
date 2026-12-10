@@ -74,8 +74,6 @@ function load() {
   }
 }
 
-function pageUrl(id) { return `http://${cfg.host}:${cfg.port}/` + (id ? 's/' + encodeURIComponent(id) : ''); }
-
 function openBrowser(url) {
   if (cfg.noBrowser) return false;
   try {
@@ -98,14 +96,14 @@ function maybeOpen(s) {
   if (s.clients.size > 0 || Date.now() - s.openedAt < 20e3) return {};
   s.openedAt = Date.now();
   const others = [...sessions.values()].filter(o => o !== s && o.clients.size);
-  if (!others.length && !hangarClients.size) return { opened: openBrowser(pageUrl(s.id)) };
+  if (!others.length && !hangarClients.size) return { opened: openBrowser(cfg.pageUrl(s.id)) };
   const ended = others.filter(o => o.state.meta.status === 'ended').sort((a, b) => (b.state.meta.last || 0) - (a.state.meta.last || 0))[0];
   const target = ended && ended.clients.values().next().value;
   const info = sessionInfo(s), next = { id: s.id, label: info.label, project: info.project };
   for (const o of others) for (const c of o.clients) send(c, 'next', { ...next, auto: c === target });
   for (const c of hangarClients) send(c, 'next', { ...next, auto: false });
   // A frozen background tab can take the event and never move: open a window after all.
-  if (target) setTimeout(() => { if (!s.clients.size) openBrowser(pageUrl(s.id)); }, 5000).unref();
+  if (target) setTimeout(() => { if (!s.clients.size) openBrowser(cfg.pageUrl(s.id)); }, 5000).unref();
   return { reused: target ? 'switched' : 'offered' };
 }
 
@@ -185,7 +183,7 @@ function handleEvent(raw) {
   }
   if (cfg.open === 'session' && ev.kind === 'session_start') open = maybeOpen(s);
   broadcastHangar();
-  return { ok: true, opened: !!open.opened, reused: open.reused, url: pageUrl(s.id), mission: s.state.mission, budget };
+  return { ok: true, opened: !!open.opened, reused: open.reused, url: cfg.pageUrl(s.id), mission: s.state.mission, budget };
 }
 
 // The page's budget form (#16). This is the one POST without the token: the page can't read the
@@ -257,7 +255,7 @@ const server = http.createServer(async (req, res) => {
         const s = id && sessions.get(id);
         const idle = !s || !Core.isActive(s.state, Date.now());
         const go = url.searchParams.get('force') === '1' || !idle;
-        return json(res, 200, { opened: go ? openBrowser(pageUrl(id)) : false, idle, known: !!s, url: pageUrl(id) });
+        return json(res, 200, { opened: go ? openBrowser(cfg.pageUrl(id)) : false, idle, known: !!s, url: cfg.pageUrl(id) });
       }
       if (p === '/api/shutdown') { json(res, 200, { ok: true }); return setTimeout(() => process.exit(0), 100); }
       return json(res, 404, {});

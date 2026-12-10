@@ -31,7 +31,7 @@ function hook(payload, mode = '--tasks') {
     c.stdin.end(JSON.stringify(payload));
   });
 }
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const { setTimeout: sleep } = require('timers/promises');
 
 let server, TOKEN;
 test.before(async () => {

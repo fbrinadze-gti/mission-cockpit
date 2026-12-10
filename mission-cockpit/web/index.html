@@ -112,12 +112,14 @@ text{font-family:var(--mono)}
 .agent{border:1px solid var(--line2);background:var(--panel2);padding:9px 10px;border-left:3px solid var(--c);cursor:default}
 .agent.done{opacity:.55}
 .agent:hover{border-color:var(--c)}
-.agent .hd{display:flex;align-items:center;gap:8px}
-.agent .ty{color:var(--c);font-weight:700;letter-spacing:.12em;font-size:10.5px}
+.agent .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.agent .ty{color:var(--c);font-weight:700;letter-spacing:.12em;font-size:10.5px;white-space:nowrap}
 .agent .st{margin-left:auto;font-size:9.5px;letter-spacing:.14em;color:var(--dim)}
 .agent .st.run{color:var(--green)}
 .agent .ds{margin-top:4px;color:var(--hi);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agent .ln{margin-top:4px;color:var(--dim);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.loopbadge{background:var(--amber);color:var(--onaccent);font-size:9px;font-weight:700;letter-spacing:.14em;padding:0 5px}
+.agent .ln.loop{color:var(--amber)}
 .chip{display:inline-block;border:1px solid var(--line2);padding:0 5px;margin:4px 4px 0 0;font-size:10px;color:var(--ink)}
 .chip.done{color:var(--green);border-color:var(--okline)}
 .chip.run{color:var(--amber);border-color:var(--amberline)}
@@ -227,7 +229,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
 <main id="cockpit">
   <section class="panel" id="gantt-panel">
     <h2>FLIGHT PLAN <span>// tasks · dependencies · timeline</span>
-      <span class="legend"><span><i style="background:var(--green)"></i>done</span><span><i style="background:var(--amber)"></i>in flight</span><span><i style="background:transparent;border:1px solid var(--red)"></i>blocked</span><span><i style="background:transparent;border:1px dashed var(--dim)"></i>forecast</span><span><i style="background:transparent;border:2px solid var(--cyan)"></i>critical path</span><span><i style="background:var(--red)"></i>failure</span><span><i style="background:var(--violet)"></i>compacted</span></span>
+      <span class="legend"><span><i style="background:var(--green)"></i>done</span><span><i style="background:var(--amber)"></i>in flight</span><span><i style="background:transparent;border:1px solid var(--red)"></i>blocked</span><span><i style="background:transparent;border:1px dashed var(--dim)"></i>forecast</span><span><i style="background:transparent;border:2px solid var(--cyan)"></i>critical path</span><span><i style="background:var(--red)"></i>failure</span><span><i style="background:var(--amber);border-radius:50%"></i>looping</span><span><i style="background:var(--violet)"></i>compacted</span></span>
     </h2>
     <div id="gantt-wrap"><svg id="gantt"></svg></div>
   </section>
@@ -269,6 +271,7 @@ var hover = null;            // {type:'task'|'agent', key}
 var demo = false, sessionId = null, es = null;
 var dirty = true;
 var summaryFooter = true;    // server setting: end COPY SUMMARY with the "Tracked with" link
+var coreOpts = {};           // server settings: loop thresholds and the budget heads-up ratio (from init)
 
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function now() { return Date.now(); }
@@ -290,6 +293,10 @@ function ownerOf(tk) {
   if (tk.owner) return { key: null, name: String(tk.owner).toUpperCase().slice(0, 16) };
   return tk.status === 'pending' ? null : { key: 'main', name: 'MAIN' };
 }
+// LOOPING (#13): an amber badge on the crew card, with what it keeps doing underneath.
+function loopOf(key) { return key ? st.loops[key] : null; }
+function loopBadge(key) { var lp = loopOf(key); return lp ? '<span class="loopbadge" title="' + esc(lp.text) + '">LOOPING</span>' : ''; }
+function loopLine(key) { var lp = loopOf(key); return lp ? '<div class="ln loop" title="' + esc(lp.text) + '">⟲ ' + esc(lp.text) + '</div>' : ''; }
 
 /* ---------- header, missions, kpis ---------- */
 function renderTop() {
@@ -427,7 +434,9 @@ function renderGantt() {
     } else if (tk.status === 'in_progress') {
       var xn = X(t), stalled = Core.isStalled(st, tk, t);
       g.push('<rect x="' + xs + '" y="' + by + '" width="' + Math.max(3, xn - xs) + '" height="' + bh + '" fill="#ffb347"' + (stalled ? ' stroke="#ff5d5d" stroke-width="2" opacity=".55"' : '') + '/>');
+      var lp = loopOf(own && own.key); // STALLED wins: nothing is happening, so nothing is going round
       if (stalled) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ff5d5d" font-size="9" letter-spacing="1">STALLED ' + esc(dur(t - Core.lastActivity(st, tk))) + '</text>');
+      else if (lp) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ffb347" font-size="9" font-weight="700" letter-spacing="1"><title>' + esc(lp.text) + '</title>LOOPING</text>');
       if (xe > xn) g.push('<rect x="' + xn + '" y="' + by + '" width="' + (xe - xn) + '" height="' + bh + '" fill="url(#hatchA)" stroke="#ffb347" stroke-dasharray="3 2" stroke-opacity=".6"/>');
       g.push('<circle class="pulse" cx="' + xn + '" cy="' + cy + '" r="3" fill="#fff"/>');
     } else {
@@ -442,13 +451,15 @@ function renderGantt() {
     out.push(g.join(''));
   });
 
-  // event marks on the time axis: failures (red) and context compaction (violet)
+  // event marks on the time axis: failures (red triangle), an agent looping (amber circle),
+  // context compaction (violet diamond)
   st.marks.forEach(function (mk) {
     if (mk.t < t0 || mk.t > t1) return;
-    var xm = X(mk.t), c = mk.kind === 'err' ? '#ff5d5d' : '#a78bfa';
+    var xm = X(mk.t), c = mk.kind === 'err' ? '#ff5d5d' : mk.kind === 'loop' ? '#ffb347' : '#a78bfa';
     out.push('<g class="mark"><title>' + esc(hhmmss(mk.t) + '  ' + mk.text) + '</title>' +
       '<line x1="' + xm + '" y1="' + (top - 6) + '" x2="' + xm + '" y2="' + H + '" stroke="' + c + '" stroke-opacity=".35"' + (mk.kind === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' +
-      (mk.kind === 'err' ? '<path d="M' + (xm - 4) + ',' + (top - 12) + ' l4,6 l4,-6 z" fill="' + c + '"/>' : '<rect x="' + (xm - 3.5) + '" y="' + (top - 13) + '" width="7" height="7" fill="' + c + '" transform="rotate(45 ' + xm + ' ' + (top - 9.5) + ')"/>') + '</g>');
+      (mk.kind === 'err' ? '<path d="M' + (xm - 4) + ',' + (top - 12) + ' l4,6 l4,-6 z" fill="' + c + '"/>'
+        : mk.kind === 'loop' ? '<circle cx="' + xm + '" cy="' + (top - 9.5) + '" r="4" fill="' + c + '"/>' : '<rect x="' + (xm - 3.5) + '" y="' + (top - 13) + '" width="7" height="7" fill="' + c + '" transform="rotate(45 ' + xm + ' ' + (top - 9.5) + ')"/>') + '</g>');
   });
 
   // now line
@@ -531,8 +542,8 @@ $('gantt').addEventListener('mouseleave', function () { hover = null; applyHighl
 function renderAgents() {
   var html = [];
   var mainTasks = Core.missionTasks(st, curMission()).filter(function (t) { var o = ownerOf(t); return o && o.key === 'main' && t.status === 'in_progress'; });
-  html.push('<div class="agent" style="--c:#e6edf3" data-agent="main"><div class="hd"><span class="lamp ' + (st.meta.status === 'active' ? 'ok pulse' : st.meta.status === 'idle' ? 'warn' : '') + '"></span><span class="ty">MAIN</span><span class="st ' + (st.meta.status === 'active' ? 'run' : '') + '">' + esc((st.meta.status || '').toUpperCase()) + '</span></div>' +
-    '<div class="ds">Orchestrator · ' + st.tools + ' tool calls' + usageTxt(st.mainUsage) + '</div>' +
+  html.push('<div class="agent" style="--c:#e6edf3" data-agent="main"><div class="hd"><span class="lamp ' + (st.meta.status === 'active' ? 'ok pulse' : st.meta.status === 'idle' ? 'warn' : '') + '"></span><span class="ty">MAIN</span>' + loopBadge('main') + '<span class="st ' + (st.meta.status === 'active' ? 'run' : '') + '">' + esc((st.meta.status || '').toUpperCase()) + '</span></div>' +
+    '<div class="ds">Orchestrator · ' + st.tools + ' tool calls' + usageTxt(st.mainUsage) + '</div>' + loopLine('main') +
     (st.mainLast ? '<div class="ln">↳ ' + esc(st.mainLast) + '</div>' : '') +
     (mainTasks.length ? '<div>' + mainTasks.map(function (t) { return '<span class="chip run">#' + esc(t.id) + ' ' + esc(Core.trunc(t.subject, 26)) + '</span>'; }).join('') + '</div>' : '') + '</div>');
   var keys = st.agentOrder.slice().sort(function (a, b) {
@@ -543,9 +554,9 @@ function renderAgents() {
   keys.forEach(function (k) {
     var a = st.agents[k], c = color(k), run = a.status === 'running';
     var el = (a.stopped || now()) - a.started;
-    html.push('<div class="agent' + (run ? '' : ' done') + '" style="--c:' + c + '" data-agent="' + esc(k) + '"><div class="hd"><span class="lamp' + (run ? ' ok pulse' : '') + '" style="' + (run ? 'background:' + c + ';box-shadow:0 0 10px ' + c : '') + '"></span><span class="ty">' + esc(shortType(a.type)) + '</span>' +
+    html.push('<div class="agent' + (run ? '' : ' done') + '" style="--c:' + c + '" data-agent="' + esc(k) + '"><div class="hd"><span class="lamp' + (run ? ' ok pulse' : '') + '" style="' + (run ? 'background:' + c + ';box-shadow:0 0 10px ' + c : '') + '"></span><span class="ty">' + esc(shortType(a.type)) + '</span>' + loopBadge(k) +
       (a.bg ? '<span class="lbl">bg</span>' : '') + '<span class="st ' + (run ? 'run' : a.status === 'failed' ? 'fail' : '') + '">' + (run ? 'ON TASK · ' : a.status === 'failed' ? 'FAILED · ' : 'RETURNED · ') + dur(el) + '</span></div>' +
-      '<div class="ds" title="' + esc(a.desc) + '">' + esc(a.desc) + '</div>' +
+      '<div class="ds" title="' + esc(a.desc) + '">' + esc(a.desc) + '</div>' + loopLine(k) +
       (a.lastTool ? '<div class="ln" title="' + esc(a.lastTool) + '">↳ ' + esc(a.lastTool) + '</div>' : '') +
       '<div>' + a.tasks.map(function (tk) { var t = st.tasks[tk]; if (!t) return ''; return '<span class="chip ' + (t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'run' : '') + '">#' + esc(t.id) + ' ' + esc(Core.trunc(t.subject, 26)) + '</span>'; }).join('') +
       (a.tools ? '<span class="chip">' + a.tools + ' calls' + usageTxt(a.usage) + '</span>' : a.usage ? '<span class="chip">' + usageTxt(a.usage).slice(3) + '</span>' : '') + '</div></div>');
@@ -674,7 +685,8 @@ function connectSession(id) {
   es.addEventListener('init', function (m) {
     var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false; openMode = d.open || openMode;
     if (/[?&]replay\b/.test(location.search)) return startReplay();
-    st = Core.replay(d.events); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
+    coreOpts = { loop: d.loop, warnAt: d.warnAt };
+    st = Core.replay(d.events, coreOpts); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
   });
   es.addEventListener('ev', function (m) { var ev = JSON.parse(m.data); recorded.push(ev); feed(ev); });
   es.addEventListener('focus', function () { sel = null; dirty = true; });
@@ -738,7 +750,7 @@ function hangar() {
 var demoTimers = [];
 function play(script) {
   demoTimers.forEach(clearTimeout); demoTimers = [];
-  st = Core.createState(); sel = null; logSig = ''; dirty = true;
+  st = Core.createState(coreOpts); sel = null; logSig = ''; dirty = true;
   var acc = 0;
   script.forEach(function (step) {
     acc += step[0];

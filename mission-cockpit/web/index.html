@@ -71,7 +71,15 @@ a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(
 .tab.follow.on{border-color:var(--cyan);background:var(--cyanbg);color:var(--cyan)}
 
 /* kpis */
-#kpis{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));border-bottom:1px solid var(--line)}
+#kpis{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));border-bottom:1px solid var(--line)}
+#kpis.nobudget{grid-template-columns:repeat(10,minmax(0,1fr))} #kpis.nobudget #k-budget-cell{display:none}
+#k-budget .bm{height:5px;background:var(--line);margin:7px 0 4px} #k-budget .bm i{display:block;height:100%;background:var(--cyan)}
+#k-budget .bt{font-size:11px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
+#k-budget-cell.warn .bm i{background:var(--amber)} #k-budget-cell.warn .bt{color:var(--amber)}
+#k-budget-cell.over .bm i{background:var(--red)} #k-budget-cell.over .bt{color:var(--red);font-weight:700}
+#k-budget .edit{background:none;border:0;color:var(--dim);cursor:pointer;font:inherit;padding:0 3px} #k-budget .edit:hover{color:var(--amber)}
+#bform{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px} #bform input{width:58px;background:var(--panel2);color:var(--hi);border:1px solid var(--line2);font:inherit;font-size:11px;padding:1px 3px}
+#bform .btn{padding:0 5px;font-size:10px} #bform .err{color:var(--red);font-size:10px;width:100%;white-space:normal}
 .kpi{padding:10px 16px;border-right:1px solid var(--line)}
 .kpi:last-child{border-right:0}
 .kpi .num{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
@@ -195,7 +203,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   main{grid-template-columns:1fr;grid-template-rows:minmax(320px,auto) auto 260px}
   #agents-panel{grid-column:1;grid-row:2;border-right:1px solid var(--line)} #agents{max-height:320px}
   #log-panel{grid-row:3}
-  #kpis{grid-template-columns:repeat(4,1fr)}
+  #kpis,#kpis.nobudget{grid-template-columns:repeat(4,1fr)}
   #top{flex-wrap:wrap} .hide-sm{display:none!important}
 }
 </style>
@@ -223,13 +231,14 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   <div class="kpi"><div class="lbl">Tool calls</div><div class="num" id="k-tools">0</div></div>
   <div class="kpi"><div class="lbl">Files changed</div><div class="num" id="k-files">0</div></div>
   <div class="kpi c" id="k-usage-cell" title="Tokens this mission (input + output + cache), and the cost at API list prices. Updated each time Claude stops."><div class="lbl">Tokens · cost</div><div class="num" id="k-usage">—</div></div>
+  <div class="kpi" id="k-budget-cell"><div class="lbl">Budget</div><div id="k-budget">—</div></div>
 </section>
 <div id="progress"></div>
 <div id="waiting" role="alert"></div>
 <main id="cockpit">
   <section class="panel" id="gantt-panel">
     <h2>FLIGHT PLAN <span>// tasks · dependencies · timeline</span>
-      <span class="legend"><span><i style="background:var(--green)"></i>done</span><span><i style="background:var(--amber)"></i>in flight</span><span><i style="background:transparent;border:1px solid var(--red)"></i>blocked</span><span><i style="background:transparent;border:1px dashed var(--dim)"></i>forecast</span><span><i style="background:transparent;border:2px solid var(--cyan)"></i>critical path</span><span><i style="background:var(--red)"></i>failure</span><span><i style="background:var(--amber);border-radius:50%"></i>looping</span><span><i style="background:var(--violet)"></i>compacted</span></span>
+      <span class="legend"><span><i style="background:var(--green)"></i>done</span><span><i style="background:var(--amber)"></i>in flight</span><span><i style="background:transparent;border:1px solid var(--red)"></i>blocked</span><span><i style="background:transparent;border:1px dashed var(--dim)"></i>forecast</span><span><i style="background:transparent;border:2px solid var(--cyan)"></i>critical path</span><span><i style="background:var(--red)"></i>failure</span><span><i style="background:var(--amber);border-radius:50%"></i>looping</span><span><i style="background:transparent;border:2px solid var(--amber)"></i>budget</span><span><i style="background:var(--violet)"></i>compacted</span></span>
     </h2>
     <div id="gantt-wrap"><svg id="gantt"></svg></div>
   </section>
@@ -311,7 +320,8 @@ function renderTop() {
   var w = $('waiting');
   if (st.waiting) { w.style.display = 'block'; w.innerHTML = '<b>⚠ WAITING ON YOU</b>' + esc(st.waiting.text) + ' · ' + dur(now() - st.waiting.t) + ' — answer in Claude Code'; }
   else w.style.display = 'none';
-  document.title = (st.waiting ? '⚠ Waiting · ' : '') + 'Mission Cockpit';
+  var live = st.missions[st.mission - 1], overLive = live && live.budgetLevel === 'over' && Core.missionState(st, live.n) === 'live';
+  document.title = (st.waiting ? '⚠ Waiting · ' : overLive ? '⚠ Budget · ' : '') + 'Mission Cockpit';
   renderClock();
 
   var tabs = '';
@@ -330,9 +340,60 @@ function renderTop() {
   $('k-blocked').textContent = k.blocked; $('k-queued').textContent = k.queued; $('k-agents').textContent = k.agentsActive;
   $('k-tools').textContent = k.tools; $('k-files').textContent = k.files; $('k-stalled').textContent = k.stalled;
   $('k-usage').textContent = k.usage ? usageTxt(k.usage).slice(3) : '—';
+  renderBudget();
   var T = Math.max(1, k.total);
   $('progress').innerHTML = '<i style="width:' + (k.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (k.running / T * 100) + '%;background:var(--amber)"></i><i style="width:' + (k.blocked / T * 100) + '%;background:var(--red);opacity:.6"></i>';
 }
+/* ---------- budget (#16): meter for the mission on screen, and a form to set it ---------- */
+var budgetEdit = 0; // the mission whose form is open; the form is left alone while the operator types
+var budgetSig = ''; // what the cell shows: rewritten only on change, so ✎ isn't replaced mid-click
+function canEditBudget() { return !demo && !!sessionId && st.mission > 0; }
+function money(c) { return '$' + c.toFixed(2); }
+function setBudgetCell(html) { if (html !== budgetSig) { budgetSig = html; $('k-budget').innerHTML = html; } }
+function renderBudget() {
+  var m = curMission(), b = m ? Core.budgetStatus(st, m) : null, cell = $('k-budget-cell');
+  $('kpis').className = b || canEditBudget() ? '' : 'nobudget';
+  if (budgetEdit && budgetEdit !== m) budgetEdit = 0;
+  if (budgetEdit) return;
+  cell.className = 'kpi' + (b ? ' ' + b.level : '');
+  var edit = canEditBudget() ? '<button class="edit" id="budget-edit" title="Set this mission\'s budget">✎</button>' : '';
+  if (!b) { cell.title = 'No budget for this mission. ✎ sets one: a cost, a token count, or both.'; return setBudgetCell('<div class="bt">no budget ' + edit + '</div>'); }
+  var pct = Math.floor(b.ratio * 100 + 1e-9), parts = [];
+  if (b.cost != null) parts.push(b.costUnknown ? 'cost unknown (no price for this model), limit ' + money(b.cost) : money(b.usedCost) + ' of ' + money(b.cost));
+  if (b.tokens != null) parts.push(compact(b.usedTokens) + ' of ' + compact(b.tokens) + ' tokens');
+  cell.title = 'Mission ' + m + ' budget' + (b.source === 'default' ? ' (from settings)' : ' (set here)') + ': ' + parts.join(' · ') +
+    '. Amber from ' + Math.round(st.opts.warnAt * 100) + '%, red over it. Checked each time Claude stops.';
+  var txt = b.costUnknown && b.tokens == null ? 'cost unknown' : pct + '% of ' + (b.byCost || b.tokens == null ? money(b.cost) : compact(b.tokens) + ' tokens');
+  setBudgetCell('<div class="bm"><i style="width:' + Math.min(100, pct) + '%"></i></div><div class="bt">' + esc(txt) + ' ' + edit + '</div>');
+}
+function openBudgetForm() {
+  var m = curMission(), b = Core.budgetStatus(st, m);
+  budgetEdit = m; budgetSig = '';
+  $('k-budget-cell').className = 'kpi';
+  $('k-budget').innerHTML = '<form id="bform"><input id="b-cost" type="number" min="0.01" max="100000" step="0.01" placeholder="$" title="Dollars, at API list prices" value="' + (b && b.cost != null ? b.cost : '') + '">' +
+    '<input id="b-tokens" type="number" min="1" step="1" placeholder="tokens" title="Tokens, cache included" value="' + (b && b.tokens != null ? b.tokens : '') + '">' +
+    '<button class="btn" type="submit">SET</button><button class="btn" type="button" id="b-clear">CLEAR</button><button class="btn" type="button" id="b-cancel" title="Cancel">✕</button><div class="err" id="b-err"></div></form>';
+  $('b-cost').focus();
+}
+// The budget comes back on the stream like any event, so the page changes nothing itself.
+function sendBudget(cost, tokens) {
+  fetch('/api/s/' + encodeURIComponent(sessionId) + '/budget', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ mission: budgetEdit, cost: cost, tokens: tokens }) })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (x) { if (x.ok) { budgetEdit = 0; dirty = true; } else $('b-err').textContent = x.j.error || 'refused'; })
+    .catch(function () { $('b-err').textContent = 'the cockpit server is not reachable'; });
+}
+$('k-budget').addEventListener('click', function (e) {
+  var id = e.target.id;
+  if (id === 'budget-edit') openBudgetForm();
+  else if (id === 'b-clear') sendBudget(null, null);
+  else if (id === 'b-cancel') { budgetEdit = 0; dirty = true; }
+});
+$('k-budget').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var c = $('b-cost').value.trim(), t = $('b-tokens').value.trim();
+  sendBudget(c === '' ? null : Number(c), t === '' ? null : Number(t));
+});
 function renderClock() {
   var m = st.missions[curMission() - 1];
   var start = m ? m.started : st.meta.started;
@@ -452,14 +513,15 @@ function renderGantt() {
   });
 
   // event marks on the time axis: failures (red triangle), an agent looping (amber circle),
-  // context compaction (violet diamond)
+  // a budget crossing (hollow square: amber at the heads-up, red over), context compaction (violet diamond)
   st.marks.forEach(function (mk) {
     if (mk.t < t0 || mk.t > t1) return;
-    var xm = X(mk.t), c = mk.kind === 'err' ? '#ff5d5d' : mk.kind === 'loop' ? '#ffb347' : '#a78bfa';
+    var xm = X(mk.t), c = mk.kind === 'err' || (mk.kind === 'budget' && mk.level === 'over') ? '#ff5d5d' : mk.kind === 'loop' || mk.kind === 'budget' ? '#ffb347' : '#a78bfa';
     out.push('<g class="mark"><title>' + esc(hhmmss(mk.t) + '  ' + mk.text) + '</title>' +
       '<line x1="' + xm + '" y1="' + (top - 6) + '" x2="' + xm + '" y2="' + H + '" stroke="' + c + '" stroke-opacity=".35"' + (mk.kind === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' +
       (mk.kind === 'err' ? '<path d="M' + (xm - 4) + ',' + (top - 12) + ' l4,6 l4,-6 z" fill="' + c + '"/>'
-        : mk.kind === 'loop' ? '<circle cx="' + xm + '" cy="' + (top - 9.5) + '" r="4" fill="' + c + '"/>' : '<rect x="' + (xm - 3.5) + '" y="' + (top - 13) + '" width="7" height="7" fill="' + c + '" transform="rotate(45 ' + xm + ' ' + (top - 9.5) + ')"/>') + '</g>');
+        : mk.kind === 'loop' ? '<circle cx="' + xm + '" cy="' + (top - 9.5) + '" r="4" fill="' + c + '"/>'
+        : mk.kind === 'budget' ? '<rect x="' + (xm - 3.5) + '" y="' + (top - 13) + '" width="7" height="7" fill="none" stroke="' + c + '" stroke-width="2"/>' : '<rect x="' + (xm - 3.5) + '" y="' + (top - 13) + '" width="7" height="7" fill="' + c + '" transform="rotate(45 ' + xm + ' ' + (top - 9.5) + ')"/>') + '</g>');
   });
 
   // now line

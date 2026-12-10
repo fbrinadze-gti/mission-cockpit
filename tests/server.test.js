@@ -65,6 +65,7 @@ test('health and page are served', async () => {
   assert.match(page, /<footer id="foot">[\s\S]*href="https:\/\/github\.com\/fbrinadze-gti\/mission-cockpit" target="_blank" rel="noopener"/);
   assert.match((await req('GET', '/s/core.js')).body, /CockpitCore/);
   assert.match(page, /\.loopbadge\{/, 'LOOPING badge (#13)');
+  assert.match(page, /id="k-budget-cell"/, 'budget meter (#16)');
 });
 
 test('events without the x-cockpit header are refused', async () => {

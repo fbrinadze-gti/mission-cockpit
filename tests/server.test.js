@@ -197,6 +197,64 @@ test('open with an unknown id is idle', async () => {
   assert.equal(JSON.parse(r.body).idle, true);
 });
 
+// ---- reusing an open page (#24) ----
+// Holds a stream open the way a page does and collects its events by name.
+function watch(p) {
+  let raw = '', res;
+  const ready = new Promise(resolve => http.get({ host: '127.0.0.1', port: PORT, path: p }, r => {
+    res = r; r.setEncoding('utf8');
+    r.on('data', c => { raw += c; if (/event: (init|sessions)\n/.test(raw)) resolve(); });
+  }));
+  const events = kind => [...raw.matchAll(/event: (\w+)\ndata: (.*)\n/g)].filter(m => m[1] === kind).map(m => JSON.parse(m[2]));
+  const until = async kind => { for (let i = 0; i < 40 && !events(kind).length; i++) await sleep(50); return events(kind); };
+  return { ready, events, until, close: () => res.destroy() };
+}
+async function nobodyWatching() {
+  for (let i = 0; i < 40; i++) {
+    if (!JSON.parse((await req('GET', '/api/sessions')).body).some(s => s.watching)) return;
+    await sleep(50);
+  }
+}
+
+test('a new feature switches a page left on an ended session, and offers the other pages a link', async () => {
+  const post = ev => req('POST', '/api/event', ev, { 'x-cockpit': TOKEN });
+  const t = Date.now(), sid = 'next' + t;
+  await post({ sid: 'done' + t, kind: 'prompt', text: 'Finished work' });
+  await post({ sid: 'done' + t, kind: 'session_end', reason: 'clear' });
+  await post({ sid: 'live' + t, kind: 'task_create', id: '1', subject: 'Still going' });
+  const ended = watch('/api/s/done' + t + '/stream'), live = watch('/api/s/live' + t + '/stream'), all = watch('/api/stream');
+  try {
+    await Promise.all([ended.ready, live.ready, all.ready]);
+    assert.ok(['first-task', 'session', 'never'].includes(ended.events('init')[0].open), 'the page knows the open mode');
+    for (const ev of [{ hook_event_name: 'SessionStart' }, { hook_event_name: 'UserPromptSubmit', prompt: 'Next feature' }]) await hook({ session_id: sid, cwd: '/tmp/proj', ...ev });
+    const r = await hook({ session_id: sid, cwd: '/tmp/proj', hook_event_name: 'PostToolUse', tool_name: 'TaskCreate', tool_input: { subject: 'One' }, tool_response: 'Task #1 created' });
+    assert.match(r.out, /switched to this session/);
+    assert.deepEqual((await ended.until('next')).map(n => [n.id, n.auto]), [[sid, true]], 'only the ended page switches');
+    assert.deepEqual((await live.until('next')).map(n => [n.id, n.auto, n.label, n.project]), [[sid, false, 'Next feature', 'proj']]);
+    assert.deepEqual((await all.until('next')).map(n => n.auto), [false], 'the hangar is offered a link');
+  } finally {
+    for (const w of [ended, live, all]) w.close();
+    await nobodyWatching();
+  }
+});
+
+test('with only live pages open, a new feature opens no window: the pages get a link', async () => {
+  const post = async ev => JSON.parse((await req('POST', '/api/event', ev, { 'x-cockpit': TOKEN })).body);
+  const t = Date.now();
+  await post({ sid: 'busy' + t, kind: 'task_create', id: '1', subject: 'Working' });
+  const page = watch('/api/s/busy' + t + '/stream');
+  try {
+    await page.ready;
+    await post({ sid: 'side' + t, kind: 'prompt', text: 'Side quest' });
+    const r = await post({ sid: 'side' + t, kind: 'task_create', id: '1', subject: 'Side' });
+    assert.deepEqual([r.opened, r.reused], [false, 'offered']);
+    assert.deepEqual((await page.until('next')).map(n => [n.id, n.auto]), [['side' + t, false]]);
+  } finally {
+    page.close();
+    await nobodyWatching();
+  }
+});
+
 // A cockpit that proves the token but reports the given version.
 function provenAt(version) {
   const cfg = require('../mission-cockpit/scripts/config');

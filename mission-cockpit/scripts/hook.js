@@ -297,8 +297,11 @@ async function main() {
     const u = readUsage(input.transcript_path);
     if (u) await post(Object.assign({ kind: 'usage', sid: ev.sid, t: Date.now() }, u)).catch(e => e); // best effort; the stop already landed
   }
-  if (res && res.opened && MODE === 'tasks') {
-    process.stdout.write(JSON.stringify({ systemMessage: 'Cockpit opened: ' + res.url }));
+  if (res && MODE === 'tasks') {
+    const msg = res.opened ? 'Cockpit opened: ' + res.url
+      : res.reused === 'switched' ? 'Cockpit: the open page switched to this session (' + res.url + ')'
+      : res.reused === 'offered' ? 'Cockpit: the open page offers a link to this session (' + res.url + ')' : null;
+    if (msg) process.stdout.write(JSON.stringify({ systemMessage: msg }));
   }
   done();
 }

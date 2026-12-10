@@ -1,6 +1,6 @@
 ## Mission 1: Add passkey (WebAuthn) sign-in next to the password login, with tests and a security review
 
-**Started** 2026-12-10 14:00 UTC · **Duration** 43s · **Status** complete (7/7 tasks)
+**Started** 2026-12-10 14:00 UTC · **Duration** 47s · **Status** complete (7/7 tasks)
 
 ### Tasks
 
@@ -10,7 +10,7 @@
 | 2 | Design passkey data model | done | main | 4s |
 | 3 | Build WebAuthn server endpoints | done | general-purpose | 7s |
 | 4 | Build passkey sign-in UI | done | frontend | 10s |
-| 5 | Write integration tests | done | test-engineer | 6s |
+| 5 | Write integration tests | done | test-engineer | 10s |
 | 6 | Security review | done | security-auditor | 9s |
 | 7 | Update docs and changelog | done | main | 3s |
 
@@ -22,7 +22,7 @@
 | general-purpose | Backend: WebAuthn endpoints (task #3) | 4 | 118k | $0.16 |
 | frontend | Frontend: passkey button (task #4) | 4 | 96k | $0.13 |
 | security-auditor | Security review of WebAuthn (task #6) | 3 | 44k | $0.05 |
-| test-engineer | Integration tests for passkeys (task #5) | 4 | 52k | $0.06 |
+| test-engineer | Integration tests for passkeys (task #5) | 8 | 52k | $0.06 |
 
 ### Files edited
 
@@ -38,6 +38,6 @@
 - `src/styles/login.css`
 - `tests/passkey.e2e.ts`
 
-**Errors** 2 · **Context compactions** 1 · **Tokens** 602k · **Cost** $0.91 (API list prices)
+**Errors** 4 · **Context compactions** 1 · **Tokens** 602k · **Cost** $0.91 (API list prices)
 
 <sub>Tracked with [Mission Cockpit](https://github.com/fbrinadze-gti/mission-cockpit)</sub>

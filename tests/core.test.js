@@ -512,3 +512,85 @@ test('an agent with no task counts toward the mission it was launched in', () =>
   assert.match(Core.missionReport(st, 1), /Untagged look-around/);
   assert.doesNotMatch(Core.missionReport(st, 2), /Untagged look-around/);
 });
+
+// ---- loops (#13) ----
+const bash = (fp, ok = true, summary = 'Run tests') => ({ kind: 'tool', name: 'Bash', summary, fp, ok });
+const edit = f => ({ kind: 'tool', name: 'Edit', summary: f, file: f });
+const loopMarks = st => st.marks.filter(m => m.kind === 'loop').length;
+const looping = st => st.log.filter(l => /^LOOPING — /.test(l.text));
+const threeFails = [bash('f1', false), bash('f1', false), bash('f1', false)];
+
+test('the same command failing three runs in a row is a loop, edits in between or not (#13)', () => {
+  const st = run([edit('a.js'), bash('f1', false), edit('a.js'), bash('f1', false), edit('a.js'), bash('f1', false)]);
+  assert.equal(st.loops.main.kind, 'fails');
+  assert.match(st.loops.main.text, /Run tests.*failed 3 times in a row/);
+  assert.equal(loopMarks(st), 1);
+  assert.equal(looping(st).length, 1);
+  assert.equal(run(threeFails).loops.main.kind, 'fails');
+});
+
+test('a normal fix cycle is not a loop', () => {
+  const st = run([edit('a.js'), bash('f1', false), edit('a.js'), bash('f1', true)]);
+  assert.equal(st.loops.main, undefined);
+  assert.equal(loopMarks(st), 0);
+});
+
+test('a passing run of that command clears the loop', () => {
+  const st = run(threeFails.concat([bash('f1', true)]));
+  assert.equal(st.loops.main, undefined);
+  assert.ok(st.log.some(l => /LOOP CLEARED/.test(l.text)));
+});
+
+test('six edits to one file are a loop; a passing run resets the count', () => {
+  const six = Array.from({ length: 6 }, () => edit('a.js'));
+  assert.equal(run(six).loops.main.kind, 'edits');
+  assert.match(run(six).loops.main.text, /edited a\.js 6 times in 10 min/);
+  assert.equal(run([edit('a.js'), edit('a.js'), edit('a.js'), bash('f1', true), edit('a.js'), edit('a.js'), edit('a.js')]).loops.main, undefined);
+  assert.equal(run(six.map((e, i) => ({ ...e, t: 1000 + i * 132000 }))).loops.main, undefined, 'spread over 11 minutes');
+});
+
+test('four identical calls in a row are a loop; a different call clears it', () => {
+  const read = { kind: 'tool', name: 'Read', summary: 'a.js', path: 'a.js' };
+  const four = [read, read, read, read];
+  assert.equal(run(four).loops.main.kind, 'repeats');
+  assert.equal(run(four.concat([edit('b.js')])).loops.main, undefined);
+});
+
+test('a task status change by the agent clears its loop', () => {
+  const st = run([task('1', 'a'), status('1', 'in_progress')].concat(threeFails, [status('1', 'completed')]));
+  assert.equal(st.loops.main, undefined);
+});
+
+test('older sessions without fingerprints still match on the summary', () => {
+  const old = { kind: 'tool', name: 'Bash', summary: 'npm test', ok: false };
+  assert.equal(run([old, old, old]).loops.main.kind, 'fails');
+});
+
+test("two sub-agents failing the same command don't add up", () => {
+  const start = [
+    { kind: 'agent_launch', type: 'general-purpose', desc: 'X' }, { kind: 'agent_start', agent_id: 'x', agent_type: 'general-purpose' },
+    { kind: 'agent_launch', type: 'general-purpose', desc: 'Y' }, { kind: 'agent_start', agent_id: 'y', agent_type: 'general-purpose' }];
+  const fail = agent => ({ ...bash('f1', false), agent });
+  const st = run(start.concat([fail('x'), fail('y'), fail('x'), fail('y')]));
+  assert.deepEqual(st.loops, {});
+  Core.apply(st, { t: 99000, ...fail('x') });
+  assert.deepEqual(Object.keys(st.loops), [st.realIds.x]);
+});
+
+test('calls from an unpaired sub-agent are left out', () => {
+  const st = run(threeFails.map(e => ({ ...e, agent: 'ghost' })));
+  assert.equal(Object.keys(st.loops).length, 0);
+});
+
+test('thresholds come from the options', () => {
+  assert.equal(Core.replay(threeFails, { loop: { fails: 4 } }).loops.main, undefined);
+  assert.equal(Core.replay(threeFails).loops.main.kind, 'fails');
+  assert.deepEqual(Core.LOOP_DEFAULTS, { edits: 6, editMinutes: 10, fails: 3, repeats: 4 });
+});
+
+test('the demo shows a loop that later clears', () => {
+  const st = demoState();
+  assert.ok(looping(st).length >= 1);
+  assert.ok(st.log.some(l => /LOOP CLEARED/.test(l.text)));
+  assert.deepEqual(st.loops, {});
+});

@@ -9,7 +9,7 @@ A live command-and-control page for Claude Code. When Claude starts building som
 - **Signals**: a "waiting on you" banner during permission prompts, red markers for failures and violet ones for context compaction.
 - **Replay**: play any recorded session back from the start.
 - **Light theme**: follows the system setting; the ☀/☾ header button overrides it.
-- **Missions**: each new feature in a session gets its own tab. `http://127.0.0.1:47777/` lists every session.
+- **Missions**: each new feature in a session gets its own tab, marked ✓ when done and 🚀 while in flight. `http://127.0.0.1:47777/` lists every session.
 
 ## Install
 

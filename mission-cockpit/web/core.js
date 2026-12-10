@@ -68,14 +68,19 @@
     pushLog(st, t, 'main', 'mission', 'MISSION ' + st.mission + ' START — ' + trunc(st.missions[st.missions.length - 1].label, 90));
   }
 
+  // 'done' once every task of mission n is complete; 'live' for the newest mission while the
+  // session can still work on it; '' for an earlier mission left unfinished.
+  function missionState(st, n) {
+    var ts = missionTasks(st, n);
+    if (ts.length && ts.every(function (x) { return x.status === 'completed'; })) return 'done';
+    return n === st.mission && st.meta.status !== 'ended' ? 'live' : '';
+  }
+
   // A new mission (feature) begins when tasks are created after every task of the
   // current mission is finished. The very first task or agent starts mission 1.
   function maybeStartMission(st, t, kind) {
     if (st.mission === 0) return startMission(st, t);
-    if (kind === 'task_create' || kind === 'todo_write') {
-      var ts = missionTasks(st, st.mission);
-      if (ts.length && ts.every(function (x) { return x.status === 'completed'; })) startMission(st, t);
-    }
+    if ((kind === 'task_create' || kind === 'todo_write') && missionState(st, st.mission) === 'done') startMission(st, t);
   }
 
   function findTask(st, id) {
@@ -136,6 +141,15 @@
     return ag;
   }
 
+  // The folder's name, except that <repo>/.claude/worktrees/<name>[/...] (a worktree session or a
+  // sub-agent's worktree) is named after <repo>: a session started there, or compacted while Claude
+  // worked there, would otherwise be listed under the worktree (#29).
+  function projectName(cwd) {
+    var parts = String(cwd).split(/[\\/]/).filter(Boolean);
+    for (var i = 1; i < parts.length - 2; i++) if (parts[i] === '.claude' && parts[i + 1] === 'worktrees') { parts = parts.slice(0, i); break; }
+    return parts.pop() || String(cwd);
+  }
+
   // A started agent takes the first unpaired running launch of its type, else of any type, else a row of its own.
   function claim(st, t, id, type) {
     var free = st.agentOrder.map(function (k) { return st.agents[k]; }).filter(function (a) { return !a.realId && a.status === 'running'; });
@@ -176,7 +190,7 @@
 
     switch (ev.kind) {
       case 'session_start': {
-        if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = String(ev.cwd).split(/[\\/]/).filter(Boolean).pop() || ev.cwd; }
+        if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = projectName(ev.cwd); }
         if (ev.branch) st.meta.branch = ev.branch;
         // A new start (e.g. a resumed session) lifts "ended"; isActive would otherwise refuse it for good.
         st.meta.status = ev.status === 'ended' ? 'ended' : 'active';
@@ -341,6 +355,8 @@
       }
       case 'session_end': {
         st.meta.status = 'ended';
+        // Ending is final: an agent that never reported back isn't running any more (#28).
+        st.agentOrder.forEach(function (k) { var a = st.agents[k]; if (a.status === 'running') { a.status = 'done'; a.stopped = t; } });
         pushLog(st, t, 'main', 'sys', 'SESSION ENDED' + (ev.reason ? ' (' + ev.reason + ')' : ''));
         break;
       }
@@ -646,6 +662,6 @@
     return E;
   }
 
-  return { createState: createState, apply: apply, summary: summary, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { createState: createState, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

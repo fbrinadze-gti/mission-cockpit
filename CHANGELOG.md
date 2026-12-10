@@ -2,6 +2,15 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.4.2] - 2026-12-10
+
+### Added
+- **Mission tabs show where you are.** A finished mission's tab gets a green ✓, and the mission in flight gets a 🚀 and a cyan border, so M1, M2 and M3 read as done at a glance.
+
+### Fixed
+- An ended session no longer counts sub-agents as active. Ending a session now closes any agent that never reported back, such as one that was interrupted or relaunched to continue (#28).
+- A session that starts in, or is compacted inside, a worktree (`<repo>/.claude/worktrees/<name>`, including a sub-agent's) is listed under the repository's name, not the worktree's. Saved sessions are rebuilt from their events, so older ones pick up the right name too (#29).
+
 ## [1.4.1] - 2026-12-10
 
 ### Changed

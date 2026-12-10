@@ -122,6 +122,37 @@ test('parallel background agents of one type pair with their own launch, whateve
   assert.equal(rows[1].tools, 1);
 });
 
+test('a session ending closes the agents that never reported back (#28)', () => {
+  const st = run([{ kind: 'agent_launch', type: 'general-purpose', desc: 'Never stops' }, { kind: 'agent_start', agent_id: 'x', agent_type: 'general-purpose' },
+    { kind: 'agent_launch', type: 'Explore', desc: 'Finished' }, { kind: 'agent_start', agent_id: 'y', agent_type: 'Explore' }, { kind: 'agent_stop', agent_id: 'y' },
+    { kind: 'session_end', reason: 'clear' }]);
+  const [open, finished] = st.agentOrder.map(k => st.agents[k]);
+  assert.deepEqual([open.status, finished.status], ['done', 'done']);
+  assert.equal(open.stopped, 7000, 'closed when the session ended');
+  assert.equal(finished.stopped, 6000, 'an agent that stopped keeps its own time');
+  assert.equal(Core.summary(st).agentsActive, 0);
+});
+
+test('mission tabs know which mission is done and which is in flight', () => {
+  const evs = [{ kind: 'prompt', text: 'One' }, { kind: 'task_create', id: '1', subject: 'a' }, { kind: 'task_update', id: '1', status: 'completed' },
+    { kind: 'prompt', text: 'Two' }, { kind: 'task_create', id: '2', subject: 'b' }];
+  let st = run(evs);
+  assert.deepEqual([1, 2].map(n => Core.missionState(st, n)), ['done', 'live']);
+  st = run(evs.concat({ kind: 'task_update', id: '2', status: 'completed' }));
+  assert.deepEqual([1, 2].map(n => Core.missionState(st, n)), ['done', 'done'], 'the last mission finished');
+  st = run(evs.concat({ kind: 'session_end' }));
+  assert.equal(Core.missionState(st, 2), '', 'nothing is in flight once the session ends');
+});
+
+test('a session in a worktree is named after its repository (#29)', () => {
+  const project = cwd => run([{ kind: 'session_start', cwd }]).meta.project;
+  assert.equal(project('/home/u/shop'), 'shop');
+  assert.equal(project('/home/u/shop/.claude/worktrees/agent-a4c41'), 'shop', "a sub-agent's worktree");
+  assert.equal(project('C:\\Users\\u\\shop\\.claude\\worktrees\\feature-x'), 'shop', 'Windows path');
+  assert.equal(project('/home/u/shop/.claude/worktrees/feature-x/web'), 'shop', 'a folder inside the worktree');
+  assert.equal(project('/home/u/worktrees/shop'), 'shop', "a folder that's merely called worktrees");
+});
+
 // ---- signals: waiting, stalls, failures, compaction, usage per mission ----
 function apply(st, t, ev) { Core.apply(st, Object.assign({ t }, ev)); return st; }
 

@@ -1,6 +1,6 @@
 # Security policy
 
-Mission Cockpit runs only on your machine: the server binds to `127.0.0.1`, accepts events only with a per-run token from a file only your user can read and a local `Host`, proves it holds that token before the hook sends anything, and masks common secrets in shell commands before storing them.
+Mission Cockpit runs only on your machine: the server binds to `127.0.0.1`, accepts events only with a per-run token from a file only your user can read and a local `Host` (the one exception is a budget change from the cockpit page, which is checked by origin and can only set or clear a budget), proves it holds that token before the hook sends anything, and masks common secrets in shell commands before storing them.
 
 ## Reporting a vulnerability
 

@@ -10,9 +10,19 @@
   'use strict';
 
   var LOG_CAP = 600;
+  var LOOP_DEFAULTS = { edits: 6, editMinutes: 10, fails: 3, repeats: 4 };
+  var LOOP_WINDOW = 30;
 
-  function createState() {
+  // opts: {loop: thresholds overriding LOOP_DEFAULTS, warnAt: budget heads-up ratio}, from the
+  // server's settings; the page and cli pass what the server sent, so every copy agrees.
+  function createState(opts) {
+    opts = opts || {};
+    var loop = {};
+    for (var k in LOOP_DEFAULTS) { var v = opts.loop && opts.loop[k]; loop[k] = typeof v === 'number' && v > 0 ? v : LOOP_DEFAULTS[k]; }
     return {
+      opts: { loop: loop, warnAt: opts.warnAt || 0.8 },
+      loops: {},           // agent key -> {kind:'edits'|'fails'|'repeats', text, since} while it goes in circles (#13)
+      loopWin: {},         // agent key -> its last LOOP_WINDOW tool calls
       mission: 0,          // current mission (feature) number; 0 = nothing built yet
       missions: [],        // [{n, started, label}]
       tasks: {},           // key "m:id" -> task
@@ -37,8 +47,10 @@
   }
 
   var MARK_CAP = 300;
-  function pushMark(st, t, kind, text) {
-    st.marks.push({ t: t, kind: kind, text: text });
+  function pushMark(st, t, kind, text, level) {
+    var m = { t: t, kind: kind, text: text };
+    if (level) m.level = level;
+    st.marks.push(m);
     if (st.marks.length > MARK_CAP) st.marks.splice(0, st.marks.length - MARK_CAP);
   }
 
@@ -51,6 +63,49 @@
   function pushLog(st, t, who, kind, text) {
     st.log.push({ t: t, who: who || 'main', kind: kind, text: text });
     if (st.log.length > LOG_CAP) st.log.splice(0, st.log.length - LOG_CAP);
+  }
+
+  // ---- loops (#13): an agent going in circles, read from its last LOOP_WINDOW tool calls ----
+  // First match wins: one file edited over and over with no passing run in between; the same
+  // command failing run after run (other calls in between are allowed: that is the thrash);
+  // the very same call, with the same outcome, again and again.
+  function loopCheck(st, w) {
+    var L = st.opts.loop, last = w[w.length - 1], i, f;
+    var counts = Object.create(null), since = last.t - L.editMinutes * 60000;
+    for (i = w.length - 1; i >= 0 && !(w[i].name === 'Bash' && w[i].ok); i--) {
+      if (w[i].file && w[i].t >= since) counts[w[i].file] = (counts[w[i].file] || 0) + 1;
+    }
+    for (f in counts) if (counts[f] >= L.edits) return { kind: 'edits', text: 'edited ' + f + ' ' + counts[f] + ' times in ' + L.editMinutes + ' min' };
+    var nb = null, n = 0;
+    for (i = w.length - 1; i >= 0 && !nb; i--) if (w[i].name === 'Bash' && !w[i].ok) nb = w[i];
+    if (nb) {
+      for (i = w.length - 1; i >= 0; i--) if (w[i].name === 'Bash' && w[i].key === nb.key) { if (w[i].ok) break; n++; }
+      if (n >= L.fails) return { kind: 'fails', text: '‘' + trunc(nb.summary, 80) + '’ failed ' + n + ' times in a row' };
+    }
+    if (w.length < L.repeats || last.file) return null; // edits have their own signal above
+    for (i = w.length - L.repeats; i < w.length; i++) if (w[i].name !== last.name || w[i].key !== last.key || w[i].ok !== last.ok) return null;
+    return { kind: 'repeats', text: trunc(last.name + ' ' + last.summary, 80) + ' ' + L.repeats + ' times in a row' };
+  }
+
+  function loopTrack(st, t, ev, who) {
+    if (ev.agent && !agentKeyFor(st, ev.agent)) return; // an unpaired sub-agent's calls are not main's
+    var w = st.loopWin[who] = st.loopWin[who] || [];
+    w.push({ name: ev.name || 'tool', key: ev.fp || (ev.name + ' ' + (ev.summary || '')), summary: ev.summary || '',
+      file: ev.file && ev.ok !== false ? ev.file : null, ok: ev.ok !== false, t: ev.t0 || t }); // t0: a replay's recorded time
+    if (w.length > LOOP_WINDOW) w.shift();
+    var r = loopCheck(st, w), cur = st.loops[who];
+    if (r && (!cur || cur.kind !== r.kind)) {
+      st.loops[who] = { kind: r.kind, text: r.text, since: t };
+      pushLog(st, t, who, 'warn', 'LOOPING — ' + r.text);
+      pushMark(st, t, 'loop', (who === 'main' ? '' : st.agents[who].type + ': ') + 'looping — ' + r.text);
+    } else if (r) cur.text = r.text;
+    else if (cur) loopReset(st, t, who, true);
+  }
+
+  // A task status change, the agent stopping or the session ending starts its count again.
+  function loopReset(st, t, who, keepWindow) {
+    if (!keepWindow) delete st.loopWin[who];
+    if (st.loops[who]) { delete st.loops[who]; pushLog(st, t, who, 'sys', 'LOOP CLEARED'); }
   }
 
   function missionTasks(st, m) {
@@ -115,6 +170,7 @@
 
   function setStatus(st, tk, status, t, who) {
     if (!status || status === tk.status) return;
+    loopReset(st, t, who || 'main');
     if (status === 'deleted') { tk.deleted = true; pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' REMOVED'); return; }
     if (status === 'in_progress') { tk.started = tk.started || t; tk.done = null; }
     if (status === 'completed') { tk.started = tk.started || t; tk.done = t; }
@@ -185,14 +241,14 @@
     if (prev) claim(st, t, prev, row.type);
   }
 
-  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1 };
+  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, budget: 1 };
   var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
 
   function apply(st, ev) {
     var t = ev.t || Date.now();
     var who = agentKeyFor(st, ev.agent) || 'main';
     st.meta.started = st.meta.started || t;
-    st.meta.last = t;
+    if (ev.kind !== 'budget') st.meta.last = t; // setting a budget later is not work: the timeline end stays put
     // Any sign of work clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
     if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') { st.meta.status = 'active'; st.waiting = null; }
 
@@ -277,6 +333,7 @@
         var sk = agentKeyFor(st, ev.agent_id);
         if (sk) for (var oid in st.openTools) if (st.openTools[oid].who === sk) delete st.openTools[oid];
         if (sk) {
+          loopReset(st, t, sk);
           var sa = st.agents[sk];
           if (sa.status !== 'done') { sa.status = 'done'; sa.stopped = t; pushLog(st, t, sk, 'agent', 'RETURN ' + sa.type.toUpperCase() + ' — ' + trunc(sa.desc, 80)); }
         }
@@ -289,6 +346,7 @@
           var ra = st.agents[st.agentOrder[r]];
           if (ra.status === 'running' && (!ev.desc || ra.desc === ev.desc)) {
             ra.status = ev.ok === false ? 'failed' : 'done'; ra.stopped = t;
+            loopReset(st, t, ra.key);
             if (ev.ok === false) {
               pushLog(st, t, ra.key, 'err', 'FAILED ' + ra.type.toUpperCase() + ' — ' + trunc(ev.error || ra.desc, 100));
               pushMark(st, t, 'err', ra.type + ' failed: ' + trunc(ev.error || ra.desc, 100));
@@ -325,6 +383,7 @@
         var failText = (ev.name || 'tool') + ' failed' + (ev.error ? ': ' + trunc(ev.error, 120) : '');
         pushLog(st, t, who, ev.ok === false ? 'err' : 'tool', ev.ok === false ? failText : (ev.name || 'tool') + '  ' + trunc(ev.summary || '', 140));
         if (ev.ok === false) pushMark(st, t, 'err', failText);
+        loopTrack(st, t, ev, who);
         break;
       }
       case 'waiting': {
@@ -351,6 +410,16 @@
         });
         var allT = st.usage.input + st.usage.output + st.usage.cacheRead + st.usage.cacheWrite;
         st.mainUsage = { tokens: Math.max(0, allT - subT), cost: st.usage.cost == null || subC == null ? null : Math.max(0, Math.round((st.usage.cost - subC) * 10000) / 10000) };
+        if (st.mission) budgetLevel(st, t, st.mission);
+        break;
+      }
+      case 'budget': {
+        var bm = st.missions[(ev.mission | 0) - 1];
+        if (!bm) break;
+        var bc = posNum(ev.cost), bt = posNum(ev.tokens);
+        bm.budget = bc == null && bt == null ? null : { cost: bc, tokens: bt, source: ev.source === 'default' ? 'default' : 'page' };
+        pushLog(st, t, 'main', 'sys', 'BUDGET M' + bm.n + (bm.budget ? ' — ' + budgetText(bm.budget) + (bm.budget.source === 'page' ? ' (from the page)' : ' (from settings)') : ' cleared'));
+        budgetLevel(st, t, bm.n);
         break;
       }
       case 'stop': {
@@ -358,6 +427,7 @@
         st.waiting = null;
         // Denied or interrupted calls never report back; at the end of a turn nothing is running.
         st.openTools = {}; st.doneTools = {};
+        loopReset(st, t, 'main');
         pushLog(st, t, 'main', 'sys', 'STANDING BY — waiting for operator');
         break;
       }
@@ -365,6 +435,7 @@
         st.meta.status = 'ended';
         // Ending is final: an agent that never reported back isn't running any more (#28).
         st.agentOrder.forEach(function (k) { var a = st.agents[k]; if (a.status === 'running') { a.status = 'done'; a.stopped = t; } });
+        Object.keys(st.loopWin).forEach(function (k) { loopReset(st, t, k); });
         pushLog(st, t, 'main', 'sys', 'SESSION ENDED' + (ev.reason ? ' (' + ev.reason + ')' : ''));
         break;
       }
@@ -484,7 +555,47 @@
   }
 
   // A whole recorded event log as fresh state (the page on connect, `cli.js summary`).
-  function replay(events) { var st = createState(); events.forEach(function (ev) { apply(st, ev); }); return st; }
+  function replay(events, opts) { var st = createState(opts); events.forEach(function (ev) { apply(st, ev); }); return st; }
+
+  // ---- budgets (#16): a cost and/or token limit per mission ----
+  function posNum(x) { return typeof x === 'number' && x > 0 && isFinite(x) ? x : null; }
+  function budgetText(b) { return [b.cost != null ? fmtCost(b.cost) : null, b.tokens != null ? compact(b.tokens) + ' tokens' : null].filter(Boolean).join(' or '); }
+  var LEVEL_RANK = { ok: 0, warn: 1, over: 2 };
+
+  // How much of mission m's budget is used. A cost limit doesn't apply while the cost is unknown
+  // (a model with no price): the token limit, if any, still does.
+  function budgetStatus(st, m) {
+    var ms = st.missions[(m == null ? st.mission : m) - 1], b = ms && ms.budget;
+    if (!b) return null;
+    var u = missionUsage(st, ms.n);
+    var costUnknown = b.cost != null && !!u && u.cost == null;
+    var usedTokens = u ? u.tokens : 0, usedCost = u && u.cost != null ? u.cost : 0;
+    var byCost = b.cost != null && !costUnknown ? usedCost / b.cost : 0, byTokens = b.tokens != null ? usedTokens / b.tokens : 0;
+    var ratio = Math.round(Math.max(byCost, byTokens) * 10000) / 10000;
+    return { cost: b.cost, tokens: b.tokens, source: b.source, usedTokens: usedTokens, usedCost: usedCost, costUnknown: costUnknown,
+      ratio: ratio, byCost: byCost >= byTokens && b.cost != null && !costUnknown,
+      level: ratio >= 1 ? 'over' : ratio >= st.opts.warnAt ? 'warn' : 'ok' };
+  }
+
+  // One line for Claude Code and the log; worded by whichever limit is nearest.
+  function budgetNote(st, m) {
+    var s = budgetStatus(st, m), n = m == null ? st.mission : m;
+    if (!s || s.level === 'ok') return null;
+    var lim = s.byCost ? fmtCost(s.cost) + ' budget' : compact(s.tokens) + ' token budget';
+    var used = s.byCost ? fmtCost(s.usedCost) : compact(s.usedTokens);
+    return 'mission ' + n + (s.level === 'over' ? ' is over its ' + lim : ' has used ' + Math.floor(s.ratio * 100 + 1e-9) + '% of its ' + lim) + ' (' + used + ')';
+  }
+
+  // A rise (ok to warn, warn to over) is logged and marked once; going back down is silent.
+  function budgetLevel(st, t, n) {
+    var ms = st.missions[n - 1], s = budgetStatus(st, n), lv = s ? s.level : null;
+    if (lv && LEVEL_RANK[lv] > LEVEL_RANK[ms.budgetLevel || 'ok']) {
+      var note = budgetNote(st, n);
+      pushLog(st, t, 'main', 'warn', (lv === 'over' ? 'OVER BUDGET — ' : 'BUDGET WARNING — ') + note);
+      pushMark(st, t, 'budget', note, lv);
+    }
+    ms.budgetLevel = lv;
+  }
 
   function summary(st, m, now) {
     var ts = missionTasks(st, m == null ? st.mission : m);
@@ -594,6 +705,8 @@
       ['Update docs and changelog', 'README auth section, CHANGELOG entry', 'Updating docs']
     ];
     tasks.forEach(function (x, i) { at(500, { kind: 'task_create', id: String(i + 1), subject: x[0], description: x[1], activeForm: x[2] }); });
+    at(300, { kind: 'budget', mission: 1, cost: 1, tokens: null, source: 'default' }); // ends at 91%: the amber heads-up
+
     at(400, { kind: 'task_update', id: '2', addBlockedBy: ['1'] });
     at(250, { kind: 'task_update', id: '3', addBlockedBy: ['2'] });
     at(250, { kind: 'task_update', id: '4', addBlockedBy: ['2'] });
@@ -646,16 +759,23 @@
     at(150, { kind: 'task_update', id: '5', status: 'in_progress', agent: 'ag-test' });
     at(1000, { kind: 'tool', name: 'Write', summary: 'tests/passkey.e2e.ts', file: 'tests/passkey.e2e.ts', agent: 'ag-test' });
     at(900, { kind: 'tool', name: 'Edit', summary: 'src/auth/challenge.ts — expire after 5 min', file: 'src/auth/challenge.ts', agent: 'ag-sec' });
-    at(900, { kind: 'tool', name: 'Bash', summary: 'npm test -- passkey', agent: 'ag-test', ok: false });
-    at(900, { kind: 'tool', name: 'Edit', summary: 'tests/passkey.e2e.ts', file: 'tests/passkey.e2e.ts', agent: 'ag-test' });
+    // The tester fails the same test three runs in a row (LOOPING), then a fix makes it pass (cleared).
+    var pk = { kind: 'tool', name: 'Bash', summary: 'npm test -- passkey', fp: '5e1f0c2a', agent: 'ag-test' };
+    var fixTest = { kind: 'tool', name: 'Edit', summary: 'tests/passkey.e2e.ts', file: 'tests/passkey.e2e.ts', agent: 'ag-test' };
+    at(900, Object.assign({ ok: false, error: 'Exit code 1: 1 failing' }, pk));
+    at(900, fixTest);
     at(800, { kind: 'task_update', id: '6', status: 'completed', agent: 'ag-sec' });
     at(150, { kind: 'agent_stop', agent_id: 'ag-sec' });
-    at(900, { kind: 'tool', name: 'Bash', summary: 'npm test -- passkey', agent: 'ag-test' });
+    at(300, { kind: 'usage', input: 41200, output: 9800, cacheRead: 310000, cacheWrite: 52000, cost: 0.62, agents: [{ id: 'ag-ex', tokens: 61000, cost: 0.08 }] });
+    at(900, Object.assign({ ok: false, error: 'Exit code 1: 1 failing' }, pk));
+    at(800, fixTest);
+    at(900, Object.assign({ ok: false, error: 'Exit code 1: 1 failing' }, pk));
+    at(1500, { kind: 'tool', name: 'Edit', summary: 'src/auth/challenge.ts', file: 'src/auth/challenge.ts', agent: 'ag-test' });
+    at(900, pk);
     at(700, { kind: 'task_update', id: '5', status: 'completed', agent: 'ag-test' });
     at(150, { kind: 'agent_stop', agent_id: 'ag-test' });
     // New signals: a failed command, a permission prompt, context compaction, token usage
     at(400, { kind: 'tool', name: 'Bash', summary: 'npm run lint', ok: false, error: 'Exit code 1: 2 lint errors' });
-    at(300, { kind: 'usage', input: 41200, output: 9800, cacheRead: 310000, cacheWrite: 52000, cost: 0.62, agents: [{ id: 'ag-ex', tokens: 61000, cost: 0.08 }] });
     at(300, { kind: 'waiting', text: 'Claude needs your permission to use Bash' });
     at(2500, { kind: 'tool', name: 'Bash', summary: 'npm run lint -- --fix' });
     at(300, { kind: 'compact', trigger: 'auto' });
@@ -671,6 +791,6 @@
     return E;
   }
 
-  return { createState: createState, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
+  return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+    missionTasks: missionTasks, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

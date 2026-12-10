@@ -512,3 +512,180 @@ test('an agent with no task counts toward the mission it was launched in', () =>
   assert.match(Core.missionReport(st, 1), /Untagged look-around/);
   assert.doesNotMatch(Core.missionReport(st, 2), /Untagged look-around/);
 });
+
+// ---- loops (#13) ----
+const bash = (fp, ok = true, summary = 'Run tests') => ({ kind: 'tool', name: 'Bash', summary, fp, ok });
+const edit = f => ({ kind: 'tool', name: 'Edit', summary: f, file: f });
+const loopMarks = st => st.marks.filter(m => m.kind === 'loop').length;
+const looping = st => st.log.filter(l => /^LOOPING — /.test(l.text));
+const threeFails = [bash('f1', false), bash('f1', false), bash('f1', false)];
+
+test('the same command failing three runs in a row is a loop, edits in between or not (#13)', () => {
+  const st = run([edit('a.js'), bash('f1', false), edit('a.js'), bash('f1', false), edit('a.js'), bash('f1', false)]);
+  assert.equal(st.loops.main.kind, 'fails');
+  assert.match(st.loops.main.text, /Run tests.*failed 3 times in a row/);
+  assert.equal(loopMarks(st), 1);
+  assert.equal(looping(st).length, 1);
+  assert.equal(run(threeFails).loops.main.kind, 'fails');
+});
+
+test('a normal fix cycle is not a loop', () => {
+  const st = run([edit('a.js'), bash('f1', false), edit('a.js'), bash('f1', true)]);
+  assert.equal(st.loops.main, undefined);
+  assert.equal(loopMarks(st), 0);
+});
+
+test('a passing run of that command clears the loop', () => {
+  const st = run(threeFails.concat([bash('f1', true)]));
+  assert.equal(st.loops.main, undefined);
+  assert.ok(st.log.some(l => /LOOP CLEARED/.test(l.text)));
+});
+
+test('a different command passing between failures keeps one steady loop', () => {
+  const cycle = [bash('f1', false), bash('d1', true, 'git diff')];
+  const st = run([].concat(cycle, cycle, cycle, cycle, cycle));
+  assert.equal(looping(st).length, 1);
+  assert.equal(loopMarks(st), 1);
+  assert.match(st.loops.main.text, /failed 5 times in a row/);
+});
+
+test("the end of main's turn clears its loop", () => {
+  const st = run(threeFails.concat([{ kind: 'stop' }]));
+  assert.equal(st.loops.main, undefined);
+  assert.ok(st.log.some(l => /LOOP CLEARED/.test(l.text)));
+});
+
+test('six edits to one file are a loop; a passing run resets the count', () => {
+  const six = Array.from({ length: 6 }, () => edit('a.js'));
+  assert.equal(run(six).loops.main.kind, 'edits');
+  assert.equal(run(Array.from({ length: 6 }, () => edit('constructor'))).loops.main.kind, 'edits');
+  assert.match(run(six).loops.main.text, /edited a\.js 6 times in 10 min/);
+  assert.equal(run([edit('a.js'), edit('a.js'), edit('a.js'), bash('f1', true), edit('a.js'), edit('a.js'), edit('a.js')]).loops.main, undefined);
+  assert.equal(run(six.map((e, i) => ({ ...e, t: 1000 + i * 132000 }))).loops.main, undefined, 'spread over 11 minutes');
+  assert.equal(run(six.map((e, i) => ({ ...e, t0: 1000 + i * 132000 }))).loops.main, undefined, 'a replay keeps the recorded times');
+});
+
+test('four identical calls in a row are a loop; a different call clears it', () => {
+  const read = { kind: 'tool', name: 'Read', summary: 'a.js', path: 'a.js' };
+  const four = [read, read, read, read];
+  assert.equal(run(four).loops.main.kind, 'repeats');
+  assert.equal(run(four.concat([edit('b.js')])).loops.main, undefined);
+});
+
+test('a task status change by the agent clears its loop', () => {
+  const st = run([task('1', 'a'), status('1', 'in_progress')].concat(threeFails, [status('1', 'completed')]));
+  assert.equal(st.loops.main, undefined);
+});
+
+test('older sessions without fingerprints still match on the summary', () => {
+  const old = { kind: 'tool', name: 'Bash', summary: 'npm test', ok: false };
+  assert.equal(run([old, old, old]).loops.main.kind, 'fails');
+});
+
+test("two sub-agents failing the same command don't add up", () => {
+  const start = [
+    { kind: 'agent_launch', type: 'general-purpose', desc: 'X' }, { kind: 'agent_start', agent_id: 'x', agent_type: 'general-purpose' },
+    { kind: 'agent_launch', type: 'general-purpose', desc: 'Y' }, { kind: 'agent_start', agent_id: 'y', agent_type: 'general-purpose' }];
+  const fail = agent => ({ ...bash('f1', false), agent });
+  const st = run(start.concat([fail('x'), fail('y'), fail('x'), fail('y')]));
+  assert.deepEqual(st.loops, {});
+  Core.apply(st, { t: 99000, ...fail('x') });
+  assert.deepEqual(Object.keys(st.loops), [st.realIds.x]);
+});
+
+test('calls from an unpaired sub-agent are left out', () => {
+  const st = run(threeFails.map(e => ({ ...e, agent: 'ghost' })));
+  assert.equal(Object.keys(st.loops).length, 0);
+});
+
+test('thresholds come from the options', () => {
+  assert.equal(Core.replay(threeFails, { loop: { fails: 4 } }).loops.main, undefined);
+  assert.equal(Core.replay(threeFails).loops.main.kind, 'fails');
+  assert.deepEqual(Core.LOOP_DEFAULTS, { edits: 6, editMinutes: 10, fails: 3, repeats: 4 });
+});
+
+test('the demo shows a loop that later clears', () => {
+  const st = demoState();
+  assert.ok(looping(st).length >= 1);
+  assert.ok(st.log.some(l => /LOOP CLEARED/.test(l.text)));
+  assert.deepEqual(st.loops, {});
+});
+
+// ---- budgets (#16) ----
+const usage = (tokens, cost) => ({ kind: 'usage', input: tokens, output: 0, cacheRead: 0, cacheWrite: 0, cost });
+const budget = (cost, tokens, mission = 1) => ({ kind: 'budget', mission, cost, tokens, source: 'page' });
+const level = evs => Core.budgetStatus(run([task('1', 'a')].concat(evs)), 1).level;
+const budgetMarks = st => st.marks.filter(m => m.kind === 'budget').map(m => m.level);
+
+test('a cost budget warns at 80% and alerts at 100%, not at 79% (#16)', () => {
+  assert.deepEqual([3.95, 4, 5].map(c => level([budget(5, null), usage(1000, c)])), ['ok', 'warn', 'over']);
+});
+
+test('a token budget does the same', () => {
+  assert.deepEqual([790000, 800000, 1000000].map(n => level([budget(null, 1e6), usage(n, 0)])), ['ok', 'warn', 'over']);
+});
+
+test('each crossing adds one mark; staying over adds none', () => {
+  const st = run([task('1', 'a'), budget(5, null), usage(1, 4), usage(1, 4.5), usage(1, 5.2), usage(1, 6)]);
+  assert.deepEqual(budgetMarks(st), ['warn', 'over']);
+  assert.equal(st.missions[0].budgetLevel, 'over');
+});
+
+test('no budget: no status, no marks', () => {
+  const st = run([task('1', 'a'), usage(1e9, 999)]);
+  assert.equal(Core.budgetStatus(st, 1), null);
+  assert.deepEqual(budgetMarks(st), []);
+});
+
+test('a cost budget with unknown cost never alerts', () => {
+  const b = Core.budgetStatus(run([task('1', 'a'), budget(5, null), usage(1e9, null)]), 1);
+  assert.equal(b.level, 'ok');
+  assert.equal(b.costUnknown, true);
+});
+
+test('raising the budget lowers the level without a mark; clearing removes it', () => {
+  const st = run([task('1', 'a'), budget(5, null), usage(1, 4), budget(10, null)]);
+  assert.equal(Core.budgetStatus(st, 1).level, 'ok');
+  assert.deepEqual(budgetMarks(st), ['warn']);
+  Core.apply(st, { t: 99000, ...budget(null, null) });
+  assert.equal(Core.budgetStatus(st, 1), null);
+  assert.ok(st.log.some(l => l.text === 'BUDGET M1 cleared'));
+});
+
+test('a budget set before any usage is 0%', () => {
+  const b = Core.budgetStatus(run([task('1', 'a'), budget(5, null)]), 1);
+  assert.deepEqual([b.ratio, b.level, b.costUnknown], [0, 'ok', false]);
+});
+
+test('a budget is logged, and a budget for a mission that does not exist is ignored', () => {
+  const st = run([task('1', 'a'), budget(5, null), budget(7, null, 4)]);
+  assert.ok(st.log.some(l => l.text === 'BUDGET M1 — $5.00 (from the page)'));
+  assert.equal(st.missions.length, 1);
+  assert.ok(!st.log.some(l => /M4/.test(l.text)));
+});
+
+test('setting a budget is not activity: the timeline end and status stay put', () => {
+  const st = run([task('1', 'a'), { kind: 'stop' }]);
+  const last = st.meta.last;
+  Core.apply(st, { t: last + 3600000, ...budget(5, null) });
+  assert.equal(st.meta.last, last);
+  assert.equal(st.meta.status, 'idle');
+});
+
+test('warnAt comes from the options', () => {
+  const st = Core.replay([task('1', 'a'), budget(5, null), usage(1, 3)], { warnAt: 0.5 });
+  assert.equal(Core.budgetStatus(st, 1).level, 'warn');
+});
+
+test('budgetNote words each crossing', () => {
+  assert.equal(Core.budgetNote(run([task('1', 'a'), budget(5, null), usage(1, 4)]), 1), 'mission 1 has used 80% of its $5.00 budget ($4.00)');
+  assert.equal(Core.budgetNote(run([task('1', 'a'), budget(5, null), usage(1, 5.2)]), 1), 'mission 1 is over its $5.00 budget ($5.20)');
+  assert.match(Core.budgetNote(run([task('1', 'a'), budget(null, 1e6), usage(800000, 0)]), 1), /^mission 1 has used 80% of its 1\.0M token budget \(800k\)$/);
+  assert.equal(Core.budgetNote(run([task('1', 'a'), budget(5, null), usage(1, 1)]), 1), null);
+});
+
+test('the demo carries a budget', () => {
+  const b = Core.budgetStatus(demoState(), 1);
+  assert.ok(b);
+  assert.equal(b.level, 'warn');
+});

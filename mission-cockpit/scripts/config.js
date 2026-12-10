@@ -45,8 +45,30 @@ function isOlder(a, b) {
   return false;
 }
 
+// Budget per mission (#16): a positive number, or null for none. The environment wins over the file.
+const positive = v => (typeof v === 'number' && isFinite(v) && v > 0 ? v : null);
+const fromEnv = v => (v == null || String(v).trim() === '' ? null : positive(Number(v)));
+function budgetSettings(f, env) {
+  const b = (f && f.budget) || {};
+  return {
+    missionCost: fromEnv(env.COCKPIT_BUDGET_COST) ?? positive(b.missionCost),
+    missionTokens: fromEnv(env.COCKPIT_BUDGET_TOKENS) ?? positive(b.missionTokens),
+    warnAt: typeof b.warnAt === 'number' && b.warnAt > 0 && b.warnAt < 1 ? b.warnAt : 0.8
+  };
+}
+// Loop thresholds (#13): only valid overrides; core.js fills in the rest.
+function loopSettings(f) {
+  const l = (f && f.loop) || {}, out = {};
+  for (const k of ['edits', 'fails', 'repeats']) if (Number.isInteger(l[k]) && l[k] >= 2) out[k] = l[k];
+  if (positive(l.editMinutes)) out.editMinutes = l.editMinutes;
+  return out;
+}
+
 module.exports = {
   dir, sessionsDir, sessionFile,
+  budgetSettings, loopSettings,
+  budget: budgetSettings(file, process.env),
+  loop: loopSettings(file),
   version, isOlder,
   host: '127.0.0.1',
   port,

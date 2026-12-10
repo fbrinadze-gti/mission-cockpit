@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { normalize, redact, extractId, readUsage, priceFor } = require('../mission-cockpit/scripts/hook.js');
+const { normalize, redact, extractId, readUsage, priceFor, notice } = require('../mission-cockpit/scripts/hook.js');
 
 const base = { session_id: 's', cwd: '/repo' };
 delete process.env.CLAUDE_PROJECT_DIR; // tests run inside Claude Code may inherit it
@@ -151,6 +151,26 @@ test('reads send a path, edits send a file', () => {
   assert.deepEqual([e.file, e.path], ['src/a.ts', undefined]);
 });
 
+test('Bash events carry a short fingerprint of the command, never the command (#13)', () => {
+  const bash = (command, hook_event_name = 'PostToolUse') => normalize({ ...base, hook_event_name, tool_name: 'Bash', tool_input: { command, description: 'Run tests' }, error: 'Exit code 1' }, 'activity');
+  const a = bash('npm   test  -- core'), b = bash('npm test -- core'), c = bash('npm test -- hook');
+  assert.match(a.fp, /^[0-9a-f]{8}$/);
+  assert.equal(a.fp, b.fp, 'whitespace does not change it');
+  assert.notEqual(a.fp, c.fp);
+  assert.ok(!JSON.stringify(a).includes('npm'), 'the command is not sent');
+  assert.match(bash('npm test', 'PostToolUseFailure').fp, /^[0-9a-f]{8}$/);
+  assert.equal(normalize({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: '/repo/a.js' } }, 'activity').fp, undefined);
+});
+
+test('notice combines the open message and the budget note (#16)', () => {
+  assert.equal(notice({ opened: true, url: 'u' }, null), 'Cockpit opened: u');
+  assert.equal(notice({ reused: 'switched', url: 'u' }), 'Cockpit: the open page switched to this session (u)');
+  assert.equal(notice({}, { budget: { text: 'Cockpit: b.' } }), 'Cockpit: b.');
+  assert.equal(notice({ opened: true, url: 'u' }, { budget: { text: 'Cockpit: b.' } }), 'Cockpit opened: u · Cockpit: b.');
+  assert.equal(notice({}, {}), null);
+  assert.equal(notice({}, new Error('down')), null);
+});
+
 // ---- config version ----
 test('config knows the plugin version and compares versions numerically', () => {
   const cfg = require('../mission-cockpit/scripts/config');
@@ -160,4 +180,15 @@ test('config knows the plugin version and compares versions numerically', () => 
   assert.equal(cfg.isOlder('1.10.0', '1.9.0'), false);
   assert.equal(cfg.isOlder('2.0.0', '1.3.0'), false);
   assert.equal(cfg.isOlder(undefined, '1.3.0'), true);
+});
+
+test('budget and loop settings ignore junk (#13, #16)', () => {
+  const { budgetSettings, loopSettings } = require('../mission-cockpit/scripts/config');
+  assert.deepEqual(budgetSettings({ budget: { missionCost: 5, warnAt: 3 } }, {}), { missionCost: 5, missionTokens: null, warnAt: 0.8 });
+  assert.equal(budgetSettings({ budget: { missionCost: 5 } }, { COCKPIT_BUDGET_COST: '2.5' }).missionCost, 2.5);
+  assert.equal(budgetSettings({ budget: { missionTokens: 2e6 } }, { COCKPIT_BUDGET_TOKENS: 'lots' }).missionTokens, 2e6);
+  assert.deepEqual(budgetSettings({ budget: { missionCost: '5', missionTokens: -1, warnAt: 0.5 } }, {}), { missionCost: null, missionTokens: null, warnAt: 0.5 });
+  assert.equal(budgetSettings({}, {}).missionCost, null);
+  assert.deepEqual(loopSettings({ loop: { edits: '6', fails: 0, repeats: 5, editMinutes: -1 } }), { repeats: 5 });
+  assert.deepEqual(loopSettings({}), {});
 });

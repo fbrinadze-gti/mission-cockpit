@@ -151,6 +151,17 @@ test('reads send a path, edits send a file', () => {
   assert.deepEqual([e.file, e.path], ['src/a.ts', undefined]);
 });
 
+test('Bash events carry a short fingerprint of the command, never the command (#13)', () => {
+  const bash = (command, hook_event_name = 'PostToolUse') => normalize({ ...base, hook_event_name, tool_name: 'Bash', tool_input: { command, description: 'Run tests' }, error: 'Exit code 1' }, 'activity');
+  const a = bash('npm   test  -- core'), b = bash('npm test -- core'), c = bash('npm test -- hook');
+  assert.match(a.fp, /^[0-9a-f]{8}$/);
+  assert.equal(a.fp, b.fp, 'whitespace does not change it');
+  assert.notEqual(a.fp, c.fp);
+  assert.ok(!JSON.stringify(a).includes('npm'), 'the command is not sent');
+  assert.match(bash('npm test', 'PostToolUseFailure').fp, /^[0-9a-f]{8}$/);
+  assert.equal(normalize({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: '/repo/a.js' } }, 'activity').fp, undefined);
+});
+
 // ---- config version ----
 test('config knows the plugin version and compares versions numerically', () => {
   const cfg = require('../mission-cockpit/scripts/config');

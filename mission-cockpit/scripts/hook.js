@@ -110,6 +110,8 @@ function normalize(input, mode) {
       summary: trunc(summarize(name, ti, root), 160), file: /Write|Edit/.test(name) ? rel(file, root) : null,
       path: /^(Read|NotebookRead)$/.test(name) && file ? rel(file, root) : undefined, id, agent };
     if (failed) { e.ok = false; e.error = error; }
+    // Same command, same fp: lets the cockpit spot a command failing over and over (#13). The command itself stays here.
+    if (name === 'Bash') e.fp = crypto.createHash('sha1').update(String(ti.command || '').replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 8);
     return e;
   }
 

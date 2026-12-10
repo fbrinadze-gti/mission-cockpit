@@ -4,6 +4,15 @@ const assert = require('node:assert/strict');
 const { normalize, redact, extractId } = require('../mission-cockpit/scripts/hook.js');
 
 const base = { session_id: 's', cwd: '/repo' };
+delete process.env.CLAUDE_PROJECT_DIR; // tests run inside Claude Code may inherit it
+
+test('file paths stay relative to the project after Claude cds into a subfolder', () => {
+  process.env.CLAUDE_PROJECT_DIR = '/repo';
+  try {
+    const ev = normalize({ ...base, cwd: '/repo/web', hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: '/repo/web/core.js' } }, 'activity');
+    assert.equal(ev.file, 'web/core.js');
+  } finally { delete process.env.CLAUDE_PROJECT_DIR; }
+});
 
 test('TaskCreate takes its id from the tool response', () => {
   const ev = normalize({ ...base, hook_event_name: 'PostToolUse', tool_name: 'TaskCreate', tool_input: { subject: 'Do it' }, tool_response: 'Task #12 created successfully: Do it' }, 'tasks');

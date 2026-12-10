@@ -99,6 +99,7 @@ function normalize(input, mode) {
   const name = input.tool_name;
   const agent = input.agent_id || null; // present when the hook fires inside a subagent
   const cwd = input.cwd;
+  const root = process.env.CLAUDE_PROJECT_DIR || cwd; // cwd follows Claude's `cd`; file paths stay relative to the project
 
   if (MODE === 'activity') {
     const id = input.tool_use_id || null;
@@ -112,8 +113,8 @@ function normalize(input, mode) {
     if (TASK_TOOLS.has(name)) return null;
     const file = ti.file_path || ti.notebook_path;
     const e = { kind: 'tool', name: name.startsWith('mcp__') ? name.split('__').slice(1).join(':') : name,
-      summary: trunc(summarize(name, ti, cwd), 160), file: /Write|Edit/.test(name) ? rel(file, cwd) : null,
-      path: /^(Read|NotebookRead)$/.test(name) && file ? rel(file, cwd) : undefined, id, agent };
+      summary: trunc(summarize(name, ti, root), 160), file: /Write|Edit/.test(name) ? rel(file, root) : null,
+      path: /^(Read|NotebookRead)$/.test(name) && file ? rel(file, root) : undefined, id, agent };
     if (failed) { e.ok = false; e.error = error; }
     return e;
   }

@@ -221,7 +221,7 @@ const server = http.createServer(async (req, res) => {
     if (m) {
       const s = getSession(decodeURIComponent(m[1]));
       sse(res);
-      send(res, 'init', { id: s.id, events: s.events });
+      send(res, 'init', { id: s.id, events: s.events, summaryFooter: cfg.summaryFooter });
       s.clients.add(res);
       lastActivity = Date.now();
       broadcastHangar();

@@ -295,22 +295,29 @@ async function main() {
       try { res = await post(ev); } catch (_) {}
     }
   }
+  let usageRes;
   if (res && ev.kind === 'stop') {
     const u = readUsage(input.transcript_path);
-    if (u) await post(Object.assign({ kind: 'usage', sid: ev.sid, t: Date.now() }, u)).catch(e => e); // best effort; the stop already landed
+    if (u) usageRes = await post(Object.assign({ kind: 'usage', sid: ev.sid, t: Date.now() }, u)).catch(e => e); // best effort; the stop already landed
   }
-  if (res && MODE === 'tasks') {
-    const msg = res.opened ? 'Cockpit opened: ' + res.url
-      : res.reused === 'switched' ? 'Cockpit: the open page switched to this session (' + res.url + ')'
-      : res.reused === 'offered' ? 'Cockpit: the open page offers a link to this session (' + res.url + ')' : null;
-    if (msg) process.stdout.write(JSON.stringify({ systemMessage: msg }));
-  }
+  const msg = res && MODE === 'tasks' && notice(res, usageRes);
+  if (msg) process.stdout.write(JSON.stringify({ systemMessage: msg }));
   done();
+}
+
+// The line Claude Code shows the operator: the page opening or being reused, and a budget
+// crossing this turn caused (#16). Either, both (joined), or null.
+function notice(res, usageRes) {
+  const open = res.opened ? 'Cockpit opened: ' + res.url
+    : res.reused === 'switched' ? 'Cockpit: the open page switched to this session (' + res.url + ')'
+    : res.reused === 'offered' ? 'Cockpit: the open page offers a link to this session (' + res.url + ')' : null;
+  const budget = usageRes && usageRes.budget && usageRes.budget.text;
+  return [open, budget].filter(Boolean).join(' · ') || null;
 }
 
 if (require.main === module) {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 } else {
-  module.exports = { normalize, redact, extractId, readUsage, priceFor };
+  module.exports = { normalize, redact, extractId, readUsage, priceFor, notice };
 }

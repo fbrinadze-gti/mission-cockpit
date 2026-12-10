@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { normalize, redact, extractId, readUsage, priceFor } = require('../mission-cockpit/scripts/hook.js');
+const { normalize, redact, extractId, readUsage, priceFor, notice } = require('../mission-cockpit/scripts/hook.js');
 
 const base = { session_id: 's', cwd: '/repo' };
 delete process.env.CLAUDE_PROJECT_DIR; // tests run inside Claude Code may inherit it
@@ -160,6 +160,15 @@ test('Bash events carry a short fingerprint of the command, never the command (#
   assert.ok(!JSON.stringify(a).includes('npm'), 'the command is not sent');
   assert.match(bash('npm test', 'PostToolUseFailure').fp, /^[0-9a-f]{8}$/);
   assert.equal(normalize({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: '/repo/a.js' } }, 'activity').fp, undefined);
+});
+
+test('notice combines the open message and the budget note (#16)', () => {
+  assert.equal(notice({ opened: true, url: 'u' }, null), 'Cockpit opened: u');
+  assert.equal(notice({ reused: 'switched', url: 'u' }), 'Cockpit: the open page switched to this session (u)');
+  assert.equal(notice({}, { budget: { text: 'Cockpit: b.' } }), 'Cockpit: b.');
+  assert.equal(notice({ opened: true, url: 'u' }, { budget: { text: 'Cockpit: b.' } }), 'Cockpit opened: u · Cockpit: b.');
+  assert.equal(notice({}, {}), null);
+  assert.equal(notice({}, new Error('down')), null);
 });
 
 // ---- config version ----

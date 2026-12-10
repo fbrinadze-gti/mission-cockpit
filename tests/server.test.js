@@ -401,6 +401,17 @@ test('a usage event that raises the budget level says so once', async () => {
   assert.equal(JSON.parse((await post(use)).body).budget, undefined);
 });
 
+test('a turn that crosses the budget prints one note in Claude Code (#16)', async () => {
+  await post({ sid: 'b5', kind: 'task_create', id: '1', subject: 'a' });
+  assert.equal((await setBudget('b5', { mission: 1, cost: 0.01, tokens: null })).status, 200);
+  const transcript_path = path.join(DIR, 'b5.jsonl'); // one Sonnet 4.6 message: 10k input tokens, $0.03
+  fs.writeFileSync(transcript_path, JSON.stringify({ type: 'assistant', message: { id: 'm1', model: 'claude-sonnet-4-6', usage: { input_tokens: 10000, output_tokens: 0 } } }) + '\n');
+  const stop = { session_id: 'b5', hook_event_name: 'Stop', transcript_path };
+  const first = await hook(stop);
+  assert.equal(JSON.parse(first.out).systemMessage, 'Cockpit: mission 1 is over its $0.01 budget ($0.03).');
+  assert.equal((await hook(stop)).out, '', 'once per crossing');
+});
+
 test('a default budget is stamped on each new mission', async () => {
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-test-'));
   const port2 = PORT + 1000;

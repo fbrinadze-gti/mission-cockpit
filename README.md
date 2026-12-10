@@ -41,7 +41,7 @@ A Gantt chart of every task on a live timeline.
 - Arrows for every dependency
 - A **NOW** line and forecast bars for work not started
 - Blocked tasks outlined in red, and **stalled** ones flagged when nothing has happened for 5 minutes
-- Markers on the time axis: red where a tool call or sub-agent failed, amber where an agent started looping or a budget was crossed, violet where Claude Code compacted the context
+- Markers on the time axis: red where a tool call or sub-agent failed or a budget ran over, amber where an agent started looping or a budget reached its warning line, violet where Claude Code compacted the context
 - The **critical path** (the chain that decides when the mission ends) outlined in cyan, and an **ETA** in the header
 - Hover a task to light up its whole chain; **click** it to see the files it read and edited
 
@@ -171,7 +171,9 @@ In `config.json`, the same defaults go under `budget`, with the warning line and
 }
 ```
 
-`warnAt` is a fraction between 0 and 1. The loop counts must be whole numbers of 2 or more; anything else falls back to the default. A budget set on the page replaces the default for that mission.
+`warnAt` is a fraction between 0 and 1. The loop counts must be whole numbers of 2 or more; anything else falls back to the default. Budgets must be numbers too: `"5"` in quotes is ignored. A budget set on the page replaces the default for that mission.
+
+Settings are read when the cockpit server starts. After changing them, run `cli.js stop`; the next event starts it again. To drop a default from `config.json`, remove it there: `COCKPIT_BUDGET_COST=0` doesn't override it.
 
 **About budgets.**
 - They're checked each time Claude stops, so a long turn can run past the line before you hear about it.
@@ -185,6 +187,7 @@ Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js
 
 - **Local only.** The server binds to `127.0.0.1` and nothing leaves your machine.
 - **Only the plugin can post events.** Each event carries a random token that the server writes to `~/.claude/cockpit/token`, a file only your user can read. A web page can't send it, or any custom header, to another site. Requests addressed to any host other than `127.0.0.1` or `localhost` are refused, which blocks DNS-rebinding pages, and events of unknown kinds are dropped.
+- **One exception: the page's budget form.** The page can't read the token, so the server takes a budget change without it, but only as JSON with checked values and only from the cockpit page's own origin. Browsers won't let another site send that, though a program on your machine could. It can set or clear a budget and nothing else.
 - **Nothing goes to a stranger on the port.** Before sending, the hook sends the server a random challenge, and the server must answer it with an HMAC computed from the token. A program that holds the port without the token gets nothing, even if it claims to be Mission Cockpit.
 - **Secrets are masked.** Tokens, keys and passwords in shell commands are hidden before they're stored.
 - **Bounded.** It keeps 14 days of history and stops itself after 8 quiet hours.

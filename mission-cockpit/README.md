@@ -40,11 +40,11 @@ Environment variables, or `~/.claude/cockpit/config.json` (`{"open":"session","p
 | `COCKPIT_BUDGET_COST` | default budget in dollars for each new mission |
 | `COCKPIT_BUDGET_TOKENS` | default budget in tokens for each new mission |
 
-In `config.json`: `"budget": {"missionCost": 5, "missionTokens": 2000000, "warnAt": 0.8}` and `"loop": {"edits": 6, "editMinutes": 10, "fails": 3, "repeats": 4}` (the defaults shown, except the budgets, which default to none). Budgets are checked each time Claude stops, cost is notional on a subscription, and the token count includes cache reads.
+In `config.json`: `"budget": {"missionCost": 5, "missionTokens": 2000000, "warnAt": 0.8}` and `"loop": {"edits": 6, "editMinutes": 10, "fails": 3, "repeats": 4}` (the defaults shown, except the budgets, which default to none). Budgets are checked each time Claude stops, cost is notional on a subscription, and the token count includes cache reads. Settings are read when the server starts: run `cli.js stop` after changing them.
 
 ## Privacy and safety
 
-Local only: the server binds to 127.0.0.1, only accepts events carrying an `x-cockpit` header (a web page can't send it), masks obvious secrets in shell commands, keeps 14 days of history and stops after 8 quiet hours. Nothing leaves your machine.
+Local only: the server binds to 127.0.0.1, only accepts events carrying its per-run token (a web page can't send it; the one exception is a budget change from the cockpit page itself), masks obvious secrets in shell commands, keeps 14 days of history and stops after 8 quiet hours. Nothing leaves your machine.
 
 ## Commands
 

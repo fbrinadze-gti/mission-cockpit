@@ -57,6 +57,12 @@ test('a background agent launch is known by its result, which names the agent', 
   assert.equal(normalize({ ...launched, tool_response: { status: 'completed', content: [] } }, 'tasks').bg, false);
 });
 
+test('a mode passed to normalize applies to that call only', () => {
+  const edit = { ...base, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: '/repo/a.ts' } };
+  assert.equal(normalize(edit, 'activity').kind, 'tool');
+  assert.equal(normalize(edit), null, 'the next call is back in the default (tasks) mode');
+});
+
 test('MCP tool names are shortened', () => {
   const ev = normalize({ ...base, hook_event_name: 'PostToolUse', tool_name: 'mcp__github__create_issue', tool_input: { title: 'Bug' } }, 'activity');
   assert.equal(ev.name, 'github:create_issue');

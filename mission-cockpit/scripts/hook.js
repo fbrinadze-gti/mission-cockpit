@@ -14,7 +14,7 @@ const crypto = require('crypto');
 const cfg = require('./config');
 const { trunc } = require('../web/core.js');
 
-let MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
+const MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
 const TASK_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite', 'Task', 'Agent', 'TaskList', 'TaskGet', 'TaskOutput', 'TaskStop']);
 const AGENT_TOOLS = new Set(['Task', 'Agent']);
 
@@ -88,7 +88,6 @@ function summarize(name, ti, cwd) {
 }
 
 function normalize(input, mode) {
-  if (mode) MODE = mode;
   const ev = input.hook_event_name;
   const ti = input.tool_input || {};
   const name = input.tool_name;
@@ -96,7 +95,7 @@ function normalize(input, mode) {
   const cwd = input.cwd;
   const root = process.env.CLAUDE_PROJECT_DIR || cwd; // cwd follows Claude's `cd`; file paths stay relative to the project
 
-  if (MODE === 'activity') {
+  if ((mode || MODE) === 'activity') {
     const id = input.tool_use_id || null;
     // A call starting, so a long command (a 10-minute build) reads as busy, not stalled.
     if (ev === 'PreToolUse') return name && id && !TASK_TOOLS.has(name) ? { kind: 'tool_start', id, agent } : null;

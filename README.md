@@ -79,7 +79,7 @@ Press **COPY SUMMARY** to copy the mission as Markdown for a pull request: tasks
 </tr>
 </table>
 
-**It opens by itself.** No command to remember. When Claude files the first task or launches the first agent of a feature, your browser opens on that session's cockpit. If it's already open, it switches to the new mission instead of opening another tab. It never opens when nothing is happening: only while a sub-agent is running or the current feature still has open tasks, with activity in the last 10 minutes.
+**It opens by itself.** No command to remember. When Claude files the first task or launches the first agent of a feature, your browser opens on that session's cockpit. If it's already open, it switches to the new mission instead of opening another tab. Start a new session and an open cockpit page is reused rather than joined by another window: a page whose session has ended moves to the new one, and a page on a session that's still going offers a **FOLLOW IT →** link. When a session ends, its page says so. It never opens when nothing is happening: only while a sub-agent is running or the current feature still has open tasks, with activity in the last 10 minutes.
 
 **Zero setup, zero dependencies.** It's plain Node, which Claude Code already needs, and everything runs on your machine.
 

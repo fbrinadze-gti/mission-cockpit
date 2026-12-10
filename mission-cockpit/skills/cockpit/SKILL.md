@@ -14,7 +14,7 @@ A local web page that shows what Claude Code is doing, like a command-and-contro
 
 ## How it opens (you do not need to do anything)
 
-This plugin's hooks send every session, task, agent and tool event to a small server on `http://127.0.0.1:47777`. When Claude starts building (the first task or agent of a new feature), the server opens the session's page in the browser. Each Claude Code session gets its own page (`/s/<session-id>`). If the page is already open, it switches to the new mission instead of opening another tab. All sessions are listed at `http://127.0.0.1:47777/`.
+This plugin's hooks send every session, task, agent and tool event to a small server on `http://127.0.0.1:47777`. When Claude starts building (the first task or agent of a new feature), the server opens the session's page in the browser. Each Claude Code session gets its own page (`/s/<session-id>`). If the page is already open, it switches to the new mission instead of opening another tab. When a new session starts while a cockpit page is open on another one, no new window opens: a page whose session has ended moves to the new session, and any other page offers a link to it. The hook then reports "the open page switched to this session" or "offers a link". All sessions are listed at `http://127.0.0.1:47777/`.
 
 The page only ever opens while there is active work: a running sub-agent, or a pending or in-progress task in the current feature, with activity in the last 10 minutes. **Do not run `cli.js open` just because this skill loaded.** Run it only when the user asks for the cockpit.
 

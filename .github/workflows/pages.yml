@@ -27,7 +27,7 @@ jobs:
         run: |
           mkdir -p _site
           cp mission-cockpit/web/index.html mission-cockpit/web/core.js _site/
-          cp docs/media/social-preview.png docs/media/icon.png _site/
+          cp docs/media/social-preview.png mission-cockpit/.claude-plugin/icon.png _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

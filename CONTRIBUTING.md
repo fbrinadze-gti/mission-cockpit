@@ -40,7 +40,7 @@ Run `npm run stop` to stop the local server after you change server code, so the
 
 1. Fork the repo and create a branch: `feat/critical-path`, `fix/windows-open`.
 2. Keep each PR focused on one change. Update `CHANGELOG.md` under an `Unreleased` heading.
-3. Make sure `npm test` passes. CI runs it on Linux, macOS and Windows.
+3. Make sure `npm test` passes. CI runs it on Linux and Windows (macOS on demand).
 
 ## Reporting bugs
 

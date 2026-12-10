@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Claude Cockpit local server. Zero dependencies. Listens on 127.0.0.1 only.
-//   POST /api/event              event from hook.js (needs header x-cockpit: 1)
+//   POST /api/event              event from hook.js (needs header x-cockpit: <token>)
 //   GET  /api/sessions           session list
 //   GET  /api/stream             live session list (SSE)
 //   GET  /api/s/:id/stream       live events for one session (SSE)
@@ -242,10 +242,7 @@ server.on('error', e => {
   throw e;
 });
 load();
-server.listen(cfg.port, cfg.host, () => {
-  fs.writeFileSync(path.join(cfg.dir, 'server.pid'), String(process.pid));
-  writeToken();
-});
+server.listen(cfg.port, cfg.host, writeToken);
 
 function writeToken() {
   fs.writeFileSync(cfg.tokenFile, TOKEN, { mode: 0o600 });

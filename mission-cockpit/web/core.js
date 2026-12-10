@@ -222,15 +222,9 @@
         break;
       }
       case 'agent_start': {
-        var match = null;
-        for (var i = 0; i < st.agentOrder.length; i++) {
-          var a = st.agents[st.agentOrder[i]];
-          if (!a.realId && a.status === 'running' && (!ev.agent_type || a.type === ev.agent_type)) { match = a; break; }
-        }
-        if (!match) for (var i2 = 0; i2 < st.agentOrder.length; i2++) {
-          var a2 = st.agents[st.agentOrder[i2]];
-          if (!a2.realId && a2.status === 'running') { match = a2; break; }
-        }
+        // The first unclaimed running launch of this type, else of any type.
+        var free = st.agentOrder.map(function (k) { return st.agents[k]; }).filter(function (a) { return !a.realId && a.status === 'running'; });
+        var match = free.filter(function (a) { return !ev.agent_type || a.type === ev.agent_type; })[0] || free[0];
         if (!match) { st.launchSeq += 1; match = newAgent(st, 'A' + st.launchSeq, t, ev.agent_type, ev.agent_type, 'main'); }
         match.realId = ev.agent_id;
         if (ev.agent_id) st.realIds[ev.agent_id] = match.key;
@@ -270,12 +264,14 @@
         if (ev.id) { if (st.openTools[ev.id]) delete st.openTools[ev.id]; else st.doneTools[ev.id] = 1; }
         st.tools += 1;
         if (ev.file && ev.ok !== false) st.files[ev.file] = t;
-        if ((ev.file || ev.path) && ev.ok !== false) {
+        var fp = ev.file || ev.path;
+        if (fp && ev.ok !== false) {
           // ponytail: credited to every task its owner has in progress; main running two tasks at once gets it on both (no finer signal).
           Object.keys(st.tasks).forEach(function (k) {
             var tk = st.tasks[k];
             if (tk.deleted || tk.status !== 'in_progress' || ownerKey(st, tk) !== who) return;
-            var f = (tk.touched = tk.touched || {})[ev.file || ev.path] = tk.touched[ev.file || ev.path] || { reads: 0, edits: 0, last: 0 };
+            var tt = tk.touched = tk.touched || {};
+            var f = tt[fp] = tt[fp] || { reads: 0, edits: 0, last: 0 };
             if (ev.file) f.edits += 1; else f.reads += 1;
             f.last = t;
           });

@@ -107,6 +107,21 @@ test('the demo script replays cleanly and finishes every task', () => {
   assert.equal(st.meta.status, 'idle');
 });
 
+test('parallel background agents of one type pair with their own launch, whatever the order', () => {
+  const launch = desc => ({ kind: 'agent_launch', type: 'general-purpose', desc });
+  const launched = (desc, id) => ({ kind: 'agent_result', desc, bg: true, agent_id: id }); // the Agent tool returns at once
+  const start = id => ({ kind: 'agent_start', agent_id: id, agent_type: 'general-purpose' });
+  // Beta's "launched" result beats its start; Gamma's start comes first and grabs Alpha's row.
+  const st = run([launch('Alpha'), launch('Beta'), launch('Gamma'),
+    launched('Beta', 'idB'), start('idC'), start('idA'), start('idB'), launched('Gamma', 'idC'), launched('Alpha', 'idA'),
+    { kind: 'tool', name: 'Read', summary: 'x', agent: 'idB' }]);
+  const rows = st.agentOrder.map(k => st.agents[k]);
+  assert.deepEqual(rows.map(a => a.desc), ['Alpha', 'Beta', 'Gamma'], 'no extra row');
+  assert.deepEqual(rows.map(a => a.realId), ['idA', 'idB', 'idC']);
+  assert.deepEqual(rows.map(a => a.status), ['running', 'running', 'running'], 'a launch result is not the end of the agent');
+  assert.equal(rows[1].tools, 1);
+});
+
 // ---- signals: waiting, stalls, failures, compaction, usage per mission ----
 function apply(st, t, ev) { Core.apply(st, Object.assign({ t }, ev)); return st; }
 

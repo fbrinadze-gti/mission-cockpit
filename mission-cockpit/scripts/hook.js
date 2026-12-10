@@ -129,7 +129,11 @@ function normalize(input, mode) {
         return e;
       }
       if (name === 'TodoWrite') return { kind: 'todo_write', todos: (ti.todos || []).map(t => ({ content: trunc(t.content, 160), status: t.status, activeForm: trunc(t.activeForm, 120) })), agent };
-      if (AGENT_TOOLS.has(name)) return { kind: 'agent_result', desc: trunc(ti.description || ti.name, 120), bg: !!ti.run_in_background, agent };
+      if (AGENT_TOOLS.has(name)) {
+        // A background launch returns at once, sometimes without run_in_background in the input; the response says so and names the agent.
+        const r = input.tool_response || {};
+        return { kind: 'agent_result', desc: trunc(ti.description || ti.name, 120), bg: !!ti.run_in_background || r.status === 'async_launched', agent_id: r.agentId, agent };
+      }
       return null;
     case 'SubagentStart': return { kind: 'agent_start', agent_id: input.agent_id, agent_type: input.agent_type };
     case 'SubagentStop': return { kind: 'agent_stop', agent_id: input.agent_id, agent_type: input.agent_type };

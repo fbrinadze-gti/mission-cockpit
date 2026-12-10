@@ -10,7 +10,7 @@ A local web page that shows what Claude Code is doing, like a command-and-contro
 - **Flight plan**: every task as a Gantt bar on a live timeline, with arrows for dependencies, a NOW line, and forecast bars for work not started yet. Blocked tasks are outlined in red.
 - **Crew**: the main agent and every sub-agent, what task each one is on, how long it has run, and its last action.
 - **Comms**: a live feed of prompts, task changes, agent launches and tool calls.
-- **Missions**: each feature you build in a session is a mission, with its own tab.
+- **Missions**: each feature you build in a session is a mission, with its own tab: ✓ when every task is done, 🚀 for the one in flight.
 
 ## How it opens (you do not need to do anything)
 

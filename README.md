@@ -58,7 +58,7 @@ The main agent and every sub-agent: the task it's on, how long it's been running
 A live, color-coded feed of prompts, task changes, agent launches and tool calls.
 
 ### 🗂 Missions
-Each feature you build in a session gets its own tab. All sessions are listed at `localhost:47777`.
+Each feature you build in a session gets its own tab: ✓ once every task is done, 🚀 for the one in flight. All sessions are listed at `localhost:47777`.
 
 ### ⚠ Waiting on you
 When Claude stops for a permission prompt or a question, the cockpit says so: an amber banner with a timer, and "⚠ Waiting" in the tab title.

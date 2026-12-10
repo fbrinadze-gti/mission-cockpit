@@ -18,15 +18,7 @@ Run `npm run stop` to stop the local server after you change server code, so the
 
 ## Where things live
 
-| Path | What it is |
-|---|---|
-| `mission-cockpit/hooks/hooks.json` | Which Claude Code events are captured |
-| `mission-cockpit/scripts/hook.js` | Hook payload → cockpit event |
-| `mission-cockpit/scripts/server.js` | Local server, storage, browser opening |
-| `mission-cockpit/web/core.js` | Event → state reducer, shared by server and page; also the demo script |
-| `mission-cockpit/web/index.html` | The cockpit page (vanilla JS + SVG) |
-| `mission-cockpit/skills/cockpit/SKILL.md` | Instructions Claude reads |
-| `tests/` | `node:test` suites |
+See [How it works](README.md#how-it-works) for the hooks, scripts, reducer and skill. The page itself is `mission-cockpit/web/index.html` (vanilla JS + SVG), and `tests/` holds `node:test` suites named by subject: core, hook, server, cli.
 
 ## Ground rules
 

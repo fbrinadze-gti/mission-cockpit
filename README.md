@@ -187,11 +187,11 @@ Ideas for future versions. [Pick one up](CONTRIBUTING.md)!
 - [x] Click a task to see the files it touched (1.2.0)
 - [x] Light theme (1.2.0)
 - [x] Open only while there is active work; favicon; launch-board animations (1.3.0)
+- [x] Export a mission as Markdown for a pull request (1.4.0)
 - [ ] Replay speed control
 - [ ] Desktop notifications when a task gets blocked or a mission finishes
-- [ ] Export a mission as a Markdown report
-- [ ] Gamification of the page (planned for 1.4.0)
-- [ ] Show when local CI and GitHub Actions runs are in progress (planned for 1.4.0)
+- [ ] Gamification of the page
+- [ ] Show when local CI and GitHub Actions runs are in progress
 
 ## Contributing
 

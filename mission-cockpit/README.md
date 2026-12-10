@@ -22,21 +22,7 @@ Needs Node 18 or later on your PATH (Claude Code already needs it). In Claude Co
 
 Restart Claude Code. To see it right away, run `/cockpit demo` or `node scripts/cli.js demo` from this folder.
 
-Full docs, screenshots and a live demo: https://github.com/fbrinadze-gti/mission-cockpit
-
-## How it works
-
-```
-Claude Code ──hooks──▶ scripts/hook.js ──POST──▶ scripts/server.js (127.0.0.1:47777) ──SSE──▶ web/index.html
-                                                     │
-                                                     └── opens the browser on the first task or agent of a feature
-```
-
-- `hooks/hooks.json` listens to SessionStart, UserPromptSubmit, Pre/PostToolUse (TaskCreate, TaskUpdate, TodoWrite, Agent), SubagentStart/Stop, Stop and SessionEnd. Separate async hooks record every other tool call, failed tool calls, blocking notifications and context compaction, so they never slow Claude down. On Stop the hook adds up token usage from the transcript.
-- `scripts/hook.js` turns each hook payload into a small event and posts it. It starts the server if it isn't running, and always exits 0 so it can never block Claude.
-- `scripts/server.js` keeps one event log per session, saves it to `~/.claude/cockpit/sessions/`, streams it to open pages, and opens the browser. If the page is already open it switches to the new mission instead of opening another tab.
-- `web/core.js` turns events into state. The server and the page both use it, so they always agree.
-- `skills/cockpit/SKILL.md` teaches Claude to plan in tasks with dependencies, keep status current and tag agents with task numbers, which is what makes the chart rich. It also handles `/cockpit` (open, status, demo, stop).
+Full docs (including how it works), screenshots and a live demo: https://github.com/fbrinadze-gti/mission-cockpit
 
 ## Settings
 

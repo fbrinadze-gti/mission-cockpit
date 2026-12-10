@@ -156,7 +156,7 @@ text{font-family:var(--mono)}
 #foot{flex-shrink:0;padding:5px 14px;border-top:1px solid var(--line);color:var(--faint);font-size:10px;letter-spacing:.2em}
 #foot a{color:var(--dim);text-decoration:none} #foot a:hover{color:var(--amber)}
 
-/* launch board (1.3.0): boot checklist and mission liftoff. Kept in one place for 1.4.0 to build on. */
+/* launch board (1.3.0): boot checklist and mission liftoff */
 #launch{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .5s cubic-bezier(.7,0,.3,1)}
 #launch.away{transform:translateY(-100%)}
 #launch .board{border:1px solid var(--line2);background:var(--panel);padding:22px 28px;min-width:340px;box-shadow:0 0 40px var(--shadow)}
@@ -204,7 +204,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   <div class="hide-sm"><div class="lbl">Branch</div><div class="val" id="branch">—</div></div>
   <div><div class="lbl">Mission clock</div><div id="clock">T+00:00</div></div>
   <div title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><div class="lbl">ETA (est.)</div><div id="eta">—</div></div>
-  <div id="status-cell" style="flex-direction:row;align-items:center;gap:10px"><div><div class="lbl">Status</div><div id="status">—</div></div><button class="btn" id="theme-btn" title="Light / dark theme">☀</button></div>
+  <div style="flex-direction:row;align-items:center;gap:10px"><div><div class="lbl">Status</div><div id="status">—</div></div><button class="btn" id="theme-btn" title="Light / dark theme">☀</button></div>
   <div id="picker-cell"><select id="picker" title="Switch session"></select><a class="btn" id="hangar-btn" href="/">ALL SESSIONS</a><button class="btn" id="replay-btn" title="Play this session back from the start">REPLAY</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">COPY SUMMARY</button></div>
 </header>
 <nav id="missions"></nav>
@@ -251,12 +251,12 @@ var LIGHT = { '#3ee08f': '#1a7f37', '#ffb347': '#bf6a02', '#ff5d5d': '#cf222e', 
   '#5eead4': '#0f766e', '#f87171': '#b91c1c', '#facc15': '#9a6700' };
 var theme = 'dark';
 function th(html) { return theme === 'light' ? html.replace(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi, function (m) { return LIGHT[m.toLowerCase()] || m; }) : html; }
-function setTheme(t) { theme = t; document.documentElement.setAttribute('data-theme', t); var b = document.getElementById('theme-btn'); if (b) b.textContent = t === 'light' ? '☾' : '☀'; dirty = true; }
+function setTheme(t) { theme = t; document.documentElement.setAttribute('data-theme', t); $('theme-btn').textContent =t === 'light' ? '☾' : '☀'; dirty = true; }
 var PALETTE = ['#4fd1ff', '#ff6bd6', '#b6f35a', '#ffa94d', '#a78bfa', '#5eead4', '#f87171', '#facc15'];
 var st = Core.createState();
 var sel = null;              // selected mission, null = follow latest
 var hover = null;            // {type:'task'|'agent', key}
-var live = false, demo = false, sessionId = null, es = null;
+var demo = false, sessionId = null, es = null;
 var dirty = true;
 var summaryFooter = true;    // server setting: end COPY SUMMARY with the "Tracked with" link
 
@@ -310,7 +310,7 @@ function renderTop() {
   $('k-total').textContent = k.total; $('k-done').textContent = k.done; $('k-run').textContent = k.running;
   $('k-blocked').textContent = k.blocked; $('k-queued').textContent = k.queued; $('k-agents').textContent = k.agentsActive;
   $('k-tools').textContent = k.tools; $('k-files').textContent = k.files; $('k-stalled').textContent = k.stalled;
-  $('k-usage').textContent = k.usage ? compact(k.usage.tokens) + (k.usage.cost != null ? ' · $' + k.usage.cost.toFixed(2) : '') : '—';
+  $('k-usage').textContent = k.usage ? usageTxt(k.usage).slice(3) : '—';
   var T = Math.max(1, k.total);
   $('progress').innerHTML = '<i style="width:' + (k.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (k.running / T * 100) + '%;background:var(--amber)"></i><i style="width:' + (k.blocked / T * 100) + '%;background:var(--red);opacity:.6"></i>';
 }
@@ -327,7 +327,7 @@ $('missions').addEventListener('click', function (e) {
 
 /* ---------- gantt ---------- */
 var TICKS = [5e3, 10e3, 15e3, 30e3, 60e3, 120e3, 300e3, 600e3, 900e3, 1800e3, 3600e3, 7200e3, 14400e3];
-var lastGeom = null;
+var lastSch = null;
 
 function renderGantt() {
   var wrap = $('gantt-wrap'), svg = $('gantt');
@@ -446,7 +446,7 @@ function renderGantt() {
 
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
   svg.innerHTML = th(out.join(''));
-  lastGeom = { sch: sch, crit: crit };
+  lastSch = sch;
   if (pinned && st.tasks[pinned]) tip.innerHTML = taskTip(st.tasks[pinned], true); // live while open
   $('eta').textContent = fc.eta == null ? 'DONE' : '≈ ' + hhmmss(fc.eta).slice(0, 5) + ' (in ' + dur(Math.max(0, fc.eta - t)) + ')';
   applyHighlight();
@@ -454,9 +454,8 @@ function renderGantt() {
 
 function related(key) {
   var set = {}; set[key] = 1;
-  function up(k) { var t = st.tasks[k]; if (!t) return; t.blockedBy.forEach(function (b) { if (!set[b]) { set[b] = 1; up(b); } }); }
-  function down(k) { var t = st.tasks[k]; if (!t) return; t.blocks.forEach(function (b) { if (!set[b]) { set[b] = 1; down(b); } }); }
-  up(key); down(key); return set;
+  function walk(k, dir) { var t = st.tasks[k]; if (t) t[dir].forEach(function (b) { if (!set[b]) { set[b] = 1; walk(b, dir); } }); }
+  walk(key, 'blockedBy'); walk(key, 'blocks'); return set;
 }
 function applyHighlight() {
   var svg = $('gantt');
@@ -484,7 +483,7 @@ function filesHtml(tk) {
   return '<div class="files"><div class="lbl">FILES · ' + list.length + '</div>' + list.slice(0, 30).map(function (p) { var x = f[p]; return '<div class="' + (x.edits ? 'ed' : '') + '" title="' + esc(p) + '">' + (x.edits ? '✎' + x.edits + ' ' : '· ') + esc(p) + (x.reads && x.edits ? ' <span style="color:var(--faint)">+' + x.reads + ' reads</span>' : '') + '</div>'; }).join('') + (list.length > 30 ? '<div style="color:var(--faint)">+' + (list.length - 30) + ' more</div>' : '') + '</div>';
 }
 function taskTip(tk, full) {
-  var s = lastGeom && lastGeom.sch[tk.key];
+  var s = lastSch && lastSch[tk.key];
   var own = ownerOf(tk);
   var rows = [['STATUS', Core.isBlocked(st, tk) ? 'BLOCKED' : tk.status.replace('_', ' ').toUpperCase()], ['OWNER', own ? own.name : 'unassigned'], ['FILED', hhmmss(tk.created)]];
   if (tk.started) rows.push(['STARTED', hhmmss(tk.started)]);
@@ -576,7 +575,7 @@ window.addEventListener('resize', function () { dirty = true; });
 // missions don't each fire a liftoff when the page loads.
 function feed(ev) { var m = st.mission; Core.apply(st, ev); dirty = true; if (st.mission > m) Launch.liftoff(st.mission); }
 
-/* ---------- launch board (1.3.0; 1.4.0 gamification builds on this) ---------- */
+/* ---------- launch board (1.3.0) ---------- */
 var Launch = (function () {
   var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   var CHECKS = ['UPLINK', 'TELEMETRY', 'FLIGHT PLAN', 'CREW', 'COMMS'];
@@ -743,12 +742,11 @@ function boot() {
   fetch('/api/health', ctl ? { signal: ctl.signal } : {}).then(function (r) { return r.json(); }).then(function (h) {
     clearTimeout(to);
     if (!h || h.app !== 'mission-cockpit') throw new Error('not cockpit');
-    live = true;
     var m = /^\/s\/([^/]+)/.exec(location.pathname);
     if (!m) return hangar();
     connectSession(decodeURIComponent(m[1]));
-    fetch('/api/sessions').then(function (r) { return r.json(); }).then(fillPicker).catch(function () {});
-    setInterval(function () { fetch('/api/sessions').then(function (r) { return r.json(); }).then(fillPicker).catch(function () {}); }, 15000);
+    function loadPicker() { fetch('/api/sessions').then(function (r) { return r.json(); }).then(fillPicker).catch(function () {}); }
+    loadPicker(); setInterval(loadPicker, 15000);
   }).catch(function () { clearTimeout(to); startDemo(); });
 }
 boot();

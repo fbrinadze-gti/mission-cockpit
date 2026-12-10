@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/media/icon.png" width="96" alt="Mission Cockpit icon">
+<img src="mission-cockpit/.claude-plugin/icon.png" width="96" alt="Mission Cockpit icon">
 
 # Mission Cockpit
 
@@ -160,7 +160,7 @@ Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js
 Task and agent hooks take about 40 ms. Every other tool call is recorded with an async hook that Claude doesn't wait for.
 
 **Does it work on Windows, macOS, Linux and WSL?**
-Yes. CI tests all three operating systems on Node 18, 20 and 22. On a remote or SSH machine, forward port 47777 or set `COCKPIT_NO_BROWSER=1` and open the URL yourself.
+Yes. CI tests Linux and Windows on Node 18, 20 and 22, and macOS on demand. On a remote or SSH machine, forward port 47777 or set `COCKPIT_NO_BROWSER=1` and open the URL yourself.
 
 **Does it work in Claude Desktop or Cowork?**
 It needs Claude Code's hooks, `node` and your browser on the same machine.
@@ -187,11 +187,11 @@ Ideas for future versions. [Pick one up](CONTRIBUTING.md)!
 - [x] Click a task to see the files it touched (1.2.0)
 - [x] Light theme (1.2.0)
 - [x] Open only while there is active work; favicon; launch-board animations (1.3.0)
+- [x] Export a mission as Markdown for a pull request (1.4.0)
 - [ ] Replay speed control
 - [ ] Desktop notifications when a task gets blocked or a mission finishes
-- [ ] Export a mission as a Markdown report
-- [ ] Gamification of the page (planned for 1.4.0)
-- [ ] Show when local CI and GitHub Actions runs are in progress (planned for 1.4.0)
+- [ ] Gamification of the page
+- [ ] Show when local CI and GitHub Actions runs are in progress
 
 ## Contributing
 

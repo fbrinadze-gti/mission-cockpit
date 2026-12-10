@@ -1,4 +1,5 @@
 'use strict';
+// HTTP server: auth, host checks, event intake, the hook's port safety, version replacement and the open endpoint.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
@@ -174,15 +175,7 @@ test('sessions are saved to disk', async () => {
   assert.ok(fs.readdirSync(path.join(DIR, 'sessions')).some(f => f.startsWith('e2e-')));
 });
 
-// 1.3.0: the browser opens only while there is active work.
-const CLI = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'cli.js');
-function cli(args) {
-  return new Promise(resolve => {
-    const c = spawn(process.execPath, [CLI, ...args], { env });
-    let out = ''; c.stdout.on('data', d => (out += d)); c.stderr.on('data', d => (out += d));
-    c.on('close', code => resolve({ code, out }));
-  });
-}
+// ---- open ----
 const openRes = async p => JSON.parse((await req('POST', p, null, { 'x-cockpit': TOKEN })).body);
 
 test('open refuses an idle session', async () => {
@@ -202,13 +195,6 @@ test('open with an unknown id is idle', async () => {
   const r = await req('POST', '/api/open/nope', null, { 'x-cockpit': TOKEN });
   assert.equal(r.status, 200);
   assert.equal(JSON.parse(r.body).idle, true);
-});
-
-test('cli open explains an idle session', async () => {
-  const { code, out } = await cli(['open', 'idle1']);
-  assert.equal(code, 0);
-  assert.match(out, /No active work/);
-  assert.match(out, /--force/);
 });
 
 // A cockpit that proves the token but reports the given version.
@@ -242,6 +228,29 @@ test('a newer cockpit is left alone', async () => {
   assert.ok(!o.seen.includes('POST /api/shutdown'), o.seen.join());
 });
 
+test('open reports whether the session exists', async () => {
+  await req('POST', '/api/event', { sid: 'known1', kind: 'prompt', text: 'hi' }, { 'x-cockpit': TOKEN });
+  assert.equal((await openRes('/api/open/known1')).known, true);
+  assert.equal((await openRes('/api/open/no-such-session')).known, false);
+});
+
+// ---- cli.js against this server ----
+const CLI = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'cli.js');
+function cliAsync(args) {
+  return new Promise(resolve => {
+    const c = spawn(process.execPath, [CLI, ...args], { env });
+    let out = ''; c.stdout.on('data', d => (out += d)); c.stderr.on('data', d => (out += d));
+    c.on('close', code => resolve({ code, out }));
+  });
+}
+
+test('cli open explains an idle session', async () => {
+  const { code, out } = await cliAsync(['open', 'idle1']);
+  assert.equal(code, 0);
+  assert.match(out, /No active work/);
+  assert.match(out, /--force/);
+});
+
 test('the cli replaces an older cockpit', async () => {
   const o = await impostor(provenAt('1.0.2'));
   await new Promise(resolve => {
@@ -252,15 +261,8 @@ test('the cli replaces an older cockpit', async () => {
   assert.ok(o.seen.includes('POST /api/shutdown'), o.seen.join());
 });
 
-// 1.3.1: clearer cli open messages.
-test('open reports whether the session exists', async () => {
-  await req('POST', '/api/event', { sid: 'known1', kind: 'prompt', text: 'hi' }, { 'x-cockpit': TOKEN });
-  assert.equal((await openRes('/api/open/known1')).known, true);
-  assert.equal((await openRes('/api/open/no-such-session')).known, false);
-});
-
 test('cli open names an unknown session instead of calling it idle', async () => {
-  const { code, out } = await cli(['open', 'typo-id']);
+  const { code, out } = await cliAsync(['open', 'typo-id']);
   assert.equal(code, 0);
   assert.match(out, /No session typo-id/);
   assert.doesNotMatch(out, /No active work/);
@@ -268,7 +270,7 @@ test('cli open names an unknown session instead of calling it idle', async () =>
 
 test('cli idle hint is a runnable command', async () => {
   await req('POST', '/api/event', { sid: 'idle2', kind: 'prompt', text: 'q' }, { 'x-cockpit': TOKEN });
-  const { out } = await cli(['open', 'idle2']);
+  const { out } = await cliAsync(['open', 'idle2']);
   assert.ok(out.includes('node ' + CLI + ' open idle2 --force'), out);
   assert.doesNotMatch(out, /  --force/);
 });

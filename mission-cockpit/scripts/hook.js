@@ -12,18 +12,13 @@ const path = require('path');
 const { spawn } = require('child_process');
 const crypto = require('crypto');
 const cfg = require('./config');
+const { trunc } = require('../web/core.js');
 
 let MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
 const TASK_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite', 'Task', 'Agent', 'TaskList', 'TaskGet', 'TaskOutput', 'TaskStop']);
 const AGENT_TOOLS = new Set(['Task', 'Agent']);
 
 function done() { process.exit(0); }
-
-function trunc(s, n) {
-  if (s == null) return '';
-  s = String(s).replace(/\s+/g, ' ').trim();
-  return s.length > n ? s.slice(0, n - 1) + '…' : s;
-}
 
 // Hide obvious secrets before anything leaves the hook.
 function redact(s) {
@@ -309,5 +304,5 @@ if (require.main === module) {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 } else {
-  module.exports = { normalize, redact, extractId, summarize, gitBranch, post, readUsage, priceFor };
+  module.exports = { normalize, redact, extractId, readUsage, priceFor };
 }

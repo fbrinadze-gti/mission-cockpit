@@ -36,7 +36,6 @@
       tools: 0,
       files: {},
       nextAuto: 1,
-      launchSeq: 0,
       marks: [],           // [{t, kind:'err'|'compact', text}] drawn on the Gantt time axis
       waiting: null,       // {t, text} while Claude waits on the operator
       usage: null,         // session totals so far: {input, output, cacheRead, cacheWrite, cost}
@@ -189,12 +188,21 @@
     if (!tk.agentKey) tk.agentKey = ag.key;
   }
 
-  function newAgent(st, key, t, type, desc, parent) {
+  function newAgent(st, t, type, desc, parent) {
+    var idx = st.agentOrder.length, key = 'A' + (idx + 1);
     var ag = { key: key, realId: null, type: type || 'agent', desc: desc || type || 'agent', status: 'running', launched: t, started: t, stopped: null,
-      tools: 0, lastTool: null, tasks: [], parent: parent || 'main', bg: false, idx: st.agentOrder.length };
+      tools: 0, lastTool: null, tasks: [], parent: parent || 'main', bg: false, idx: idx };
     st.agents[key] = ag;
     st.agentOrder.push(key);
     return ag;
+  }
+
+  // An agent finishing: its status, end time and a Comms line; a failure is marked on the time axis too.
+  function endAgent(st, t, ag, failed, error) {
+    ag.status = failed ? 'failed' : 'done'; ag.stopped = t;
+    if (!failed) return pushLog(st, t, ag.key, 'agent', 'RETURN ' + ag.type.toUpperCase() + ' — ' + trunc(ag.desc, 80));
+    pushLog(st, t, ag.key, 'err', 'FAILED ' + ag.type.toUpperCase() + ' — ' + trunc(error || ag.desc, 100));
+    pushMark(st, t, 'err', ag.type + ' failed: ' + trunc(error || ag.desc, 100));
   }
 
   // The folder's name, except that <repo>/.claude/worktrees/<name>[/...] (a worktree session or a
@@ -218,7 +226,7 @@
   function claim(st, t, id, type) {
     var free = st.agentOrder.map(function (k) { return st.agents[k]; }).filter(function (a) { return !a.realId && a.status === 'running'; });
     var match = free.filter(function (a) { return !type || a.type === type; })[0] || free[0];
-    if (!match) { st.launchSeq += 1; match = newAgent(st, 'A' + st.launchSeq, t, type, type, 'main'); }
+    if (!match) match = newAgent(st, t, type, type, 'main');
     match.realId = id;
     if (id) st.realIds[id] = match.key;
   }
@@ -261,7 +269,7 @@
         if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = projectName(ev.cwd); }
         if (ev.branch) st.meta.branch = ev.branch;
         // A new start (e.g. a resumed session) lifts "ended"; isActive would otherwise refuse it for good.
-        st.meta.status = ev.status === 'ended' ? 'ended' : 'active';
+        st.meta.status = 'active';
         pushLog(st, t, 'main', 'sys', 'SESSION ' + (ev.source || 'start').toUpperCase() + (st.meta.project ? ' — ' + st.meta.project : '') + (ev.branch ? ' @ ' + ev.branch : ''));
         break;
       }
@@ -318,8 +326,7 @@
       }
       case 'agent_launch': {
         if (st.mission === 0) startMission(st, t);
-        st.launchSeq += 1;
-        var ag = newAgent(st, 'A' + st.launchSeq, t, ev.type, ev.desc, who);
+        var ag = newAgent(st, t, ev.type, ev.desc, who);
         ag.bg = !!ev.bg;
         var text = (ev.desc || '') + ' ' + (ev.prompt || '');
         var mt; TASK_REF.lastIndex = 0;
@@ -338,8 +345,7 @@
         if (sk) for (var oid in st.openTools) if (st.openTools[oid].who === sk) delete st.openTools[oid];
         if (sk) {
           loopReset(st, t, sk);
-          var sa = st.agents[sk];
-          if (sa.status !== 'done') { sa.status = 'done'; sa.stopped = t; pushLog(st, t, sk, 'agent', 'RETURN ' + sa.type.toUpperCase() + ' — ' + trunc(sa.desc, 80)); }
+          if (st.agents[sk].status !== 'done') endAgent(st, t, st.agents[sk]);
         }
         break;
       }
@@ -349,12 +355,8 @@
         for (var r = st.agentOrder.length - 1; r >= 0; r--) {
           var ra = st.agents[st.agentOrder[r]];
           if (ra.status === 'running' && (!ev.desc || ra.desc === ev.desc)) {
-            ra.status = ev.ok === false ? 'failed' : 'done'; ra.stopped = t;
             loopReset(st, t, ra.key);
-            if (ev.ok === false) {
-              pushLog(st, t, ra.key, 'err', 'FAILED ' + ra.type.toUpperCase() + ' — ' + trunc(ev.error || ra.desc, 100));
-              pushMark(st, t, 'err', ra.type + ' failed: ' + trunc(ev.error || ra.desc, 100));
-            } else pushLog(st, t, ra.key, 'agent', 'RETURN ' + ra.type.toUpperCase() + ' — ' + trunc(ra.desc, 80));
+            endAgent(st, t, ra, ev.ok === false, ev.error);
             break;
           }
         }
@@ -612,7 +614,6 @@
       else s.queued++;
     });
     s.agentsActive = st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; }).length;
-    s.agentsTotal = st.agentOrder.length;
     s.tools = st.tools;
     s.files = Object.keys(st.files).length;
     s.usage = missionUsage(st, m);

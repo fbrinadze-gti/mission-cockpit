@@ -166,8 +166,9 @@ function priceFor(model) {
   return PRICES[m] || null;
 }
 
+const subagentDir = transcriptPath => path.join(transcriptPath.replace(/\.jsonl$/, ''), 'subagents');
 function subagentTranscripts(transcriptPath) {
-  const sub = path.join(transcriptPath.replace(/\.jsonl$/, ''), 'subagents');
+  const sub = subagentDir(transcriptPath);
   if (!fs.existsSync(sub)) return [];
   return fs.readdirSync(sub).filter(f => f.endsWith('.jsonl')).map(f => path.join(sub, f));
 }
@@ -197,14 +198,12 @@ function readUsage(transcriptPath) {
   const per = new Map(); // agent id -> {id, tokens, cost}
   let priced = true;
   for (const [msg, agent] of byId.values()) {
-    const u = msg.usage, cc = u.cache_creation || {};
-    const w = u.cache_creation_input_tokens || 0, w1h = cc.ephemeral_1h_input_tokens || 0;
-    const tokens = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_input_tokens || 0) + w;
-    tot.input += u.input_tokens || 0; tot.output += u.output_tokens || 0;
-    tot.cacheRead += u.cache_read_input_tokens || 0; tot.cacheWrite += w;
+    const u = msg.usage, i = u.input_tokens || 0, o = u.output_tokens || 0, r = u.cache_read_input_tokens || 0;
+    const w = u.cache_creation_input_tokens || 0, w1h = (u.cache_creation || {}).ephemeral_1h_input_tokens || 0;
+    const tokens = i + o + r + w;
+    tot.input += i; tot.output += o; tot.cacheRead += r; tot.cacheWrite += w;
     const p = priceFor(msg.model);
-    const cost = p ? ((u.input_tokens || 0) * p[0] + (u.output_tokens || 0) * p[1] + (u.cache_read_input_tokens || 0) * p[2]
-      + (w - w1h) * p[0] * 1.25 + w1h * p[0] * 2) / 1e6 : null;
+    const cost = p ? (i * p[0] + o * p[1] + r * p[2] + (w - w1h) * p[0] * 1.25 + w1h * p[0] * 2) / 1e6 : null;
     if (cost == null) priced = false; else tot.cost += cost;
     if (agent) {
       const a = per.get(agent) || { id: agent, tokens: 0, cost: 0 };
@@ -216,7 +215,7 @@ function readUsage(transcriptPath) {
   tot.cost = priced ? Math.round(tot.cost * 10000) / 10000 : null;
   tot.agents = [...per.values()].map(a => {
     let desc = '';
-    try { desc = JSON.parse(fs.readFileSync(path.join(path.dirname(transcriptPath), path.basename(transcriptPath, '.jsonl'), 'subagents', 'agent-' + a.id + '.meta.json'), 'utf8')).description || ''; }
+    try { desc = JSON.parse(fs.readFileSync(path.join(subagentDir(transcriptPath), 'agent-' + a.id + '.meta.json'), 'utf8')).description || ''; }
     catch (e) { desc = ''; } // no meta file: match by id only
     return { id: a.id, desc, tokens: a.tokens, cost: a.cost == null ? null : Math.round(a.cost * 10000) / 10000 };
   });

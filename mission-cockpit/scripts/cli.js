@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Cockpit control:  node cli.js <open [sessionId] [--force] | status | stop | demo | url>
+// Cockpit control:  node cli.js <open [sessionId] [--force] | status | stop | demo | url | summary [sessionId] [--mission N]>
 'use strict';
+const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -56,8 +57,51 @@ async function ensureServer() {
   throw new Error('cockpit server did not start, or could not prove it is the cockpit on port ' + cfg.port);
 }
 
+// A saved session file replayed into state, or null if it's missing or unreadable.
+function replay(file) {
+  try {
+    const st = Core.createState();
+    for (const ev of JSON.parse(fs.readFileSync(file, 'utf8')).events) Core.apply(st, ev);
+    return st;
+  } catch (_) { return null; }
+}
+function real(p) { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } }
+function samePath(a, b) {
+  if (!a) return false;
+  const x = real(a), y = real(b);
+  return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+
+// Print a mission as Markdown for a PR body. Reads saved sessions from disk, so no server is needed.
+// With no id: the newest session started in this folder, else the newest session.
+function summary(id, mission) {
+  const dir = path.join(cfg.dir, 'sessions');
+  const fail = msg => { console.log(msg); process.exitCode = 1; };
+  let files;
+  try { files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => path.join(dir, f)); }
+  catch (e) { if (e.code !== 'ENOENT') throw e; files = []; }
+  if (!files.length) return fail('No saved sessions in ' + dir);
+  let st;
+  if (id) {
+    st = replay(path.join(dir, id.replace(/[^\w.-]/g, '_') + '.json')); // same file name rule as server.js save()
+    if (!st) return fail('No session ' + id + '. Run: node ' + __filename + ' status');
+  } else {
+    const age = new Map(files.map(f => [f, fs.statSync(f).mtimeMs]));
+    files.sort((a, b) => age.get(b) - age.get(a));
+    for (const f of files) { const s = replay(f); if (s && samePath(s.meta.cwd, process.cwd())) { st = s; break; } }
+    st = st || replay(files[0]);
+    if (!st) return fail('Could not read ' + files[0]);
+  }
+  if (!st.missions.length) return fail('No mission in this session yet: Claude has not started building anything.');
+  const md = Core.missionReport(st, mission, { footer: cfg.summaryFooter });
+  if (!md) return fail('No mission ' + mission + ' in this session (it has ' + st.missions.length + ').');
+  process.stdout.write(md);
+}
+
 async function main() {
   const args = process.argv.slice(2);
+  const mi = args.indexOf('--mission');
+  const mission = mi >= 0 ? Number(args.splice(mi, 2)[1]) : undefined;
   const force = args.includes('--force');
   const [cmd = 'open', arg] = args.filter(a => a !== '--force');
   const base = `http://${cfg.host}:${cfg.port}/`;
@@ -70,6 +114,7 @@ async function main() {
     console.log('Cockpit server stopped.');
     return;
   }
+  if (cmd === 'summary') return summary(arg, mission);
   const h = await ensureServer();
   if (cmd === 'status') {
     const list = await call('GET', '/api/sessions');
@@ -106,7 +151,7 @@ async function main() {
     console.log('Demo finished.');
     return;
   }
-  console.log('Usage: node cli.js <open [sessionId] [--force] | status | stop | demo | url [sessionId]>');
+  console.log('Usage: node cli.js <open [sessionId] [--force] | status | stop | demo | url [sessionId] | summary [sessionId] [--mission N]>');
 }
 
 main().catch(e => { console.error('Cockpit: ' + e.message); process.exit(1); });

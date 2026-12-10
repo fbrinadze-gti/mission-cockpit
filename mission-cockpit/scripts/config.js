@@ -52,6 +52,8 @@ module.exports = {
   // never:      don't open; visit the URL yourself or run /cockpit
   open: process.env.COCKPIT_OPEN || file.open || 'first-task',
   noBrowser: process.env.COCKPIT_NO_BROWSER === '1' || file.noBrowser === true,
+  // End PR summaries (cli.js summary, COPY SUMMARY) with a "Tracked with Mission Cockpit" link.
+  summaryFooter: process.env.COCKPIT_SUMMARY_FOOTER !== '0' && file.summaryFooter !== false,
   retentionDays: Number(file.retentionDays || 14),
   idleShutdownHours: Number(file.idleShutdownHours || 8)
 };

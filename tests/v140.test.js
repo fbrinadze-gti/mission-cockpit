@@ -57,9 +57,7 @@ test('missing usage and unknown cost show a dash', () => {
 });
 
 test('footer can be turned off', () => {
-  const st = demoState();
-  assert.match(Core.missionReport(st, 1), /Tracked with \[Mission Cockpit\]\(https:\/\/github\.com\/fbrinadze-gti\/mission-cockpit\)/);
-  assert.doesNotMatch(Core.missionReport(st, 1, { footer: false }), /Tracked with/);
+  assert.doesNotMatch(Core.missionReport(demoState(), 1, { footer: false }), /Tracked with/); // the fixture pins the footer itself
 });
 
 test('agents belong to their own mission', () => {
@@ -118,6 +116,8 @@ test('cli summary prints the mission for a session id', () => {
   assert.equal(r.code, 0, r.out);
   assert.ok(r.out.startsWith('## Mission 1: Ship CSV export\n'), r.out);
   assert.match(r.out, /Tracked with/);
+  const off = cli(['summary', 'one'], { env: { COCKPIT_SUMMARY_FOOTER: '0' } });
+  assert.equal(off.out, r.out.replace(/\n<sub>Tracked with.*\n$/, '')); // same report, footer dropped
 });
 
 test('cli summary --mission picks that mission', () => {
@@ -149,11 +149,4 @@ test('cli summary explains what is missing', () => {
     assert.match(r.out, re);
     assert.doesNotMatch(r.out, /    at /);
   }
-});
-
-test('COCKPIT_SUMMARY_FOOTER=0 drops the footer', () => {
-  const r = cli(['summary', 'one'], { env: { COCKPIT_SUMMARY_FOOTER: '0' } });
-  assert.equal(r.code, 0, r.out);
-  assert.ok(r.out.startsWith('## Mission 1: Ship CSV export\n'), r.out);
-  assert.doesNotMatch(r.out, /Tracked with/);
 });

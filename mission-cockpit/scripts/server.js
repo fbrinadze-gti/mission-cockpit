@@ -21,8 +21,7 @@ const VERSION = cfg.version; // from plugin.json, so it can't drift again
 // Written to cfg.tokenFile only once this process owns the port, so a losing racer never overwrites it.
 const TOKEN = crypto.randomBytes(32).toString('hex');
 const WEB = path.join(__dirname, '..', 'web');
-const SESS_DIR = path.join(cfg.dir, 'sessions');
-fs.mkdirSync(SESS_DIR, { recursive: true });
+fs.mkdirSync(cfg.sessionsDir, { recursive: true });
 
 const sessions = new Map(); // id -> {id, events, state, clients:Set, openedAt}
 const hangarClients = new Set();
@@ -52,16 +51,15 @@ function listSessions() {
 function save(s) {
   clearTimeout(s.saveTimer);
   s.saveTimer = setTimeout(() => {
-    const safe = s.id.replace(/[^\w.-]/g, '_');
-    fs.writeFile(path.join(SESS_DIR, safe + '.json'), JSON.stringify({ id: s.id, events: s.events }), () => {});
+    fs.writeFile(cfg.sessionFile(s.id), JSON.stringify({ id: s.id, events: s.events }), () => {});
   }, 1000);
 }
 
 function load() {
   const cutoff = Date.now() - cfg.retentionDays * 864e5;
-  for (const f of fs.readdirSync(SESS_DIR)) {
+  for (const f of fs.readdirSync(cfg.sessionsDir)) {
     if (!f.endsWith('.json')) continue;
-    const p = path.join(SESS_DIR, f);
+    const p = path.join(cfg.sessionsDir, f);
     try {
       if (fs.statSync(p).mtimeMs < cutoff) { fs.unlinkSync(p); continue; }
       const data = JSON.parse(fs.readFileSync(p, 'utf8'));

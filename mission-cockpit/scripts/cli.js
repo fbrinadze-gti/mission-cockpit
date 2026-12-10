@@ -57,41 +57,39 @@ async function ensureServer() {
   throw new Error('cockpit server did not start, or could not prove it is the cockpit on port ' + cfg.port);
 }
 
-// A saved session file replayed into state, or null if it's missing or unreadable.
-function replay(file) {
-  try {
-    const st = Core.createState();
-    for (const ev of JSON.parse(fs.readFileSync(file, 'utf8')).events) Core.apply(st, ev);
-    return st;
-  } catch (_) { return null; }
+// The events of a saved session file, or null if it's missing or unreadable.
+function readEvents(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')).events; } catch (_) { return null; }
 }
-function real(p) { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } }
 function samePath(a, b) {
-  if (!a) return false;
-  const x = real(a), y = real(b);
-  return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
+  const norm = p => {
+    try { p = fs.realpathSync(p); } catch (_) { p = path.resolve(p); } // a folder that's gone still compares by name
+    return process.platform === 'win32' ? p.toLowerCase() : p;
+  };
+  return !!a && norm(a) === norm(b);
 }
 
 // Print a mission as Markdown for a PR body. Reads saved sessions from disk, so no server is needed.
 // With no id: the newest session started in this folder, else the newest session.
 function summary(id, mission) {
-  const dir = path.join(cfg.dir, 'sessions');
   const fail = msg => { console.log(msg); process.exitCode = 1; };
-  let files;
-  try { files = fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => path.join(dir, f)); }
-  catch (e) { if (e.code !== 'ENOENT') throw e; files = []; }
+  const dir = cfg.sessionsDir;
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => path.join(dir, f)) : [];
   if (!files.length) return fail('No saved sessions in ' + dir);
-  let st;
+  let events;
   if (id) {
-    st = replay(path.join(dir, id.replace(/[^\w.-]/g, '_') + '.json')); // same file name rule as server.js save()
-    if (!st) return fail('No session ' + id + '. Run: node ' + __filename + ' status');
+    events = readEvents(cfg.sessionFile(id));
+    if (!events) return fail('No session ' + id + '. Run: node ' + __filename + ' status');
   } else {
-    const age = new Map(files.map(f => [f, fs.statSync(f).mtimeMs]));
-    files.sort((a, b) => age.get(b) - age.get(a));
-    for (const f of files) { const s = replay(f); if (s && samePath(s.meta.cwd, process.cwd())) { st = s; break; } }
-    st = st || replay(files[0]);
-    if (!st) return fail('Could not read ' + files[0]);
+    files.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+    for (const f of files) {
+      const evs = readEvents(f), start = evs && evs.find(e => e.kind === 'session_start');
+      if (start && samePath(start.cwd, process.cwd())) { events = evs; break; }
+    }
+    events = events || readEvents(files[0]);
+    if (!events) return fail('Could not read ' + files[0]);
   }
+  const st = Core.replay(events);
   if (!st.missions.length) return fail('No mission in this session yet: Claude has not started building anything.');
   const md = Core.missionReport(st, mission, { footer: cfg.summaryFooter });
   if (!md) return fail('No mission ' + mission + ' in this session (it has ' + st.missions.length + ').');

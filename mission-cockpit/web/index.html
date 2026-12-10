@@ -262,17 +262,11 @@ var summaryFooter = true;    // server setting: end COPY SUMMARY with the "Track
 
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function now() { return Date.now(); }
-function pad(n) { return (n < 10 ? '0' : '') + n; }
-function dur(ms) {
-  if (ms == null || ms < 0) return '—';
-  var s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
-  return h ? h + 'h ' + pad(m) + 'm' : m ? m + 'm ' + pad(s % 60) + 's' : s + 's';
-}
+var pad = Core.pad, dur = Core.dur, compact = Core.compact;
 function clockStr(ms) { var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600); return 'T+' + (h ? pad(h) + ':' : '') + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); }
 function hhmmss(t) { var d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
 function ago(t) { var s = (now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; }
 function usageTxt(u) { return u ? ' · ' + compact(u.tokens) + (u.cost != null ? ' · $' + u.cost.toFixed(2) : '') : ''; }
-function compact(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
 function shortType(t) { t = String(t || 'agent').split(':').pop(); return t.toUpperCase().slice(0, 16); }
 function color(key) {
   if (key === 'main' || !key) return '#e6edf3';
@@ -643,7 +637,7 @@ function connectSession(id) {
   es.addEventListener('init', function (m) {
     var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false;
     if (/[?&]replay\b/.test(location.search)) return startReplay();
-    st = Core.createState(); d.events.forEach(function (ev) { Core.apply(st, ev); }); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
+    st = Core.replay(d.events); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
   });
   es.addEventListener('ev', function (m) { var ev = JSON.parse(m.data); recorded.push(ev); feed(ev); });
   es.addEventListener('focus', function () { sel = null; dirty = true; });

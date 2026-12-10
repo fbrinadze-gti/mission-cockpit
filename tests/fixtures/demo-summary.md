@@ -38,6 +38,6 @@
 - `src/styles/login.css`
 - `tests/passkey.e2e.ts`
 
-**Errors** 2 · **Context compactions** 1 · **Tokens** 601.5k · **Cost** $0.91 (API list prices)
+**Errors** 2 · **Context compactions** 1 · **Tokens** 602k · **Cost** $0.91 (API list prices)
 
 <sub>Tracked with [Mission Cockpit](https://github.com/fbrinadze-gti/mission-cockpit)</sub>

@@ -441,6 +441,9 @@
     };
   }
 
+  // A whole recorded event log as fresh state (the page on connect, `cli.js summary`).
+  function replay(events) { var st = createState(); events.forEach(function (ev) { apply(st, ev); }); return st; }
+
   function summary(st, m, now) {
     var ts = missionTasks(st, m == null ? st.mission : m);
     var s = { total: ts.length, done: 0, running: 0, blocked: 0, queued: 0, stalled: 0 };
@@ -461,17 +464,14 @@
   /* ---------- mission summary as Markdown, for a pull request (#18) ---------- */
   var REPO_URL = 'https://github.com/fbrinadze-gti/mission-cockpit';
   function mdCell(s, n) { return trunc(s, n).replace(/\|/g, '\\|'); }
-  function pad2(n) { return (n < 10 ? '0' : '') + n; }
-  function fmtDur(ms) {
-    var s = Math.max(0, Math.round(ms / 1000));
-    if (s < 60) return s + 's';
-    if (s < 3600) return Math.floor(s / 60) + 'm ' + pad2(s % 60) + 's';
-    return Math.floor(s / 3600) + 'h ' + pad2(Math.floor(s % 3600 / 60)) + 'm';
+  // Formatting shared with the page, so the cockpit and the PR text agree.
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function dur(ms) {
+    if (ms == null || ms < 0) return '—';
+    var s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+    return h ? h + 'h ' + pad(m) + 'm' : m ? m + 'm ' + pad(s % 60) + 's' : s + 's';
   }
-  function fmtTokens(n) {
-    function one(x, unit) { return x.toFixed(1).replace(/\.0$/, '') + unit; }
-    return n < 1000 ? String(n) : n < 1e6 ? one(n / 1000, 'k') : one(n / 1e6, 'M');
-  }
+  function compact(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
   function fmtCost(c) { return c == null ? '—' : '$' + c.toFixed(2); }
   function utcMinute(t) { return new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; }
   function statusWord(st, tk) {
@@ -487,11 +487,12 @@
 
   // Which agents count toward mission m: the rows of the summary's Agents table, in launch order.
   // Linked tasks decide; an agent never tied to a task falls back to the mission it was launched in.
+  function missionEnd(st, m) { var next = st.missions[m]; return next ? next.started : Infinity; }
   function missionAgents(st, m) {
-    var ms = st.missions[m - 1], next = st.missions[m], end = next ? next.started : Infinity, pre = m + ':';
+    var start = st.missions[m - 1].started, end = missionEnd(st, m), pre = m + ':';
     return st.agentOrder.map(function (k) { return st.agents[k]; }).filter(function (ag) {
       if (ag.tasks.length) return ag.tasks.some(function (key) { return key.indexOf(pre) === 0; });
-      return ag.launched >= ms.started && ag.launched < end;
+      return ag.launched >= start && ag.launched < end;
     });
   }
 
@@ -502,18 +503,18 @@
     m = m == null ? st.mission : m;
     var ms = st.missions[m - 1];
     if (!ms) return null;
-    var now = opts.now || Date.now(), next = st.missions[m], end = next ? next.started : Infinity;
+    var now = opts.now || Date.now(), end = missionEnd(st, m);
     var ts = missionTasks(st, m), done = 0, last = ms.started, files = {};
     var rows = ts.map(function (tk) {
       if (tk.status === 'completed') { done++; if (tk.done > last) last = tk.done; }
       Object.keys(tk.touched || {}).forEach(function (f) { if (tk.touched[f].edits > 0) files[f] = 1; });
-      var time = tk.started ? fmtDur((tk.done || now) - tk.started) : '—';
+      var time = tk.started ? dur((tk.done || now) - tk.started) : '—';
       return '| ' + tk.id + ' | ' + mdCell(tk.subject, 80) + ' | ' + statusWord(st, tk) + ' | ' + mdCell(agentName(st, tk), 24) + ' | ' + time + ' |';
     });
     var complete = ts.length > 0 && done === ts.length;
     var out = [
       '## Mission ' + m + ': ' + trunc(ms.label, 100), '',
-      '**Started** ' + utcMinute(ms.started) + ' · **Duration** ' + fmtDur((complete ? last : now) - ms.started) +
+      '**Started** ' + utcMinute(ms.started) + ' · **Duration** ' + dur((complete ? last : now) - ms.started) +
         ' · **Status** ' + (complete ? 'complete' : 'in progress') + ' (' + done + '/' + ts.length + ' tasks)', '',
       '### Tasks', '', '| # | Task | Status | Agent | Time |', '|---|---|---|---|---|'
     ].concat(rows);
@@ -521,7 +522,7 @@
     if (ags.length) {
       out.push('', '### Agents', '', '| Agent | Description | Tool calls | Tokens | Cost |', '|---|---|---|---|---|');
       ags.forEach(function (ag) {
-        out.push('| ' + mdCell(ag.type, 24) + ' | ' + mdCell(ag.desc, 60) + ' | ' + ag.tools + ' | ' + (ag.usage ? fmtTokens(ag.usage.tokens) : '—') + ' | ' + fmtCost(ag.usage && ag.usage.cost) + ' |');
+        out.push('| ' + mdCell(ag.type, 24) + ' | ' + mdCell(ag.desc, 60) + ' | ' + ag.tools + ' | ' + (ag.usage ? compact(ag.usage.tokens) : '—') + ' | ' + fmtCost(ag.usage && ag.usage.cost) + ' |');
       });
     }
     var fl = Object.keys(files).sort();
@@ -529,7 +530,7 @@
     var errs = 0, comps = 0;
     st.marks.forEach(function (k) { if (k.t >= ms.started && k.t < end) { if (k.kind === 'err') errs++; else if (k.kind === 'compact') comps++; } });
     var u = missionUsage(st, m);
-    out.push('', '**Errors** ' + errs + ' · **Context compactions** ' + comps + ' · **Tokens** ' + (u ? fmtTokens(u.tokens) : '—') + ' · **Cost** ' + fmtCost(u && u.cost) + ' (API list prices)');
+    out.push('', '**Errors** ' + errs + ' · **Context compactions** ' + comps + ' · **Tokens** ' + (u ? compact(u.tokens) : '—') + ' · **Cost** ' + fmtCost(u && u.cost) + ' (API list prices)');
     if (opts.footer !== false) out.push('', '<sub>Tracked with [Mission Cockpit](' + REPO_URL + ')</sub>');
     return out.join('\n') + '\n';
   }
@@ -628,5 +629,5 @@
   }
 
   return { createState: createState, apply: apply, summary: summary, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, missionUsage: missionUsage, missionReport: missionReport, forecast: forecast, demoScript: demoScript, trunc: trunc };
+    missionTasks: missionTasks, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

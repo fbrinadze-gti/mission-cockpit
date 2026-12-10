@@ -6,11 +6,10 @@
 //   node hook.js --tasks     sync hooks: session, prompt, task and agent events
 //   node hook.js --activity  async hook: every other tool call (the COMMS feed)
 'use strict';
-const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
 const crypto = require('crypto');
+const { setTimeout: sleep } = require('timers/promises');
 const cfg = require('./config');
 const { trunc } = require('../web/core.js');
 
@@ -167,8 +166,9 @@ function priceFor(model) {
   return PRICES[m] || null;
 }
 
+const subagentDir = transcriptPath => path.join(transcriptPath.replace(/\.jsonl$/, ''), 'subagents');
 function subagentTranscripts(transcriptPath) {
-  const sub = path.join(transcriptPath.replace(/\.jsonl$/, ''), 'subagents');
+  const sub = subagentDir(transcriptPath);
   if (!fs.existsSync(sub)) return [];
   return fs.readdirSync(sub).filter(f => f.endsWith('.jsonl')).map(f => path.join(sub, f));
 }
@@ -198,14 +198,12 @@ function readUsage(transcriptPath) {
   const per = new Map(); // agent id -> {id, tokens, cost}
   let priced = true;
   for (const [msg, agent] of byId.values()) {
-    const u = msg.usage, cc = u.cache_creation || {};
-    const w = u.cache_creation_input_tokens || 0, w1h = cc.ephemeral_1h_input_tokens || 0;
-    const tokens = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_input_tokens || 0) + w;
-    tot.input += u.input_tokens || 0; tot.output += u.output_tokens || 0;
-    tot.cacheRead += u.cache_read_input_tokens || 0; tot.cacheWrite += w;
+    const u = msg.usage, i = u.input_tokens || 0, o = u.output_tokens || 0, r = u.cache_read_input_tokens || 0;
+    const w = u.cache_creation_input_tokens || 0, w1h = (u.cache_creation || {}).ephemeral_1h_input_tokens || 0;
+    const tokens = i + o + r + w;
+    tot.input += i; tot.output += o; tot.cacheRead += r; tot.cacheWrite += w;
     const p = priceFor(msg.model);
-    const cost = p ? ((u.input_tokens || 0) * p[0] + (u.output_tokens || 0) * p[1] + (u.cache_read_input_tokens || 0) * p[2]
-      + (w - w1h) * p[0] * 1.25 + w1h * p[0] * 2) / 1e6 : null;
+    const cost = p ? (i * p[0] + o * p[1] + r * p[2] + (w - w1h) * p[0] * 1.25 + w1h * p[0] * 2) / 1e6 : null;
     if (cost == null) priced = false; else tot.cost += cost;
     if (agent) {
       const a = per.get(agent) || { id: agent, tokens: 0, cost: 0 };
@@ -217,43 +215,27 @@ function readUsage(transcriptPath) {
   tot.cost = priced ? Math.round(tot.cost * 10000) / 10000 : null;
   tot.agents = [...per.values()].map(a => {
     let desc = '';
-    try { desc = JSON.parse(fs.readFileSync(path.join(path.dirname(transcriptPath), path.basename(transcriptPath, '.jsonl'), 'subagents', 'agent-' + a.id + '.meta.json'), 'utf8')).description || ''; }
+    try { desc = JSON.parse(fs.readFileSync(path.join(subagentDir(transcriptPath), 'agent-' + a.id + '.meta.json'), 'utf8')).description || ''; }
     catch (e) { desc = ''; } // no meta file: match by id only
     return { id: a.id, desc, tokens: a.tokens, cost: a.cost == null ? null : Math.round(a.cost * 10000) / 10000 };
   });
   return tot;
 }
 
-function call(method, p, ev, auth) {
-  return new Promise((resolve, reject) => {
-    const body = ev ? JSON.stringify(ev) : '';
-    const req = http.request({ host: cfg.host, port: cfg.port, path: p, method, timeout: 1200,
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-cockpit': auth || '' } }, res => {
-      let d = '';
-      res.on('data', c => (d += c));
-      res.on('end', () => { try { resolve(JSON.parse(d)); } catch (_) { resolve({}); } });
-    });
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
-    req.end(body);
-  });
-}
+const TIMEOUT = 1200; // short: the hook has 4 s in all
+const call = (method, p, body, key) => cfg.call(method, p, body, key, TIMEOUT);
 
-// Prompts and commands only go to the port once it proves it holds our token: it must answer a
-// fresh nonce with HMAC(token, nonce). Anything else gets nothing. Connection errors still throw,
-// so the caller can start the server.
+// Prompts and commands only go to the port once it proves it holds our token (cfg.identify).
+// Anything else gets nothing. Connection errors still throw, so the caller can start the server.
 async function post(ev) {
-  const nonce = crypto.randomBytes(16).toString('hex');
-  const h = await call('GET', '/api/health?nonce=' + nonce);
-  if (h.app !== 'mission-cockpit') return {};
-  if (!h.proof) {
+  const { h, token, legacy } = await cfg.identify(TIMEOUT);
+  if (legacy) {
     // A cockpit from before 1.0.2 (no proofs). Ask it to stop so this version can take the port;
     // the request carries no data, so it's harmless if an impostor gets it. This event is dropped.
     await call('POST', '/api/shutdown', null, '1');
     return {};
   }
-  const token = cfg.readToken();
-  if (!token || !cfg.sameSecret(h.proof, cfg.proof(token, nonce))) return {};
+  if (!token) return {};
   if (cfg.isOlder(h.version, cfg.version)) {
     // Our own server, from an older plugin version: stop it and report the port as free, so
     // main() starts this version's server and delivers the event to it.
@@ -262,15 +244,6 @@ async function post(ev) {
   }
   return call('POST', '/api/event', ev, token);
 }
-
-function startServer() {
-  let out = 'ignore';
-  try { fs.mkdirSync(cfg.dir, { recursive: true }); out = fs.openSync(path.join(cfg.dir, 'server.log'), 'a'); } catch (_) {}
-  const child = spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, stdio: ['ignore', out, out], windowsHide: true });
-  child.unref();
-}
-
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function main() {
   let raw = '';
@@ -288,10 +261,10 @@ async function main() {
   try { res = await post(ev); }
   catch (e) {
     if (e.code !== 'ECONNREFUSED') return done();
-    startServer();
+    cfg.startServer();
     for (let i = 0; i < 15 && !res; i++) {
       await sleep(150);
-      if (i === 7) startServer(); // the port may have been held by a server that was shutting down
+      if (i === 7) cfg.startServer(); // the port may have been held by a server that was shutting down
       try { res = await post(ev); } catch (_) {}
     }
   }

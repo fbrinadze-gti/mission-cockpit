@@ -219,15 +219,8 @@ It only opens while there is active work (see above), so a quick question with n
 
 ## Roadmap
 
-Ideas for future versions. [Pick one up](CONTRIBUTING.md)!
+Ideas for future versions ([CHANGELOG](CHANGELOG.md) has what's shipped). [Pick one up](CONTRIBUTING.md)!
 
-- [x] Critical-path highlight and an estimated finish time per mission (1.2.0)
-- [x] Token and cost per agent (1.2.0)
-- [x] Click a task to see the files it touched (1.2.0)
-- [x] Light theme (1.2.0)
-- [x] Open only while there is active work; favicon; launch-board animations (1.3.0)
-- [x] Export a mission as Markdown for a pull request (1.4.0)
-- [x] Flag agents going in circles; budgets per mission (1.5.0)
 - [ ] Replay speed control
 - [ ] Desktop notifications when a task gets blocked or a mission finishes
 - [ ] Gamification of the page

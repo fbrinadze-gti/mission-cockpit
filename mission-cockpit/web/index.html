@@ -284,11 +284,13 @@ var coreOpts = {};           // server settings: loop thresholds and the budget 
 
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function now() { return Date.now(); }
-var pad = Core.pad, dur = Core.dur, compact = Core.compact;
+var pad = Core.pad, dur = Core.dur, compact = Core.compact, money = Core.fmtCost;
+// Rewrite an element only when its HTML changes, so a hover or a click on it isn't lost mid-render.
+function put(el, html) { if (el._html !== html) { el._html = html; el.innerHTML = html; } }
 function clockStr(ms) { var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600); return 'T+' + (h ? pad(h) + ':' : '') + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); }
 function hhmmss(t) { var d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
 function ago(t) { var s = (now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; }
-function usageTxt(u) { return u ? ' · ' + compact(u.tokens) + (u.cost != null ? ' · $' + u.cost.toFixed(2) : '') : ''; }
+function usageTxt(u) { return u ? ' · ' + compact(u.tokens) + (u.cost != null ? ' · ' + money(u.cost) : '') : ''; }
 function shortType(t) { t = String(t || 'agent').split(':').pop(); return t.toUpperCase().slice(0, 16); }
 function color(key) {
   if (key === 'main' || !key) return '#e6edf3';
@@ -333,7 +335,7 @@ function renderTop() {
         '"><span class="n">' + (ms === 'done' ? '✓ ' : ms === 'live' ? '🚀 ' : '') + 'M' + mm.n + '</span>' + esc(Core.trunc(mm.label, 46)) + ' · ' + sum.done + '/' + sum.total + '</button>';
     });
   }
-  $('missions').innerHTML = tabs;
+  put($('missions'), tabs);
 
   var k = Core.summary(st, curMission());
   $('k-total').textContent = k.total; $('k-done').textContent = k.done; $('k-run').textContent = k.running;
@@ -342,14 +344,11 @@ function renderTop() {
   $('k-usage').textContent = k.usage ? usageTxt(k.usage).slice(3) : '—';
   renderBudget();
   var T = Math.max(1, k.total);
-  $('progress').innerHTML = '<i style="width:' + (k.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (k.running / T * 100) + '%;background:var(--amber)"></i><i style="width:' + (k.blocked / T * 100) + '%;background:var(--red);opacity:.6"></i>';
+  put($('progress'), '<i style="width:' + (k.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (k.running / T * 100) + '%;background:var(--amber)"></i><i style="width:' + (k.blocked / T * 100) + '%;background:var(--red);opacity:.6"></i>');
 }
 /* ---------- budget (#16): meter for the mission on screen, and a form to set it ---------- */
 var budgetEdit = 0; // the mission whose form is open; the form is left alone while the operator types
-var budgetSig = ''; // what the cell shows: rewritten only on change, so ✎ isn't replaced mid-click
 function canEditBudget() { return !demo && !!sessionId && st.mission > 0; }
-function money(c) { return '$' + c.toFixed(2); }
-function setBudgetCell(html) { if (html !== budgetSig) { budgetSig = html; $('k-budget').innerHTML = html; } }
 function renderBudget() {
   var m = curMission(), b = m ? Core.budgetStatus(st, m) : null, cell = $('k-budget-cell');
   $('kpis').className = b || canEditBudget() ? '' : 'nobudget';
@@ -357,22 +356,22 @@ function renderBudget() {
   if (budgetEdit) return;
   cell.className = 'kpi' + (b ? ' ' + b.level : '');
   var edit = canEditBudget() ? '<button class="edit" id="budget-edit" title="Set this mission\'s budget">✎</button>' : '';
-  if (!b) { cell.title = 'No budget for this mission. ✎ sets one: a cost, a token count, or both.'; return setBudgetCell('<div class="bt">no budget ' + edit + '</div>'); }
+  if (!b) { cell.title = 'No budget for this mission. ✎ sets one: a cost, a token count, or both.'; return put($('k-budget'), '<div class="bt">no budget ' + edit + '</div>'); }
   var pct = Math.floor(b.ratio * 100 + 1e-9), parts = [];
   if (b.cost != null) parts.push(b.costUnknown ? 'cost unknown (no price for this model), limit ' + money(b.cost) : money(b.usedCost) + ' of ' + money(b.cost));
   if (b.tokens != null) parts.push(compact(b.usedTokens) + ' of ' + compact(b.tokens) + ' tokens');
   cell.title = 'Mission ' + m + ' budget' + (b.source === 'default' ? ' (from settings)' : ' (set here)') + ': ' + parts.join(' · ') +
     '. Amber from ' + Math.round(st.opts.warnAt * 100) + '%, red over it. Checked each time Claude stops.';
   var txt = b.costUnknown && b.tokens == null ? 'cost unknown' : pct + '% of ' + (b.byCost || b.tokens == null ? money(b.cost) : compact(b.tokens) + ' tokens');
-  setBudgetCell('<div class="bm"><i style="width:' + Math.min(100, pct) + '%"></i></div><div class="bt">' + esc(txt) + ' ' + edit + '</div>');
+  put($('k-budget'), '<div class="bm"><i style="width:' + Math.min(100, pct) + '%"></i></div><div class="bt">' + esc(txt) + ' ' + edit + '</div>');
 }
 function openBudgetForm() {
   var m = curMission(), b = Core.budgetStatus(st, m);
-  budgetEdit = m; budgetSig = '';
+  budgetEdit = m;
   $('k-budget-cell').className = 'kpi';
-  $('k-budget').innerHTML = '<form id="bform"><input id="b-cost" type="number" min="0.01" max="100000" step="0.01" placeholder="$" title="Dollars, at API list prices" value="' + (b && b.cost != null ? b.cost : '') + '">' +
+  put($('k-budget'), '<form id="bform"><input id="b-cost" type="number" min="0.01" max="100000" step="0.01" placeholder="$" title="Dollars, at API list prices" value="' + (b && b.cost != null ? b.cost : '') + '">' +
     '<input id="b-tokens" type="number" min="1" step="1" placeholder="tokens" title="Tokens, cache included" value="' + (b && b.tokens != null ? b.tokens : '') + '">' +
-    '<button class="btn" type="submit">SET</button><button class="btn" type="button" id="b-clear">CLEAR</button><button class="btn" type="button" id="b-cancel" title="Cancel">✕</button><div class="err" id="b-err"></div></form>';
+    '<button class="btn" type="submit">SET</button><button class="btn" type="button" id="b-clear">CLEAR</button><button class="btn" type="button" id="b-cancel" title="Cancel">✕</button><div class="err" id="b-err"></div></form>');
   $('b-cost').focus();
 }
 // The budget comes back on the stream like any event, so the page changes nothing itself.
@@ -414,7 +413,7 @@ function renderGantt() {
   var m = curMission();
   var tasks = Core.missionTasks(st, m);
   if (!tasks.length) {
-    svg.setAttribute('width', 0); svg.setAttribute('height', 0); svg.innerHTML = '';
+    svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, '');
     $('eta').textContent = '—';
     if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', '<div class="empty"><b>NO FLIGHT PLAN FILED</b>Waiting for Claude to break the work into tasks…</div>');
     return;
@@ -439,7 +438,6 @@ function renderGantt() {
   var out = [];
   out.push('<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,.16)" stroke-width="2"/></pattern>' +
     '<pattern id="hatchA" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,179,71,.35)" stroke-width="2"/></pattern>' +
-    '<marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="context-stroke"/></marker>' +
     '<marker id="arrA" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#ffb347"/></marker>' +
     '<marker id="arrG" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2c6e4f"/></marker></defs>');
 
@@ -516,12 +514,14 @@ function renderGantt() {
   // a budget crossing (hollow square: amber at the heads-up, red over), context compaction (violet diamond)
   st.marks.forEach(function (mk) {
     if (mk.t < t0 || mk.t > t1) return;
-    var xm = X(mk.t), c = mk.kind === 'err' || (mk.kind === 'budget' && mk.level === 'over') ? '#ff5d5d' : mk.kind === 'loop' || mk.kind === 'budget' ? '#ffb347' : '#a78bfa';
-    out.push('<g class="mark"><title>' + esc(hhmmss(mk.t) + '  ' + mk.text) + '</title>' +
-      '<line x1="' + xm + '" y1="' + (top - 6) + '" x2="' + xm + '" y2="' + H + '" stroke="' + c + '" stroke-opacity=".35"' + (mk.kind === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' +
-      (mk.kind === 'err' ? '<path d="M' + (xm - 4) + ',' + (top - 12) + ' l4,6 l4,-6 z" fill="' + c + '"/>'
-        : mk.kind === 'loop' ? '<circle cx="' + xm + '" cy="' + (top - 9.5) + '" r="4" fill="' + c + '"/>'
-        : mk.kind === 'budget' ? '<rect x="' + (xm - 3.5) + '" y="' + (top - 13) + '" width="7" height="7" fill="none" stroke="' + c + '" stroke-width="2"/>' : '<rect x="' + (xm - 3.5) + '" y="' + (top - 13) + '" width="7" height="7" fill="' + c + '" transform="rotate(45 ' + xm + ' ' + (top - 9.5) + ')"/>') + '</g>');
+    var k = mk.kind, xm = X(mk.t), cy = top - 9.5, sq = '<rect x="' + (xm - 3.5) + '" y="' + (top - 13) + '" width="7" height="7" ';
+    var c = k === 'err' || mk.level === 'over' ? '#ff5d5d' : k === 'compact' ? '#a78bfa' : '#ffb347'; // only budget marks carry a level
+    var shape = k === 'err' ? '<path d="M' + (xm - 4) + ',' + (top - 12) + ' l4,6 l4,-6 z" fill="' + c + '"/>'
+      : k === 'loop' ? '<circle cx="' + xm + '" cy="' + cy + '" r="4" fill="' + c + '"/>'
+      : k === 'budget' ? sq + 'fill="none" stroke="' + c + '" stroke-width="2"/>'
+      : sq + 'fill="' + c + '" transform="rotate(45 ' + xm + ' ' + cy + ')"/>';
+    out.push('<g class="mark"><title>' + esc(hhmmss(mk.t) + '  ' + mk.text) + '</title><line x1="' + xm + '" y1="' + (top - 6) + '" x2="' + xm + '" y2="' + H +
+      '" stroke="' + c + '" stroke-opacity=".35"' + (k === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' + shape + '</g>');
   });
 
   // now line
@@ -530,7 +530,7 @@ function renderGantt() {
   out.push('<rect x="' + (xn2 - 16) + '" y="' + (top - 16) + '" width="32" height="12" fill="#4fd1ff"/><text x="' + xn2 + '" y="' + (top - 7) + '" text-anchor="middle" fill="#03121a" font-size="9" font-weight="700" letter-spacing="1">NOW</text>');
 
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-  svg.innerHTML = th(out.join(''));
+  put(svg, th(out.join('')));
   lastSch = sch;
   if (pinned && st.tasks[pinned]) tip.innerHTML = taskTip(st.tasks[pinned], true); // live while open
   $('eta').textContent = fc.eta == null ? 'DONE' : '≈ ' + hhmmss(fc.eta).slice(0, 5) + ' (in ' + dur(Math.max(0, fc.eta - t)) + ')';
@@ -624,7 +624,7 @@ function renderAgents() {
       (a.tools ? '<span class="chip">' + a.tools + ' calls' + usageTxt(a.usage) + '</span>' : a.usage ? '<span class="chip">' + usageTxt(a.usage).slice(3) + '</span>' : '') + '</div></div>');
   });
   if (!keys.length) html.push('<div class="empty" style="padding:24px 10px">NO AGENTS DEPLOYED<br>sub-agents appear here when Claude delegates</div>');
-  $('agents').innerHTML = th(html.join(''));
+  put($('agents'), th(html.join('')));
 }
 $('agents').addEventListener('mouseover', function (e) {
   var c = e.target.closest('[data-agent]'); var k = c && c.getAttribute('data-agent');
@@ -715,15 +715,13 @@ var Launch = (function () {
 /* ---------- notice: a newer session to follow, or this one has ended (#24) ---------- */
 // The server sends 'next' instead of opening another window. Only a page left on an ended
 // session gets auto: true and moves; the others (and the hangar) are offered a link.
-var openMode = 'first-task', offer = null, noticeSig = null;
+var openMode = 'first-task', offer = null;
 function renderNotice() {
   var html = '';
   if (offer) html = 'NEW SESSION · ' + esc((offer.project || 'SESSION').toUpperCase() + ' — ' + Core.trunc(offer.label || offer.id, 50)) +
     ' <a class="btn" href="/s/' + encodeURIComponent(offer.id) + '">FOLLOW IT →</a><button class="btn" id="notice-x" title="Dismiss">✕</button>';
   else if (!demo && !hangarMode && st.meta.status === 'ended') html = 'SESSION ENDED · ' + (openMode === 'never' ? 'You can close this window.' : 'This window switches to your next session.');
-  if (html === noticeSig) return;
-  noticeSig = html;
-  var n = $('notice'); n.innerHTML = html; n.style.display = html ? 'flex' : 'none';
+  var n = $('notice'); put(n, html); n.style.display = html ? 'flex' : 'none';
 }
 $('notice').addEventListener('click', function (e) { if (e.target.id === 'notice-x') { offer = null; renderNotice(); } });
 function onNext(m, mayFollow) {
@@ -746,7 +744,7 @@ function connectSession(id) {
   es = new EventSource('/api/s/' + encodeURIComponent(id) + '/stream');
   es.addEventListener('init', function (m) {
     var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false; openMode = d.open || openMode;
-    coreOpts = { loop: d.loop, warnAt: d.warnAt };
+    coreOpts = d.opts;
     if (/[?&]replay\b/.test(location.search)) return startReplay();
     st = Core.replay(d.events, coreOpts); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
   });
@@ -860,7 +858,7 @@ function boot() {
     if (!m) return hangar();
     connectSession(decodeURIComponent(m[1]));
     function loadPicker() { fetch('/api/sessions').then(function (r) { return r.json(); }).then(fillPicker).catch(function () {}); }
-    loadPicker(); setInterval(loadPicker, 15000);
+    loadPicker(); setInterval(function () { if (!document.hidden) loadPicker(); }, 15000);
   }).catch(function () { clearTimeout(to); startDemo(); });
 }
 boot();

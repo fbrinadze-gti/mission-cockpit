@@ -5,18 +5,11 @@ description: Live mission-control page for Claude Code work - a Gantt of tasks w
 
 # Cockpit
 
-A local web page that shows what Claude Code is doing, like a command-and-control screen:
-
-- **Flight plan**: every task as a Gantt bar on a live timeline, with arrows for dependencies, a NOW line, and forecast bars for work not started yet. Blocked tasks are outlined in red.
-- **Crew**: the main agent and every sub-agent, what task each one is on, how long it has run, and its last action.
-- **Comms**: a live feed of prompts, task changes, agent launches and tool calls.
-- **Missions**: each feature you build in a session is a mission, with its own tab: ✓ when every task is done, 🚀 for the one in flight.
+A local web page that shows what Claude Code is doing: every task on a live Gantt with its dependencies (flight plan), the main agent and its sub-agents (crew), a live feed (comms), and a tab per feature (missions).
 
 ## How it opens (you do not need to do anything)
 
-This plugin's hooks send every session, task, agent and tool event to a small server on `http://127.0.0.1:47777`. When Claude starts building (the first task or agent of a new feature), the server opens the session's page in the browser. Each Claude Code session gets its own page (`/s/<session-id>`). If the page is already open, it switches to the new mission instead of opening another tab. When a new session starts while a cockpit page is open on another one, no new window opens: a page whose session has ended moves to the new session, and any other page offers a link to it. The hook then reports "the open page switched to this session" or "offers a link". All sessions are listed at `http://127.0.0.1:47777/`.
-
-The page only ever opens while there is active work: a running sub-agent, or a pending or in-progress task in the current feature, with activity in the last 10 minutes. **Do not run `cli.js open` just because this skill loaded.** Run it only when the user asks for the cockpit.
+The plugin's hooks send session, task, agent and tool events to a server on `http://127.0.0.1:47777`. When Claude starts building (the first task or agent of a new feature, with activity in the last 10 minutes), the server opens that session's page, `/s/<session-id>`, or reuses a cockpit page that's already open. `http://127.0.0.1:47777/` lists every session. **Do not run `cli.js open` just because this skill loaded.** Run it only when the user asks for the cockpit.
 
 ## Plan so the cockpit is useful
 
@@ -46,18 +39,16 @@ Report the URL it prints. If it says there is no active work, tell the user that
 
 ## Settings
 
-Environment variables, or `~/.claude/cockpit/config.json` with the same keys in lower camel case:
+Environment variables, or `~/.claude/cockpit/config.json` with the same keys in lower camel case. They're read when the server starts, so after the user changes one, stop the cockpit (table above).
 
 - `COCKPIT_OPEN` = `first-task` (default), `session` (open on every session start) or `never`
 - `COCKPIT_PORT` = port number (default 47777)
 - `COCKPIT_NO_BROWSER=1` never launches a browser; the page still works at the URL
 - `COCKPIT_DISABLE=1` turns the hooks off for one session
 - `COCKPIT_SUMMARY_FOOTER=0` drops the "Tracked with Mission Cockpit" line from PR summaries
-- `COCKPIT_BUDGET_COST` / `COCKPIT_BUDGET_TOKENS` = a default budget (dollars / tokens) for every new mission. In `config.json` these are `budget.missionCost` and `budget.missionTokens`, with `budget.warnAt` (default 0.8) for the amber line, and `loop` holds the loop thresholds (`edits` 6 in `editMinutes` 10, `fails` 3, `repeats` 4)
+- `COCKPIT_BUDGET_COST` / `COCKPIT_BUDGET_TOKENS` = a default budget (dollars / tokens) for every new mission. `config.json` also takes `budget.warnAt` (default 0.8) and the `loop` thresholds; see `<base>/../../README.md`.
 
-The budget can be set or cleared from the page (✎ in the Budget box). When a turn crosses the warning line (80% by default) or the budget itself, the Stop hook shows the user a one-line "Cockpit: mission N …" note in Claude Code (you don't receive it). A budget warns but never stops work. Settings are read when the server starts, so after the user changes them, stop the cockpit (see the table above).
-
-Session history is kept in `~/.claude/cockpit/sessions/` for 14 days. The server listens on 127.0.0.1 only, accepts events only with its per-run token (`~/.claude/cockpit/token`), apart from budget changes from the cockpit page itself, masks obvious secrets in shell commands, and shuts itself down after 8 quiet hours.
+A budget can also be set from the page (✎ in the Budget box). When a turn crosses 80% or the budget, the user sees a one-line note in Claude Code; you don't receive it, and a budget never stops work. Session history is in `~/.claude/cockpit/sessions/` for 14 days.
 
 ## Troubleshooting
 

@@ -36,7 +36,6 @@
       tools: 0,
       files: {},
       nextAuto: 1,
-      launchSeq: 0,
       marks: [],           // [{t, kind:'err'|'compact', text}] drawn on the Gantt time axis
       waiting: null,       // {t, text} while Claude waits on the operator
       usage: null,         // session totals so far: {input, output, cacheRead, cacheWrite, cost}
@@ -189,12 +188,21 @@
     if (!tk.agentKey) tk.agentKey = ag.key;
   }
 
-  function newAgent(st, key, t, type, desc, parent) {
+  function newAgent(st, t, type, desc, parent) {
+    var idx = st.agentOrder.length, key = 'A' + (idx + 1);
     var ag = { key: key, realId: null, type: type || 'agent', desc: desc || type || 'agent', status: 'running', launched: t, started: t, stopped: null,
-      tools: 0, lastTool: null, tasks: [], parent: parent || 'main', bg: false, idx: st.agentOrder.length };
+      tools: 0, lastTool: null, tasks: [], parent: parent || 'main', bg: false, idx: idx };
     st.agents[key] = ag;
     st.agentOrder.push(key);
     return ag;
+  }
+
+  // An agent finishing: its status, end time and a Comms line; a failure is marked on the time axis too.
+  function endAgent(st, t, ag, failed, error) {
+    ag.status = failed ? 'failed' : 'done'; ag.stopped = t;
+    if (!failed) return pushLog(st, t, ag.key, 'agent', 'RETURN ' + ag.type.toUpperCase() + ' — ' + trunc(ag.desc, 80));
+    pushLog(st, t, ag.key, 'err', 'FAILED ' + ag.type.toUpperCase() + ' — ' + trunc(error || ag.desc, 100));
+    pushMark(st, t, 'err', ag.type + ' failed: ' + trunc(error || ag.desc, 100));
   }
 
   // The folder's name, except that <repo>/.claude/worktrees/<name>[/...] (a worktree session or a
@@ -218,7 +226,7 @@
   function claim(st, t, id, type) {
     var free = st.agentOrder.map(function (k) { return st.agents[k]; }).filter(function (a) { return !a.realId && a.status === 'running'; });
     var match = free.filter(function (a) { return !type || a.type === type; })[0] || free[0];
-    if (!match) { st.launchSeq += 1; match = newAgent(st, 'A' + st.launchSeq, t, type, type, 'main'); }
+    if (!match) match = newAgent(st, t, type, type, 'main');
     match.realId = id;
     if (id) st.realIds[id] = match.key;
   }
@@ -241,12 +249,16 @@
     if (prev) claim(st, t, prev, row.type);
   }
 
+  // Every event kind apply() handles. The server refuses anything else, so a stored log only holds these.
+  var KINDS = ['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
+    'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start', 'budget'];
   var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, budget: 1 };
   var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
 
   function apply(st, ev) {
     var t = ev.t || Date.now();
     var who = agentKeyFor(st, ev.agent) || 'main';
+    st.rise = null; // set by budgetLevel when this event raises a mission's budget level
     st.meta.started = st.meta.started || t;
     if (ev.kind !== 'budget') st.meta.last = t; // setting a budget later is not work: the timeline end stays put
     // Any sign of work clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
@@ -257,7 +269,7 @@
         if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = projectName(ev.cwd); }
         if (ev.branch) st.meta.branch = ev.branch;
         // A new start (e.g. a resumed session) lifts "ended"; isActive would otherwise refuse it for good.
-        st.meta.status = ev.status === 'ended' ? 'ended' : 'active';
+        st.meta.status = 'active';
         pushLog(st, t, 'main', 'sys', 'SESSION ' + (ev.source || 'start').toUpperCase() + (st.meta.project ? ' — ' + st.meta.project : '') + (ev.branch ? ' @ ' + ev.branch : ''));
         break;
       }
@@ -314,8 +326,7 @@
       }
       case 'agent_launch': {
         if (st.mission === 0) startMission(st, t);
-        st.launchSeq += 1;
-        var ag = newAgent(st, 'A' + st.launchSeq, t, ev.type, ev.desc, who);
+        var ag = newAgent(st, t, ev.type, ev.desc, who);
         ag.bg = !!ev.bg;
         var text = (ev.desc || '') + ' ' + (ev.prompt || '');
         var mt; TASK_REF.lastIndex = 0;
@@ -334,8 +345,7 @@
         if (sk) for (var oid in st.openTools) if (st.openTools[oid].who === sk) delete st.openTools[oid];
         if (sk) {
           loopReset(st, t, sk);
-          var sa = st.agents[sk];
-          if (sa.status !== 'done') { sa.status = 'done'; sa.stopped = t; pushLog(st, t, sk, 'agent', 'RETURN ' + sa.type.toUpperCase() + ' — ' + trunc(sa.desc, 80)); }
+          if (st.agents[sk].status !== 'done') endAgent(st, t, st.agents[sk]);
         }
         break;
       }
@@ -345,12 +355,8 @@
         for (var r = st.agentOrder.length - 1; r >= 0; r--) {
           var ra = st.agents[st.agentOrder[r]];
           if (ra.status === 'running' && (!ev.desc || ra.desc === ev.desc)) {
-            ra.status = ev.ok === false ? 'failed' : 'done'; ra.stopped = t;
             loopReset(st, t, ra.key);
-            if (ev.ok === false) {
-              pushLog(st, t, ra.key, 'err', 'FAILED ' + ra.type.toUpperCase() + ' — ' + trunc(ev.error || ra.desc, 100));
-              pushMark(st, t, 'err', ra.type + ' failed: ' + trunc(ev.error || ra.desc, 100));
-            } else pushLog(st, t, ra.key, 'agent', 'RETURN ' + ra.type.toUpperCase() + ' — ' + trunc(ra.desc, 80));
+            endAgent(st, t, ra, ev.ok === false, ev.error);
             break;
           }
         }
@@ -593,6 +599,7 @@
       var note = budgetNote(st, n);
       pushLog(st, t, 'main', 'warn', (lv === 'over' ? 'OVER BUDGET — ' : 'BUDGET WARNING — ') + note);
       pushMark(st, t, 'budget', note, lv);
+      st.rise = { mission: n, level: lv };
     }
     ms.budgetLevel = lv;
   }
@@ -607,7 +614,6 @@
       else s.queued++;
     });
     s.agentsActive = st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; }).length;
-    s.agentsTotal = st.agentOrder.length;
     s.tools = st.tools;
     s.files = Object.keys(st.files).length;
     s.usage = missionUsage(st, m);
@@ -791,6 +797,6 @@
     return E;
   }
 
-  return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

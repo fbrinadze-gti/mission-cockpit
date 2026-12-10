@@ -3,6 +3,7 @@
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
 const crypto = require('crypto');
 
 const dir = process.env.COCKPIT_DIR || path.join(os.homedir(), '.claude', 'cockpit');
@@ -45,8 +46,39 @@ function isOlder(a, b) {
   return false;
 }
 
+// Talking to the local server, for hook.js and cli.js.
+const host = '127.0.0.1';
+function pageUrl(id) { return `http://${host}:${port}/` + (id ? 's/' + encodeURIComponent(id) : ''); }
+// A JSON request; {} when the reply isn't JSON. Connection errors reject.
+function call(method, p, body, key = '', timeout = 2000) {
+  return new Promise((resolve, reject) => {
+    const data = body ? JSON.stringify(body) : '';
+    const req = http.request({ host, port, path: p, method, timeout,
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'x-cockpit': key } }, res => {
+      let d = ''; res.on('data', c => (d += c)); res.on('end', () => { try { resolve(JSON.parse(d) || {}); } catch (_) { resolve({}); } });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+    req.end(data);
+  });
+}
+// Ask the port who it is. token is set only if it answered a fresh nonce with HMAC(token, nonce);
+// legacy means a cockpit from before 1.0.2, which has no proofs.
+async function identify(timeout) {
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const h = await call('GET', '/api/health?nonce=' + nonce, null, '', timeout);
+  const token = readToken(), ours = h.app === 'mission-cockpit';
+  return { h, token: ours && token && sameSecret(h.proof, proof(token, nonce)) ? token : null, legacy: ours && !h.proof };
+}
+// Start the server detached, logging to server.log (or nowhere if that can't be opened).
+function startServer() {
+  let out;
+  try { fs.mkdirSync(dir, { recursive: true }); out = fs.openSync(path.join(dir, 'server.log'), 'a'); } catch (_) { out = 'ignore'; }
+  require('child_process').spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
+}
+
 // Budget per mission (#16): a positive number, or null for none. The environment wins over the file.
-const positive = v => (typeof v === 'number' && isFinite(v) && v > 0 ? v : null);
+const { posNum: positive } = require('../web/core.js');
 const fromEnv = v => (v == null || String(v).trim() === '' ? null : positive(Number(v)));
 function budgetSettings(f, env) {
   const b = (f && f.budget) || {};
@@ -63,15 +95,15 @@ function loopSettings(f) {
   if (positive(l.editMinutes)) out.editMinutes = l.editMinutes;
   return out;
 }
+const budget = budgetSettings(file, process.env);
 
 module.exports = {
   dir, sessionsDir, sessionFile,
-  budgetSettings, loopSettings,
-  budget: budgetSettings(file, process.env),
-  loop: loopSettings(file),
+  budgetSettings, loopSettings, budget,
+  // core.js options from the settings: the server's sessions, the page (sent in init) and cli summary.
+  coreOpts: { loop: loopSettings(file), warnAt: budget.warnAt },
   version, isOlder,
-  host: '127.0.0.1',
-  port,
+  host, port, pageUrl, call, identify, startServer,
   tokenFile, readToken, proof, sameSecret, allowedHosts,
   // first-task: open when Claude starts building (first task or agent of a feature)
   // session:    open as soon as a Claude Code session starts

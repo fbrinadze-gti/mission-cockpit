@@ -2,46 +2,22 @@
 // Cockpit control:  node cli.js <open [sessionId] [--force] | status | stop | demo | url | summary [sessionId] [--mission N]>
 'use strict';
 const fs = require('fs');
-const http = require('http');
 const path = require('path');
-const { spawn } = require('child_process');
-const crypto = require('crypto');
+const { setTimeout: sleep } = require('timers/promises');
 const cfg = require('./config');
 const Core = require('../web/core.js');
 
 let auth = ''; // the token, once the server has proved it holds it
-
-function call(method, p, body, key = auth) {
-  return new Promise((resolve, reject) => {
-    const data = body ? JSON.stringify(body) : '';
-    const req = http.request({ host: cfg.host, port: cfg.port, path: p, method, timeout: 2000,
-      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'x-cockpit': key } }, res => {
-      let d = ''; res.on('data', c => (d += c)); res.on('end', () => { try { resolve(JSON.parse(d)); } catch (_) { resolve(d); } });
-    });
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
-    req.end(data);
-  });
-}
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-
-// Ask the port who it is. token is set only if the server answered our nonce with HMAC(token, nonce).
-async function identify() {
-  const nonce = crypto.randomBytes(16).toString('hex');
-  const h = (await call('GET', '/api/health?nonce=' + nonce, null, '')) || {};
-  const token = cfg.readToken();
-  const ok = h.app === 'mission-cockpit' && token && cfg.sameSecret(h.proof, cfg.proof(token, nonce));
-  return { h, token: ok ? token : null, legacy: h.app === 'mission-cockpit' && !h.proof };
-}
+const call = (method, p, body, key = auth) => cfg.call(method, p, body, key);
 
 async function ensureServer() {
   let spawnedAt = -99;
   for (let i = 0; i < 30; i++) {
     let id;
-    try { id = await identify(); }
+    try { id = await cfg.identify(); }
     catch (e) {
       if (e.code !== 'ECONNREFUSED') throw e;
-      if (i - spawnedAt > 8) { spawnedAt = i; spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); }
+      if (i - spawnedAt > 8) { spawnedAt = i; cfg.startServer(); }
       await sleep(150); continue;
     }
     if (id.token && cfg.isOlder(id.h.version, cfg.version)) {
@@ -90,7 +66,7 @@ function summary(id, mission) {
     events = events || readEvents(files[0]);
     if (!events) return fail('Could not read ' + files[0]);
   }
-  const st = Core.replay(events);
+  const st = Core.replay(events, cfg.coreOpts);
   if (!st.missions.length) return fail('No mission in this session yet: Claude has not started building anything.');
   const md = Core.missionReport(st, mission, { footer: cfg.summaryFooter });
   if (!md) return fail('No mission ' + mission + ' in this session (it has ' + st.missions.length + ').');
@@ -103,11 +79,10 @@ async function main() {
   const mission = mi >= 0 ? Number(args.splice(mi, 2)[1]) : undefined;
   const force = args.includes('--force');
   const [cmd = 'open', arg] = args.filter(a => a !== '--force');
-  const base = `http://${cfg.host}:${cfg.port}/`;
-  if (cmd === 'url') { console.log(arg ? base + 's/' + encodeURIComponent(arg) : base); return; }
+  if (cmd === 'url') { console.log(cfg.pageUrl(arg)); return; }
   if (cmd === 'stop') {
     let id;
-    try { id = await identify(); } catch (_) { console.log('Cockpit server was not running.'); return; }
+    try { id = await cfg.identify(); } catch (_) { console.log('Cockpit server was not running.'); return; }
     if (!id.token && !id.legacy) { console.log('Port ' + cfg.port + ' is held by something that is not this cockpit; left it alone.'); return; }
     await call('POST', '/api/shutdown', null, id.token || '1');
     console.log('Cockpit server stopped.');
@@ -117,10 +92,10 @@ async function main() {
   const h = await ensureServer();
   if (cmd === 'status') {
     const list = await call('GET', '/api/sessions');
-    console.log(`Cockpit v${h.version} running at ${base}  (auto-open: ${h.open})`);
+    console.log(`Cockpit v${h.version} running at ${cfg.pageUrl()}  (auto-open: ${h.open})`);
     if (!list.length) console.log('No sessions yet.');
     for (const s of list.slice(0, 10)) {
-      console.log(`- ${s.status.padEnd(6)} ${s.project || '?'}  ${s.done}/${s.total} tasks, ${s.agentsActive} agents active  ${base}s/${encodeURIComponent(s.id)}\n    ${s.label || ''}`);
+      console.log(`- ${s.status.padEnd(6)} ${s.project || '?'}  ${s.done}/${s.total} tasks, ${s.agentsActive} agents active  ${cfg.pageUrl(s.id)}\n    ${s.label || ''}`);
     }
     return;
   }
@@ -141,7 +116,7 @@ async function main() {
   }
   if (cmd === 'demo') {
     const sid = 'demo-' + Date.now().toString(36);
-    console.log('Playing a demo session: ' + base + 's/' + sid);
+    console.log('Playing a demo session: ' + cfg.pageUrl(sid));
     await call('POST', '/api/open/' + sid + '?force=1'); // no events yet, so the session is idle
     for (const [delay, ev] of Core.demoScript()) {
       await sleep(delay);

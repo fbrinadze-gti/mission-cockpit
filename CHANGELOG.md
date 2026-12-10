@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## Unreleased
+
+### Changed
+- Leaner code, same features: the hook and the CLI share one client, the server takes budget crossings and event kinds from `core.js`, and the page rewrites a panel only when it changes, so hovering the mission tabs or the crew is no longer reset every frame.
+- A busy session is saved at least once a second instead of only once it goes quiet.
+- `cli.js summary` uses your loop and budget settings instead of the defaults.
+- The session list isn't rebuilt on every event when no ALL SESSIONS page is open, and a hidden session page stops polling it.
+
 ## [1.5.0] - 2026-12-10
 
 ### Added

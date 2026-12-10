@@ -356,6 +356,7 @@ test('the page sets a mission budget and it is streamed and saved (#16)', async 
   await post({ sid: 'b1', kind: 'task_create', id: '1', subject: 'a' });
   const r = await setBudget('b1', { mission: 1, cost: 5, tokens: null });
   assert.equal(r.status, 200, r.body);
+  assert.equal((await setBudget('b1', { mission: 1, cost: 5, tokens: null })).status, 200, 'a double-click');
   const init = await initOf('b1');
   const b = budgetsIn(init);
   assert.equal(b.length, 1);

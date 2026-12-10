@@ -746,8 +746,8 @@ function connectSession(id) {
   es = new EventSource('/api/s/' + encodeURIComponent(id) + '/stream');
   es.addEventListener('init', function (m) {
     var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false; openMode = d.open || openMode;
-    if (/[?&]replay\b/.test(location.search)) return startReplay();
     coreOpts = { loop: d.loop, warnAt: d.warnAt };
+    if (/[?&]replay\b/.test(location.search)) return startReplay();
     st = Core.replay(d.events, coreOpts); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
   });
   es.addEventListener('ev', function (m) { var ev = JSON.parse(m.data); recorded.push(ev); feed(ev); });
@@ -816,7 +816,7 @@ function play(script) {
   var acc = 0;
   script.forEach(function (step) {
     acc += step[0];
-    demoTimers.push(setTimeout(function () { feed(Object.assign({}, step[1], { t: now() })); }, acc));
+    demoTimers.push(setTimeout(function () { feed(Object.assign({}, step[1], { t: now(), t0: step[1].t })); }, acc));
   });
 }
 function runDemo() { play(Core.demoScript()); }

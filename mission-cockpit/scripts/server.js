@@ -206,6 +206,8 @@ async function pageBudget(req, id) {
   if (!s || !okCost || !okTokens || !Number.isInteger(b.mission) || !s.state.missions[b.mission - 1]) {
     return [400, { ok: false, error: 'no such mission, or the limit is not a positive number' }];
   }
+  const cur = s.state.missions[b.mission - 1].budget || { cost: null, tokens: null };
+  if (cur.cost === b.cost && cur.tokens === b.tokens) return [200, { ok: true }]; // a double-click adds nothing
   record(s, { sid: s.id, kind: 'budget', mission: b.mission, cost: b.cost, tokens: b.tokens, source: 'page', t: Date.now() });
   return [200, { ok: true }];
 }

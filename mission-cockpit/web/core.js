@@ -91,7 +91,7 @@
     if (ev.agent && !agentKeyFor(st, ev.agent)) return; // an unpaired sub-agent's calls are not main's
     var w = st.loopWin[who] = st.loopWin[who] || [];
     w.push({ name: ev.name || 'tool', key: ev.fp || (ev.name + ' ' + (ev.summary || '')), summary: ev.summary || '',
-      file: ev.file && ev.ok !== false ? ev.file : null, ok: ev.ok !== false, t: t });
+      file: ev.file && ev.ok !== false ? ev.file : null, ok: ev.ok !== false, t: ev.t0 || t }); // t0: a replay's recorded time
     if (w.length > LOOP_WINDOW) w.shift();
     var r = loopCheck(st, w), cur = st.loops[who];
     if (r && (!cur || cur.kind !== r.kind)) {

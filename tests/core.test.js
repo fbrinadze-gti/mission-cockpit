@@ -562,6 +562,7 @@ test('six edits to one file are a loop; a passing run resets the count', () => {
   assert.match(run(six).loops.main.text, /edited a\.js 6 times in 10 min/);
   assert.equal(run([edit('a.js'), edit('a.js'), edit('a.js'), bash('f1', true), edit('a.js'), edit('a.js'), edit('a.js')]).loops.main, undefined);
   assert.equal(run(six.map((e, i) => ({ ...e, t: 1000 + i * 132000 }))).loops.main, undefined, 'spread over 11 minutes');
+  assert.equal(run(six.map((e, i) => ({ ...e, t0: 1000 + i * 132000 }))).loops.main, undefined, 'a replay keeps the recorded times');
 });
 
 test('four identical calls in a row are a loop; a different call clears it', () => {

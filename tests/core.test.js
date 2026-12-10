@@ -541,9 +541,24 @@ test('a passing run of that command clears the loop', () => {
   assert.ok(st.log.some(l => /LOOP CLEARED/.test(l.text)));
 });
 
+test('a different command passing between failures keeps one steady loop', () => {
+  const cycle = [bash('f1', false), bash('d1', true, 'git diff')];
+  const st = run([].concat(cycle, cycle, cycle, cycle, cycle));
+  assert.equal(looping(st).length, 1);
+  assert.equal(loopMarks(st), 1);
+  assert.match(st.loops.main.text, /failed 5 times in a row/);
+});
+
+test("the end of main's turn clears its loop", () => {
+  const st = run(threeFails.concat([{ kind: 'stop' }]));
+  assert.equal(st.loops.main, undefined);
+  assert.ok(st.log.some(l => /LOOP CLEARED/.test(l.text)));
+});
+
 test('six edits to one file are a loop; a passing run resets the count', () => {
   const six = Array.from({ length: 6 }, () => edit('a.js'));
   assert.equal(run(six).loops.main.kind, 'edits');
+  assert.equal(run(Array.from({ length: 6 }, () => edit('constructor'))).loops.main.kind, 'edits');
   assert.match(run(six).loops.main.text, /edited a\.js 6 times in 10 min/);
   assert.equal(run([edit('a.js'), edit('a.js'), edit('a.js'), bash('f1', true), edit('a.js'), edit('a.js'), edit('a.js')]).loops.main, undefined);
   assert.equal(run(six.map((e, i) => ({ ...e, t: 1000 + i * 132000 }))).loops.main, undefined, 'spread over 11 minutes');

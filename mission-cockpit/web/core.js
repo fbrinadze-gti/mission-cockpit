@@ -71,15 +71,15 @@
   // the very same call, with the same outcome, again and again.
   function loopCheck(st, w) {
     var L = st.opts.loop, last = w[w.length - 1], i, f;
-    var counts = {}, since = last.t - L.editMinutes * 60000;
+    var counts = Object.create(null), since = last.t - L.editMinutes * 60000;
     for (i = w.length - 1; i >= 0 && !(w[i].name === 'Bash' && w[i].ok); i--) {
       if (w[i].file && w[i].t >= since) counts[w[i].file] = (counts[w[i].file] || 0) + 1;
     }
     for (f in counts) if (counts[f] >= L.edits) return { kind: 'edits', text: 'edited ' + f + ' ' + counts[f] + ' times in ' + L.editMinutes + ' min' };
     var nb = null, n = 0;
-    for (i = w.length - 1; i >= 0 && !nb; i--) if (w[i].name === 'Bash') nb = w[i];
-    if (nb && !nb.ok) {
-      for (i = w.length - 1; i >= 0 && n < L.fails; i--) if (w[i].name === 'Bash' && w[i].key === nb.key) { if (w[i].ok) break; n++; }
+    for (i = w.length - 1; i >= 0 && !nb; i--) if (w[i].name === 'Bash' && !w[i].ok) nb = w[i];
+    if (nb) {
+      for (i = w.length - 1; i >= 0; i--) if (w[i].name === 'Bash' && w[i].key === nb.key) { if (w[i].ok) break; n++; }
       if (n >= L.fails) return { kind: 'fails', text: '‘' + trunc(nb.summary, 80) + '’ failed ' + n + ' times in a row' };
     }
     if (w.length < L.repeats || last.file) return null; // edits have their own signal above
@@ -427,6 +427,7 @@
         st.waiting = null;
         // Denied or interrupted calls never report back; at the end of a turn nothing is running.
         st.openTools = {}; st.doneTools = {};
+        loopReset(st, t, 'main');
         pushLog(st, t, 'main', 'sys', 'STANDING BY — waiting for operator');
         break;
       }

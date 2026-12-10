@@ -241,12 +241,16 @@
     if (prev) claim(st, t, prev, row.type);
   }
 
+  // Every event kind apply() handles. The server refuses anything else, so a stored log only holds these.
+  var KINDS = ['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
+    'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start', 'budget'];
   var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, budget: 1 };
   var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
 
   function apply(st, ev) {
     var t = ev.t || Date.now();
     var who = agentKeyFor(st, ev.agent) || 'main';
+    st.rise = null; // set by budgetLevel when this event raises a mission's budget level
     st.meta.started = st.meta.started || t;
     if (ev.kind !== 'budget') st.meta.last = t; // setting a budget later is not work: the timeline end stays put
     // Any sign of work clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
@@ -593,6 +597,7 @@
       var note = budgetNote(st, n);
       pushLog(st, t, 'main', 'warn', (lv === 'over' ? 'OVER BUDGET — ' : 'BUDGET WARNING — ') + note);
       pushMark(st, t, 'budget', note, lv);
+      st.rise = { mission: n, level: lv };
     }
     ms.budgetLevel = lv;
   }
@@ -791,6 +796,6 @@
     return E;
   }
 
-  return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

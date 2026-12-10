@@ -27,13 +27,11 @@ fs.mkdirSync(cfg.sessionsDir, { recursive: true });
 const sessions = new Map(); // id -> {id, events, state, clients:Set, openedAt}
 const hangarClients = new Set();
 let lastActivity = Date.now();
-// Loop thresholds and the budget heads-up ratio from the settings; sent to pages in `init` too.
-const CORE_OPTS = { loop: cfg.loop, warnAt: cfg.budget.warnAt };
 
 function getSession(id) {
   let s = sessions.get(id);
   if (!s) {
-    s = { id, events: [], state: Core.createState(CORE_OPTS), clients: new Set(), openedAt: 0, saveTimer: null };
+    s = { id, events: [], state: Core.createState(cfg.coreOpts), clients: new Set(), openedAt: 0, saveTimer: null };
     sessions.set(id, s);
   }
   return s;
@@ -51,9 +49,11 @@ function listSessions() {
   return [...sessions.values()].filter(s => s.events.length).map(sessionInfo).sort((a, b) => (b.last || 0) - (a.last || 0));
 }
 
+// Written at most a second after a change, so a session that never goes quiet is still saved.
 function save(s) {
-  clearTimeout(s.saveTimer);
+  if (s.saveTimer) return;
   s.saveTimer = setTimeout(() => {
+    s.saveTimer = null;
     fs.writeFile(cfg.sessionFile(s.id), JSON.stringify({ id: s.id, events: s.events }), () => {});
   }, 1000);
 }
@@ -116,14 +116,12 @@ function sse(res) {
 function send(res, type, data) { res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`); }
 
 function broadcastHangar() {
+  if (!hangarClients.size) return;
   const list = listSessions();
   for (const c of hangarClients) send(c, 'sessions', list);
 }
 
-// The event kinds hook.js and the demo send. Anything else is refused, so the stored log
-// that every page replays only ever holds shapes core.js knows.
-const KINDS = new Set(['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
-  'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start', 'budget']);
+const KINDS = new Set(Core.KINDS);
 const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks', 'agents']);
 
 // Keep scalar fields; keep arrays only where an event carries a list (items are flat objects of strings/numbers).
@@ -155,26 +153,21 @@ function record(s, ev) {
   save(s);
 }
 
-const RANK = { ok: 0, warn: 1, over: 2 };
-
 function handleEvent(raw) {
   const ev = clean(raw);
   if (!ev) return { ok: false };
   lastActivity = Date.now();
   const s = getSession(ev.sid);
   const before = s.state.mission;
-  const cur = s.state.missions[before - 1], levelBefore = cur && cur.budgetLevel;
   record(s, ev);
+  // A turn's usage that pushes the mission past the heads-up or the limit: the Stop hook prints
+  // this in Claude Code, so it says so once per crossing. A budget lowered from the page doesn't.
+  const rise = ev.kind === 'usage' && s.state.rise;
+  const budget = rise ? { ...rise, text: 'Cockpit: ' + Core.budgetNote(s.state, rise.mission) + '.' } : undefined;
   // A new mission starts with the default budget from the settings, if there is one (#16).
   const { missionCost, missionTokens } = cfg.budget;
   if (s.state.mission > before && (missionCost || missionTokens)) {
     record(s, { sid: s.id, kind: 'budget', mission: s.state.mission, cost: missionCost, tokens: missionTokens, source: 'default', t: ev.t });
-  }
-  // A turn's usage that pushes the mission past the heads-up or the limit: the Stop hook prints
-  // this in Claude Code, so it says so once per crossing. A budget lowered from the page doesn't.
-  let budget;
-  if (ev.kind === 'usage' && cur && (RANK[cur.budgetLevel] || 0) > (RANK[levelBefore] || 0)) {
-    budget = { mission: cur.n, level: cur.budgetLevel, text: 'Cockpit: ' + Core.budgetNote(s.state, cur.n) + '.' };
   }
   let open = {};
   if (cfg.open === 'first-task' && s.state.mission > before && Core.isActive(s.state, Date.now())) {
@@ -276,7 +269,7 @@ const server = http.createServer(async (req, res) => {
     if (m) {
       const s = getSession(decodeURIComponent(m[1]));
       sse(res);
-      send(res, 'init', { id: s.id, events: s.events, summaryFooter: cfg.summaryFooter, open: cfg.open, loop: cfg.loop, warnAt: cfg.budget.warnAt });
+      send(res, 'init', { id: s.id, events: s.events, summaryFooter: cfg.summaryFooter, open: cfg.open, opts: cfg.coreOpts });
       s.clients.add(res);
       lastActivity = Date.now();
       broadcastHangar();

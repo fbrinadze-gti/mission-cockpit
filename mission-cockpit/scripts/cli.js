@@ -66,7 +66,7 @@ function summary(id, mission) {
     events = events || readEvents(files[0]);
     if (!events) return fail('Could not read ' + files[0]);
   }
-  const st = Core.replay(events);
+  const st = Core.replay(events, cfg.coreOpts);
   if (!st.missions.length) return fail('No mission in this session yet: Claude has not started building anything.');
   const md = Core.missionReport(st, mission, { footer: cfg.summaryFooter });
   if (!md) return fail('No mission ' + mission + ' in this session (it has ' + st.missions.length + ').');

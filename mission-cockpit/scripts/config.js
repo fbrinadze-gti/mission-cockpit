@@ -78,7 +78,7 @@ function startServer() {
 }
 
 // Budget per mission (#16): a positive number, or null for none. The environment wins over the file.
-const positive = v => (typeof v === 'number' && isFinite(v) && v > 0 ? v : null);
+const { posNum: positive } = require('../web/core.js');
 const fromEnv = v => (v == null || String(v).trim() === '' ? null : positive(Number(v)));
 function budgetSettings(f, env) {
   const b = (f && f.budget) || {};
@@ -95,12 +95,13 @@ function loopSettings(f) {
   if (positive(l.editMinutes)) out.editMinutes = l.editMinutes;
   return out;
 }
+const budget = budgetSettings(file, process.env);
 
 module.exports = {
   dir, sessionsDir, sessionFile,
-  budgetSettings, loopSettings,
-  budget: budgetSettings(file, process.env),
-  loop: loopSettings(file),
+  budgetSettings, loopSettings, budget,
+  // core.js options from the settings: the server's sessions, the page (sent in init) and cli summary.
+  coreOpts: { loop: loopSettings(file), warnAt: budget.warnAt },
   version, isOlder,
   host, port, pageUrl, call, identify, startServer,
   tokenFile, readToken, proof, sameSecret, allowedHosts,

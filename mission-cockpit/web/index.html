@@ -746,7 +746,7 @@ function connectSession(id) {
   es = new EventSource('/api/s/' + encodeURIComponent(id) + '/stream');
   es.addEventListener('init', function (m) {
     var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false; openMode = d.open || openMode;
-    coreOpts = { loop: d.loop, warnAt: d.warnAt };
+    coreOpts = d.opts;
     if (/[?&]replay\b/.test(location.search)) return startReplay();
     st = Core.replay(d.events, coreOpts); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
   });

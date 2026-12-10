@@ -361,8 +361,8 @@ test('the page sets a mission budget and it is streamed and saved (#16)', async 
   const b = budgetsIn(init);
   assert.equal(b.length, 1);
   assert.deepEqual([b[0].mission, b[0].cost, b[0].tokens, b[0].source], [1, 5, null, 'page']);
-  assert.equal(init.warnAt, 0.8);
-  assert.equal(typeof init.loop, 'object');
+  assert.equal(init.opts.warnAt, 0.8);
+  assert.equal(typeof init.opts.loop, 'object');
   await sleep(1300);
   assert.match(fs.readFileSync(path.join(DIR, 'sessions', 'b1.json'), 'utf8'), /"kind":"budget"/);
 });

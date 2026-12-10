@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## Unreleased
+
+### Changed
+- Leaner repo, same behaviour: tests grouped by subject (core, hook, server, cli), duplicated and dead code removed, merged planning docs and unused images dropped. The server no longer writes `~/.claude/cockpit/server.pid`, which nothing read.
+
 ## [1.4.0] - 2026-12-10
 
 ### Added

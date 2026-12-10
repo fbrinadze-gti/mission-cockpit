@@ -5,8 +5,10 @@ A live command-and-control page for Claude Code. When Claude starts building som
 - **Flight plan**: a Gantt chart of every task on a live timeline, with dependency arrows, a NOW line, forecast bars for work not started, and blocked tasks outlined in red. The critical path is outlined in cyan, with an ETA in the header. Hover a task to light up everything upstream and downstream of it; click it to see the files it read and edited.
 - **Crew**: the main agent and every sub-agent, the task each one is on, run time, last action, and tokens and cost.
 - **Comms**: a live feed of prompts, task changes, agent launches and tool calls.
-- **KPIs**: tasks, done, in flight, blocked, stalled, ready, active agents, tool calls, files changed, tokens and cost.
+- **KPIs**: tasks, done, in flight, blocked, stalled, ready, active agents, tool calls, files changed, tokens and cost, and the mission's budget.
 - **Signals**: a "waiting on you" banner during permission prompts, red markers for failures and violet ones for context compaction.
+- **Loop detection**: an amber LOOPING badge on an agent that edits the same file over and over, runs the same failing command 3 times, or repeats the same call 4 times.
+- **Budgets**: a dollar or token budget per mission, set with ✎ on the page or as a default. The meter turns amber at 80% and red when over, and Claude Code gets a one-line note when a turn crosses either line.
 - **Replay**: play any recorded session back from the start.
 - **Light theme**: follows the system setting; the ☀/☾ header button overrides it.
 - **Missions**: each new feature in a session gets its own tab, marked ✓ when done and 🚀 while in flight. `http://127.0.0.1:47777/` lists every session.
@@ -35,6 +37,10 @@ Environment variables, or `~/.claude/cockpit/config.json` (`{"open":"session","p
 | `COCKPIT_NO_BROWSER=1` | never launch a browser |
 | `COCKPIT_DISABLE=1` | turn the hooks off for this session |
 | `COCKPIT_SUMMARY_FOOTER=0` | drop the "Tracked with Mission Cockpit" line from PR summaries |
+| `COCKPIT_BUDGET_COST` | default budget in dollars for each new mission |
+| `COCKPIT_BUDGET_TOKENS` | default budget in tokens for each new mission |
+
+In `config.json`: `"budget": {"missionCost": 5, "missionTokens": 2000000, "warnAt": 0.8}` and `"loop": {"edits": 6, "editMinutes": 10, "fails": 3, "repeats": 4}` (the defaults shown, except the budgets, which default to none). Budgets are checked each time Claude stops, cost is notional on a subscription, and the token count includes cache reads.
 
 ## Privacy and safety
 

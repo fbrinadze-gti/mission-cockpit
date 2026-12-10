@@ -765,6 +765,7 @@
     at(900, fixTest);
     at(800, { kind: 'task_update', id: '6', status: 'completed', agent: 'ag-sec' });
     at(150, { kind: 'agent_stop', agent_id: 'ag-sec' });
+    at(300, { kind: 'usage', input: 41200, output: 9800, cacheRead: 310000, cacheWrite: 52000, cost: 0.62, agents: [{ id: 'ag-ex', tokens: 61000, cost: 0.08 }] });
     at(900, Object.assign({ ok: false, error: 'Exit code 1: 1 failing' }, pk));
     at(800, fixTest);
     at(900, Object.assign({ ok: false, error: 'Exit code 1: 1 failing' }, pk));
@@ -774,7 +775,6 @@
     at(150, { kind: 'agent_stop', agent_id: 'ag-test' });
     // New signals: a failed command, a permission prompt, context compaction, token usage
     at(400, { kind: 'tool', name: 'Bash', summary: 'npm run lint', ok: false, error: 'Exit code 1: 2 lint errors' });
-    at(300, { kind: 'usage', input: 41200, output: 9800, cacheRead: 310000, cacheWrite: 52000, cost: 0.62, agents: [{ id: 'ag-ex', tokens: 61000, cost: 0.08 }] });
     at(300, { kind: 'waiting', text: 'Claude needs your permission to use Bash' });
     at(2500, { kind: 'tool', name: 'Bash', summary: 'npm run lint -- --fix' });
     at(300, { kind: 'compact', trigger: 'auto' });

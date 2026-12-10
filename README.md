@@ -41,7 +41,7 @@ A Gantt chart of every task on a live timeline.
 - Arrows for every dependency
 - A **NOW** line and forecast bars for work not started
 - Blocked tasks outlined in red, and **stalled** ones flagged when nothing has happened for 5 minutes
-- Red markers where a tool call or sub-agent failed, violet ones where Claude Code compacted the context
+- Markers on the time axis: red where a tool call or sub-agent failed, amber where an agent started looping or a budget was crossed, violet where Claude Code compacted the context
 - The **critical path** (the chain that decides when the mission ends) outlined in cyan, and an **ETA** in the header
 - Hover a task to light up its whole chain; **click** it to see the files it read and edited
 
@@ -74,6 +74,23 @@ Press **REPLAY** on any session to play it back from the start, with quiet stret
 
 ### 📋 PR summary
 Press **COPY SUMMARY** to copy the mission as Markdown for a pull request: tasks, agents, files edited, tokens and cost. Files are listed relative to the repository; files outside the project are counted, not named, so no local paths end up in the PR.
+
+</td>
+</tr>
+<tr>
+<td><img src="docs/media/loops-and-budget.png" alt="A sub-agent flagged LOOPING on the crew panel and the flight plan, and the budget meter in amber"></td>
+<td>
+
+### 🔁 Loop detection
+An agent going in circles gets an amber **LOOPING** badge on its crew card and its task row, with the reason on hover:
+- the same file edited 6 times in 10 minutes without a successful shell command in between
+- the same shell command failing 3 times in a row
+- the same tool call with the same result 4 times in a row
+
+The badge clears as soon as the pattern breaks (the command passes, say), and when the agent finishes.
+
+### 🎯 Budgets
+Give a mission a budget in dollars, tokens or both: press **✎** in the **Budget** box, or set a default for every new mission (see Settings). The meter turns amber at 80% and red when it's over. Crossing either line marks the time axis, puts "⚠ Budget" in the tab title while the mission is in flight, and adds a line to Claude Code, such as `Cockpit: mission 2 has used 84% of its $5.00 budget ($4.21).` It warns; it never stops Claude.
 
 </td>
 </tr>
@@ -142,6 +159,25 @@ Set these as environment variables, or put them in `~/.claude/cockpit/config.jso
 | `COCKPIT_NO_BROWSER` | off | `1` never launches a browser; the page still works at its URL |
 | `COCKPIT_DISABLE` | off | `1` turns the hooks off for that session |
 | `COCKPIT_SUMMARY_FOOTER` | on | `0` drops the "Tracked with Mission Cockpit" line from PR summaries |
+| `COCKPIT_BUDGET_COST` | none | a default budget in dollars for every new mission, such as `5` |
+| `COCKPIT_BUDGET_TOKENS` | none | a default budget in tokens for every new mission, such as `2000000` |
+
+In `config.json`, the same defaults go under `budget`, with the warning line and the loop thresholds:
+
+```json
+{
+  "budget": { "missionCost": 5, "missionTokens": 2000000, "warnAt": 0.8 },
+  "loop": { "edits": 6, "editMinutes": 10, "fails": 3, "repeats": 4 }
+}
+```
+
+`warnAt` is a fraction between 0 and 1. The loop counts must be whole numbers of 2 or more; anything else falls back to the default. A budget set on the page replaces the default for that mission.
+
+**About budgets.**
+- They're checked each time Claude stops, so a long turn can run past the line before you hear about it.
+- On a Claude subscription the cost is notional: what the tokens would cost at API list prices.
+- A model with no known price has no cost, so only a token budget applies to it.
+- The token count includes cache reads, which are most of the tokens on a long session but cost little. To cap spending, a cost budget is the better measure.
 
 Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop | summary`. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway. `summary [sessionId] [--mission N]` prints a mission as Markdown for a PR body (default: the newest session in the current folder, its current mission), the same text as the **COPY SUMMARY** button.
 
@@ -188,6 +224,7 @@ Ideas for future versions. [Pick one up](CONTRIBUTING.md)!
 - [x] Light theme (1.2.0)
 - [x] Open only while there is active work; favicon; launch-board animations (1.3.0)
 - [x] Export a mission as Markdown for a pull request (1.4.0)
+- [x] Flag agents going in circles; budgets per mission (1.5.0)
 - [ ] Replay speed control
 - [ ] Desktop notifications when a task gets blocked or a mission finishes
 - [ ] Gamification of the page

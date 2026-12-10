@@ -53,6 +53,9 @@ Environment variables, or `~/.claude/cockpit/config.json` with the same keys in 
 - `COCKPIT_NO_BROWSER=1` never launches a browser; the page still works at the URL
 - `COCKPIT_DISABLE=1` turns the hooks off for one session
 - `COCKPIT_SUMMARY_FOOTER=0` drops the "Tracked with Mission Cockpit" line from PR summaries
+- `COCKPIT_BUDGET_COST` / `COCKPIT_BUDGET_TOKENS` = a default budget (dollars / tokens) for every new mission. In `config.json` these are `budget.missionCost` and `budget.missionTokens`, with `budget.warnAt` (default 0.8) for the amber line, and `loop` holds the loop thresholds (`edits` 6 in `editMinutes` 10, `fails` 3, `repeats` 4)
+
+The budget can be set or cleared from the page (✎ in the Budget box). When a turn crosses the warning line (80% by default) or the budget itself, the Stop hook prints a one-line "Cockpit: mission N …" note; mention it to the user and carry on, since a budget warns but never stops work.
 
 Session history is kept in `~/.claude/cockpit/sessions/` for 14 days. The server listens on 127.0.0.1 only, accepts events only with its per-run token (`~/.claude/cockpit/token`), masks obvious secrets in shell commands, and shuts itself down after 8 quiet hours.
 

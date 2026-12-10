@@ -10,7 +10,7 @@
 | 2 | Design passkey data model | done | main | 4s |
 | 3 | Build WebAuthn server endpoints | done | general-purpose | 7s |
 | 4 | Build passkey sign-in UI | done | frontend | 10s |
-| 5 | Write integration tests | done | test-engineer | 10s |
+| 5 | Write integration tests | done | test-engineer | 11s |
 | 6 | Security review | done | security-auditor | 9s |
 | 7 | Update docs and changelog | done | main | 3s |
 

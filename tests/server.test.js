@@ -65,6 +65,11 @@ test('health and page are served', async () => {
   assert.match(page, /<title>Mission Cockpit<\/title>/);
   assert.match(page, /<footer id="foot">[\s\S]*href="https:\/\/github\.com\/fbrinadze-gti\/mission-cockpit" target="_blank" rel="noopener"/);
   assert.match((await req('GET', '/s/core.js')).body, /CockpitCore/);
+  // v1.7.0: static files by basename from a fixed list; nothing else reaches the disk.
+  assert.match((await req('GET', '/s/abc/gantt.js')).body, /^\/\*\r?\n \* Mission Cockpit — the Flight Plan renderer/);
+  assert.match((await req('GET', '/gantt.js')).body, /Pure: state in, SVG string out/);
+  for (const bad of ['/nope.js', '/constructor', '/__proto__', '/server.js', '/..%2fscripts%2fserver.js']) assert.equal((await req('GET', bad)).status, 404, bad);
+  assert.equal((await req('GET', '/gantt.js', null, { host: 'evil.example:' + PORT })).status, 421);
   assert.match(page, /\.loopbadge\{/, 'LOOPING badge (#13)');
   assert.match(page, /id="k-budget-cell"/, 'budget meter (#16)');
 });

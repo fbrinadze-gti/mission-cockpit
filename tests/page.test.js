@@ -5,7 +5,11 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'index.html'), 'utf8');
+const WEB = path.join(__dirname, '..', 'mission-cockpit', 'web');
+const html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
+// The Flight Plan renderer moved to gantt.js in v1.7.0; its colours and sizes are part of the page.
+const gantt = fs.readFileSync(path.join(WEB, 'gantt.js'), 'utf8');
+const page = html + '\n' + gantt;
 const css = (/<style>([\s\S]*?)<\/style>/.exec(html) || [])[1];
 
 function tokens(block) {
@@ -16,7 +20,7 @@ function tokens(block) {
 const dark = tokens(/:root\{([^}]*)\}/.exec(css)[1]);
 const light = tokens(/\[data-theme=light\]\{([^}]*)\}/.exec(css)[1]);
 const LIGHT = {};
-for (const m of /var LIGHT = \{([^}]*)\}/.exec(html)[1].matchAll(/'(#[0-9a-f]+)':\s*'(#[0-9a-f]+)'/gi)) LIGHT[m[1].toLowerCase()] = m[2].toLowerCase();
+for (const m of /var LIGHT = \{([^}]*)\}/.exec(gantt)[1].matchAll(/'(#[0-9a-f]+)':\s*'(#[0-9a-f]+)'/gi)) LIGHT[m[1].toLowerCase()] = m[2].toLowerCase();
 
 function lum(hex) {
   let h = hex.slice(1); if (h.length === 3) h = h.replace(/./g, c => c + c);
@@ -28,7 +32,7 @@ function ratio(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.
 const TEXT = ['ink', 'dim', 'hi', 'green', 'amber', 'red', 'cyan', 'violet'];
 const BACK = ['bg', 'panel', 'panel2'];
 // Colours the script writes as text in SVG: the dark text tokens plus row labels and agent colours.
-const script = html.slice(html.indexOf('<script'));
+const script = html.slice(html.indexOf('<script')) + gantt;
 const SVG_TEXT = TEXT.map(k => dark[k]).filter(h => script.includes(h)).concat(['#e6edf3', '#8fa0b0', '#ff6bd6', '#b6f35a', '#ffa94d', '#5eead4', '#f87171', '#facc15']);
 
 test('text tokens reach 4.5:1 in both themes', () => {
@@ -47,12 +51,12 @@ test('light amber is #a35a00', () => {
   assert.equal(LIGHT['#ffb347'], '#a35a00');
 });
 test('no font-size below 11px', () => {
-  const small = [...html.matchAll(/font-size(?::\s*|=")(\d+(?:\.\d+)?)(?:px|")/g)].map(m => +m[1]).filter(n => n < 11);
+  const small = [...page.matchAll(/font-size(?::\s*|=")(\d+(?:\.\d+)?)(?:px|")/g)].map(m => +m[1]).filter(n => n < 11);
   assert.deepEqual(small, []);
 });
 test('no text in --faint', () => {
-  assert.deepEqual(html.match(/[^-]color:\s*var\(--faint\)/g) || [], []);
-  assert.deepEqual(html.match(/<text[^>]*fill="#46525e"/g) || [], []);
+  assert.deepEqual(page.match(/[^-]color:\s*var\(--faint\)/g) || [], []);
+  assert.deepEqual(page.match(/<text[^>]*fill="#46525e"/g) || [], []);
 });
 test('reduced motion stops the WAITING blink and the lamp pulse', () => {
   const rm = /@media \(prefers-reduced-motion:reduce\)\{([\s\S]*?)\n\}/.exec(css)[1];
@@ -68,6 +72,11 @@ test('no sun or moon characters; the theme button carries an svg and a label', (
   assert.match(html, /aria-label="Switch to (light|dark) theme"/);
 });
 test('no remote URLs but the GitHub link', () => {
-  const urls = (html.match(/https?:\/\/[^\s"'<>)]+/g) || []).filter(u => !u.startsWith('http://www.w3.org/'));
+  const urls = (page.match(/https?:\/\/[^\s"'<>)]+/g) || []).filter(u => !u.startsWith('http://www.w3.org/'));
   assert.deepEqual([...new Set(urls)], ['https://github.com/fbrinadze-gti/mission-cockpit']);
+});
+
+test('gantt.js builds no href, on* or style from data', () => {
+  assert.deepEqual(gantt.match(/\b(href|xlink:href|style)=|\son[a-z]+=/g) || [], []);
+  assert.equal(/document|window\.|innerHTML/.test(gantt.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')), false);
 });

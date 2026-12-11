@@ -267,6 +267,8 @@ function serveFile(res, file, type) {
 }
 
 const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port);
+// Scripts the page loads, served by basename from this fixed list so nothing else reaches the disk (v1.7.0).
+const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8']]);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -317,7 +319,8 @@ const server = http.createServer(async (req, res) => {
       res.on('close', () => { s.clients.delete(res); broadcastHangar(); });
       return;
     }
-    if (p.endsWith('/core.js')) return serveFile(res, 'core.js', 'text/javascript; charset=utf-8');
+    const base = p.slice(p.lastIndexOf('/') + 1);
+    if (STATIC.has(base)) return serveFile(res, base, STATIC.get(base));
     if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
     if (p === '/' || p.startsWith('/s/')) return serveFile(res, 'index.html', 'text/html; charset=utf-8');
     res.writeHead(404); res.end('not found');

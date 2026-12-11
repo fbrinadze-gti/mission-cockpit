@@ -19,3 +19,20 @@ test('clockStr and hhmmss match the page', () => {
   assert.equal(Core.clockStr(-5), 'T+00:00');
   assert.equal(Core.hhmmss(1108950), '19:18:28');
 });
+
+const fs = require('fs');
+const path = require('path');
+const GOLD = path.join(__dirname, 'fixtures', 'gantt');
+const demo = require('./fixtures/v152-demo.json');
+for (const f of fs.readdirSync(GOLD).filter(n => n.endsWith('.json'))) {
+  test('gantt.js reproduces the 1.6.1 page byte for byte: ' + f, () => {
+    const Gantt = require('../mission-cockpit/web/gantt.js');
+    const g = JSON.parse(fs.readFileSync(path.join(GOLD, f), 'utf8'));
+    const st = Core.createState();
+    demo.events.forEach(e => Core.apply(st, e));
+    const r = Gantt[g.view === 'agents' ? 'lanes' : 'tasks'](st, st.mission, { now: g.now, width: g.width, theme: g.theme });
+    assert.equal(String(r.width), g.out.width);
+    assert.equal(String(r.height), g.out.height);
+    assert.equal(r.svg, g.out.svg);
+  });
+}

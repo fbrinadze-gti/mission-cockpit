@@ -314,13 +314,10 @@ var dirty = true;
 var summaryFooter = true;    // server setting: end COPY SUMMARY with the "Tracked with" link
 var coreOpts = {};           // server settings: loop thresholds and the budget heads-up ratio (from init)
 
-function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function now() { return Date.now(); }
-var pad = Core.pad, dur = Core.dur, compact = Core.compact, money = Core.fmtCost;
+var pad = Core.pad, dur = Core.dur, compact = Core.compact, money = Core.fmtCost, esc = Core.esc, clockStr = Core.clockStr, hhmmss = Core.hhmmss;
 // Rewrite an element only when its HTML changes, so a hover or a click on it isn't lost mid-render.
 function put(el, html) { if (el._html !== html) { el._html = html; el.innerHTML = html; } }
-function clockStr(ms) { var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600); return 'T+' + (h ? pad(h) + ':' : '') + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); }
-function hhmmss(t) { var d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
 function ago(t) { var s = (now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; }
 function usageTxt(u) { return u ? ' · ' + compact(u.tokens) + (u.cost != null ? ' · ' + money(u.cost) : '') : ''; }
 function shortType(t) { t = String(t || 'agent').split(':').pop(); return t.toUpperCase().slice(0, 16); }

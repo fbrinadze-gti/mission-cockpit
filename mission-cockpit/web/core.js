@@ -904,5 +904,5 @@
   }
 
   return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
+    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

@@ -101,7 +101,9 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template
 .panel h2{margin:0;padding:8px 14px;font-size:11px;letter-spacing:.2em;font-weight:700;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;background:var(--panel2)}
 .panel h2 span{color:var(--dim);font-weight:400;letter-spacing:.08em}
 .panel h2 .legend{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 12px;color:var(--dim);font-weight:400;letter-spacing:.06em}
-.legend>span{white-space:nowrap} .legend i{display:inline-block;width:10px;height:8px;margin-right:5px;vertical-align:0}
+.legend>span{white-space:nowrap}
+.panel h2 .vsw{display:flex;gap:0;letter-spacing:0} .vsw .btn{padding:1px 8px;color:var(--dim)} .vsw .btn+.btn{border-left:0}
+.vsw .btn[aria-pressed=true]{color:var(--hi);border-color:var(--ink);background:var(--panel)} .legend i{display:inline-block;width:10px;height:8px;margin-right:5px;vertical-align:0}
 #gantt-panel{grid-column:1;grid-row:1}
 #agents-panel{grid-column:2;grid-row:1/3;border-right:0}
 #log-panel{grid-column:1;grid-row:2}
@@ -259,7 +261,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
 <div id="waiting" role="alert"></div>
 <main id="cockpit">
   <section class="panel" id="gantt-panel">
-    <h2>FLIGHT PLAN <span>// tasks · dependencies · timeline</span>
+    <h2>FLIGHT PLAN <span class="vsw" role="group" aria-label="Flight plan view"><button class="btn" data-view="tasks">TASKS</button><button class="btn" data-view="agents">AGENTS</button></span>
       <span class="legend" id="legend"></span>
     </h2>
     <div id="gantt-wrap"><svg id="gantt"></svg></div>
@@ -468,13 +470,139 @@ function keepFocus(svg, html) {
   put(svg, html);
   if (fk) { var el = svg.querySelector('[data-key="' + fk.replace(/"/g, '') + '"]'); if (el && el !== document.activeElement) el.focus({ preventScroll: true }); }
 }
+/* ---------- AGENTS view (#14): one lane per agent ---------- */
+var view = 'tasks';
+try { if (localStorage.getItem('cockpit-view') === 'agents') view = 'agents'; } catch (e) {}
+function setView(v) {
+  view = v; try { localStorage.setItem('cockpit-view', v); } catch (e) {}
+  document.querySelectorAll('.vsw .btn').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === v)); });
+  unpin(); hover = null; dirty = true;
+}
+document.querySelectorAll('.vsw .btn').forEach(function (b) {
+  b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === view));
+  b.addEventListener('click', function (e) { e.stopPropagation(); setView(b.getAttribute('data-view')); });
+});
+
+// MAIN, then this mission's sub-agents in launch order: {key, s, e}.
+function lanesOf(m, t) {
+  var ms = st.missions[m - 1], end = st.missions[m] ? st.missions[m].started : t;
+  return [{ key: 'main', s: ms.started, e: end }].concat(Core.missionAgents(st, m).map(function (a) { return { key: a.key, s: a.launched, e: a.stopped || t }; }));
+}
+function laneTip(key, full) {
+  var m = curMission(), t = now(), ln = lanesOf(m, t).filter(function (x) { return x.key === key; })[0];
+  if (!ln) return '';
+  var a = st.agents[key], b = Core.busyStats(st, key, ln.s, ln.e), idleMs = b.idle.reduce(function (n, g) { return n + g[1] - g[0]; }, 0);
+  var u = key === 'main' ? st.mainUsage : a && a.usage, marks = st.marks.filter(function (mk) { return mk.agent === key && mk.t >= ln.s && mk.t <= ln.e; });
+  var rows = [['STATUS', key === 'main' ? String(shownStatus || st.meta.status).toUpperCase() : a.status.toUpperCase()], ['LAUNCHED', hhmmss(ln.s)],
+    ['BUSY', b.pct + '%  (' + dur(b.busyMs) + ' of ' + dur(ln.e - ln.s) + ')'], ['IDLE GAPS', b.idle.length ? b.idle.length + '  (' + dur(idleMs) + ')' : 'none'],
+    ['TOOL CALLS', String(key === 'main' ? Core.summary(st, m).tools - st.agentOrder.reduce(function (n, k) { return n + st.agents[k].tools; }, 0) : a.tools)],
+    ['LAST TOOL', (key === 'main' ? st.mainLast : a.lastTool) || '—'], ['TOKENS', u ? compact(u.tokens) : '—'], ['COST', u && u.cost != null ? money(u.cost) : '—'],
+    ['MARKS', marks.length ? marks.map(function (mk) { return mk.kind; }).join(', ') : 'none']];
+  return '<div class="t1">' + esc(whoName(key)) + '</div><div class="t2">' + esc(key === 'main' ? 'Orchestrator' : a.desc) + '</div>' +
+    '<table>' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
+    (full ? '' : '<div style="color:var(--dim);margin-top:6px">click to pin</div>');
+}
+function tipFor(key, full) {
+  if (key && key.indexOf('lane:') === 0) return laneTip(key.slice(5), full) || null;
+  return key && st.tasks[key] ? taskTip(st.tasks[key], full) : null;
+}
+function renderLanes() {
+  var wrap = $('gantt-wrap'), svg = $('gantt'), m = curMission(), ms = st.missions[m - 1];
+  var em = wrap.querySelector('.empty');
+  if (!ms) {
+    svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, ''); renderLegend({});
+    if (!em) wrap.insertAdjacentHTML('beforeend', '<div class="empty"><b>NO CREW YET</b>Lanes appear once Claude starts the mission…</div>');
+    return;
+  }
+  if (em) em.remove();
+  var t = now(), lanes = lanesOf(m, t), fc = Core.forecast(st, m, t);
+  var W = Math.max(640, wrap.clientWidth - 2), labelW = Math.min(300, Math.max(210, W * 0.26)), rightPad = 40, strip = 34, top = 30 + strip, rowH = 34;
+  var chartW = W - labelW - rightPad, t0 = ms.started, t1 = t0;
+  lanes.forEach(function (ln) { t1 = Math.max(t1, ln.e); });
+  Core.missionTasks(st, m).forEach(function (tk) { if (fc.sch[tk.key]) t1 = Math.max(t1, fc.sch[tk.key].e); });
+  t1 = Math.max(t1, t0 + 30e3);
+  var span = (t1 - t0) * 1.03, H = top + lanes.length * rowH + 14, kinds = { busy: 1 }, idx = {};
+  function X(v) { return labelW + (v - t0) / span * chartW; }
+  lanes.forEach(function (ln, i) { idx[ln.key] = i; });
+  var out = ['<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#7b8a99" stroke-opacity=".35" stroke-width="2"/></pattern></defs>'];
+  var step = TICKS[TICKS.length - 1];
+  for (var i = 0; i < TICKS.length; i++) if (chartW / (span / TICKS[i]) >= 78) { step = TICKS[i]; break; }
+  out.push('<rect x="0" y="0" width="' + W + '" height="24" fill="#0a0f14"/>');
+  for (var v = 0; v <= span; v += step) {
+    var gx = X(t0 + v);
+    out.push('<line x1="' + gx + '" y1="24" x2="' + gx + '" y2="' + H + '" stroke="#141c25"/><text x="' + (gx + 4) + '" y="16" fill="#7b8a99" font-size="11">' + clockStr(v).replace(/^T\+/, '+') + '</text>');
+  }
+  out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">AGENT</text><line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
+  // busy at once (S6): how many agents were making tool calls at each moment
+  var bao = Core.busyAtOnce(st, lanes.map(function (l) { return l.key; }), t0, t1), sy = 30, sh = strip - 10, maxN = Math.max(1, lanes.length);
+  var d = 'M' + X(t0) + ',' + (sy + sh), n = 0;
+  bao.steps.forEach(function (p) { var y = sy + sh - n / maxN * sh; d += ' H' + X(p[0]) + ' V' + (sy + sh - p[1] / maxN * sh); n = p[1]; });
+  d += ' H' + X(t1) + ' V' + (sy + sh) + ' Z';
+  out.push('<text x="12" y="' + (sy + 15) + '" fill="#7b8a99" font-size="11" letter-spacing="1">BUSY AT ONCE</text><path d="' + d + '" fill="#4fd1ff" fill-opacity=".22" stroke="#4fd1ff" stroke-opacity=".6"/>');
+  if (bao.peak.n) out.push('<text x="' + Math.min(X(bao.peak.t) + 4, W - 150) + '" y="' + (sy + 10) + '" fill="#e6edf3" font-size="11">peak ' + bao.peak.n + ' at ' + hhmmss(bao.peak.t) + '</text>');
+  lanes.forEach(function (ln, i) {
+    var y = top + i * rowH, cy = y + rowH / 2, c = color(ln.key), a = st.agents[ln.key];
+    var run = ln.key === 'main' ? Core.missionState(st, m) === 'live' : a.status === 'running';
+    var label = ln.key === 'main' ? 'MAIN' : shortType(a.type), st8 = ln.key === 'main' ? (run ? 'live' : 'idle') : a.status;
+    var g = ['<g class="row lane" data-key="lane:' + esc(ln.key) + '" tabindex="0" role="button" aria-label="' + esc('Agent ' + label + ', ' + st8) + '">'];
+    g.push('<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + rowH + '"/>');
+    g.push('<circle cx="15" cy="' + cy + '" r="4" fill="' + (run ? c : 'none') + '" stroke="' + c + '" stroke-width="1.5"/>');
+    g.push('<text x="28" y="' + (cy + 4) + '" fill="' + c + '" font-size="12" font-weight="700" letter-spacing="1">' + esc(label) + '</text>');
+    g.push('<text x="' + (labelW - 10) + '" y="' + (cy + 4) + '" text-anchor="end" fill="#7b8a99" font-size="11">' + esc(ln.key === 'main' ? 'orchestrator' : Core.trunc(a.desc, Math.floor((labelW - 48 - label.length * 8.5) / 7))) + '</text>');
+    var xs = X(ln.s), xe = Math.max(X(ln.e), xs + 2), b = Core.busyStats(st, ln.key, ln.s, ln.e);
+    g.push('<line x1="' + xs + '" y1="' + cy + '" x2="' + xe + '" y2="' + cy + '" stroke="#2b3743"/>');
+    b.idle.forEach(function (gp) { kinds.idle = 1; g.push('<rect x="' + X(gp[0]) + '" y="' + (cy - 8) + '" width="' + Math.max(1, X(gp[1]) - X(gp[0])) + '" height="16" fill="url(#hatch)"/>'); });
+    // the agent's tasks (S5): green done, amber in flight, dashed forecast
+    Core.missionTasks(st, m).forEach(function (tk) {
+      if ((tk.agentKey || 'main') !== ln.key || !tk.started) return;
+      var sx = X(tk.started), ex = X(tk.done || t);
+      if (tk.status === 'completed') { kinds.done = 1; g.push('<rect x="' + sx + '" y="' + (cy - 6) + '" width="' + Math.max(2, ex - sx) + '" height="9" fill="#3ee08f" opacity=".78"><title>' + esc('#' + tk.id + ' ' + tk.subject) + '</title></rect>'); }
+      else if (tk.status === 'in_progress') {
+        kinds.inflight = 1;
+        g.push('<rect x="' + sx + '" y="' + (cy - 6) + '" width="' + Math.max(2, ex - sx) + '" height="9" fill="#ffb347"><title>' + esc('#' + tk.id + ' ' + tk.subject) + '</title></rect>');
+        var f = fc.sch[tk.key]; if (f && X(f.e) > ex) { kinds.forecast = 1; g.push('<rect x="' + ex + '" y="' + (cy - 6) + '" width="' + (X(f.e) - ex) + '" height="9" fill="none" stroke="#ffb347" stroke-opacity=".6" stroke-dasharray="3 2"/>'); }
+      }
+    });
+    ((st.busy[ln.key] || {}).iv || []).forEach(function (iv) {
+      if (iv[1] < ln.s || iv[0] > ln.e) return;
+      g.push('<rect x="' + X(Math.max(iv[0], ln.s)) + '" y="' + (cy + 5) + '" width="' + Math.max(1.5, X(Math.min(iv[1], ln.e)) - X(Math.max(iv[0], ln.s))) + '" height="3" fill="#e6edf3" opacity=".8"/>');
+    });
+    g.push('<text x="' + Math.min(xe + 6, W - rightPad + 2) + '" y="' + (cy + 4) + '" fill="#7b8a99" font-size="11">' + b.pct + '%</text>');
+    g.push('</g>'); out.push(g.join(''));
+  });
+  st.marks.forEach(function (mk) {
+    if (mk.t < t0 || mk.t > t1) return;
+    kinds[mk.kind] = 1;
+    var li = mk.agent != null ? idx[mk.agent] : null;
+    out.push(markGlyph(mk, X(mk.t), li != null ? top + li * rowH + 6 : 24 - 9, 24, H));
+  });
+  var xn = X(t);
+  out.push('<line x1="' + xn + '" y1="24" x2="' + xn + '" y2="' + H + '" stroke="#4fd1ff" stroke-dasharray="2 3" opacity=".8"/>');
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  keepFocus(svg, th(out.join('')));
+  renderLegend(kinds);
+  if (pinned) { var ph = tipFor(pinned, true); if (ph) tip.innerHTML = ph; }
+  renderEta(fc, Core.planVsActual(st, m), t);
+}
+// The header's ETA, or once the mission is done its verdict against the ETA at start (P2); both views.
+function renderEta(fc, pva, t) {
+  if (pva) {
+    $('eta-lbl').textContent = 'Plan vs. actual';
+    put($('eta'), esc(dur(pva.actual)) + ' <span style="color:var(--dim)">vs ' + esc(dur(pva.planned)) + ' plan</span> <span style="color:var(--' + (pva.diff > 0 ? 'amber' : 'green') + ')">(' + (pva.pct > 0 ? '+' : pva.pct < 0 ? '−' : '') + Math.abs(pva.pct) + '%)</span>');
+  } else {
+    $('eta-lbl').textContent = 'ETA (est.)';
+    put($('eta'), fc.eta == null ? 'DONE' : esc('≈ ' + hhmmss(fc.eta).slice(0, 5) + ' (in ' + dur(Math.max(0, fc.eta - t)) + ')'));
+  }
+}
+
 function renderGantt() {
+  if (view === 'agents') return renderLanes();
   var wrap = $('gantt-wrap'), svg = $('gantt');
   var m = curMission();
   var tasks = Core.missionTasks(st, m);
   if (!tasks.length) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, '');
-    $('eta').textContent = '—';
+    put($('eta'), '—');
     renderLegend({});
     if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', '<div class="empty"><b>NO FLIGHT PLAN FILED</b>Waiting for Claude to break the work into tasks…</div>');
     return;
@@ -498,7 +626,7 @@ function renderGantt() {
   function Y(i) { return top + i * rowH + rowH / 2; }
 
   var out = [];
-  out.push('<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,.16)" stroke-width="2"/></pattern>' +
+  out.push('<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#7b8a99" stroke-opacity=".35" stroke-width="2"/></pattern>' +
     '<pattern id="hatchA" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,179,71,.35)" stroke-width="2"/></pattern>' +
     '<marker id="arrA" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#ffb347"/></marker>' +
     '<marker id="arrG" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2c6e4f"/></marker></defs>');
@@ -603,13 +731,7 @@ function renderGantt() {
   st.marks.forEach(function (mk) { if (mk.t >= t0 && mk.t <= t1) kinds[mk.kind] = 1; });
   renderLegend(kinds);
   if (pinned && st.tasks[pinned]) tip.innerHTML = taskTip(st.tasks[pinned], true); // live while open
-  if (pva) {
-    $('eta-lbl').textContent = 'Plan vs. actual';
-    $('eta').innerHTML = esc(dur(pva.actual)) + ' <span style="color:var(--dim)">vs ' + esc(dur(pva.planned)) + ' plan</span> <span style="color:var(--' + (pva.diff > 0 ? 'amber' : 'green') + ')">(' + (pva.pct > 0 ? '+' : pva.pct < 0 ? '−' : '') + Math.abs(pva.pct) + '%)</span>';
-  } else {
-    $('eta-lbl').textContent = 'ETA (est.)';
-    $('eta').textContent = fc.eta == null ? 'DONE' : '≈ ' + hhmmss(fc.eta).slice(0, 5) + ' (in ' + dur(Math.max(0, fc.eta - t)) + ')';
-  }
+  renderEta(fc, pva, t);
   if (pva) { kinds.ghost = 1; renderLegend(kinds); }
   applyHighlight();
 }
@@ -624,7 +746,7 @@ function applyHighlight() {
   var set = null;
   if (hover && hover.type === 'task') set = related(hover.key);
   if (hover && hover.type === 'agent' && st.agents[hover.key]) { set = {}; st.agents[hover.key].tasks.forEach(function (k) { set[k] = 1; }); }
-  svg.querySelectorAll('.row').forEach(function (r) {
+  svg.querySelectorAll('.row:not(.lane)').forEach(function (r) {
     var k = r.getAttribute('data-key');
     r.classList.toggle('dim', !!set && !set[k]);
     r.classList.toggle('hl', !!set && !!set[k] && hover.type === 'task' && k === hover.key);
@@ -662,20 +784,20 @@ function taskTip(tk, full) {
 var pinned = null;
 function unpin() { pinned = null; tip.classList.remove('pinned'); hideTip(); }
 $('gantt').addEventListener('click', function (e) {
-  var g = e.target.closest('.row'), key = g && g.getAttribute('data-key');
-  if (!key || !st.tasks[key]) return unpin();
+  var g = e.target.closest('.row'), key = g && g.getAttribute('data-key'), html = tipFor(key, true);
+  if (!html) return unpin();
   e.stopPropagation();
-  pinned = key; tip.classList.add('pinned'); showTip(e, taskTip(st.tasks[key], true));
+  pinned = key; tip.classList.add('pinned'); showTip(e, html);
 });
 document.addEventListener('click', function (e) { if (pinned && !tip.contains(e.target)) unpin(); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && pinned) unpin(); });
 $('gantt').addEventListener('mousemove', function (e) {
   if (pinned) return;
   var g = e.target.closest('.row');
-  var key = g && g.getAttribute('data-key');
-  if (!key) { if (hover && hover.type === 'task') { hover = null; applyHighlight(); } hideTip(); return; }
-  if (!hover || hover.key !== key) { hover = { type: 'task', key: key }; applyHighlight(); }
-  showTip(e, taskTip(st.tasks[key]));
+  var key = g && g.getAttribute('data-key'), html = tipFor(key, false);
+  if (!html) { if (hover && hover.type === 'task') { hover = null; applyHighlight(); } hideTip(); return; }
+  if (st.tasks[key] && (!hover || hover.key !== key)) { hover = { type: 'task', key: key }; applyHighlight(); }
+  showTip(e, html);
 });
 $('gantt').addEventListener('mouseleave', function () { hover = null; applyHighlight(); if (!pinned) hideTip(); });
 // Keyboard (D4): a focused row highlights like a hovered one; Enter or Space pins its card, Esc closes it.
@@ -686,10 +808,10 @@ $('gantt').addEventListener('focusin', function (e) {
 });
 $('gantt').addEventListener('keydown', function (e) {
   if (e.key !== 'Enter' && e.key !== ' ') return;
-  var g = e.target.closest('.row'), key = g && g.getAttribute('data-key');
-  if (!key || !st.tasks[key]) return;
+  var g = e.target.closest('.row'), key = g && g.getAttribute('data-key'), html = tipFor(key, true);
+  if (!html) return;
   e.preventDefault(); e.stopPropagation();
-  pinned = key; tip.classList.add('pinned'); showTip(atEl(g), taskTip(st.tasks[key], true));
+  pinned = key; tip.classList.add('pinned'); showTip(atEl(g), html);
 });
 
 /* ---------- agents ---------- */
@@ -904,7 +1026,8 @@ function hangar() {
 var demoTimers = [];
 function play(script) {
   demoTimers.forEach(clearTimeout); demoTimers = [];
-  st = Core.createState(coreOpts); sel = null; logSig = ''; dirty = true;
+  // Demo and REPLAY compress time, so a 60 s pause would never show as idle (#14).
+  st = Core.createState(Object.assign({}, coreOpts, { idleMs: demo === 'replay' ? REPLAY_GAP_MS : 3000 })); sel = null; logSig = ''; dirty = true;
   var acc = 0;
   script.forEach(function (step) {
     acc += step[0];

@@ -119,7 +119,11 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template
 .dep.ok{stroke:var(--okline)} .dep.wait{stroke:var(--amber);stroke-dasharray:4 3}
 .dep.hot{stroke-width:2.2;opacity:1}
 .dep.crit{stroke:var(--cyan);stroke-width:2;stroke-dasharray:none}
-.crit-bar{fill:none;stroke:var(--cyan);stroke-width:1.5}
+.crit-bar{fill:var(--cyan)}
+.dep{opacity:.28} .dep.hot{opacity:1} /* lines stay quiet until their row is hovered or focused (D12) */
+.mark .mline{visibility:hidden} .mark:hover .mline,.mark:focus .mline{visibility:visible} /* (D11) */
+.mark,.row{outline:none} .row:focus-visible .row-bg{fill:rgba(79,209,255,.08);stroke:var(--cyan);stroke-width:2}
+.mark:focus-visible{outline:2px solid var(--cyan)}
 #eta{font-size:13px;font-weight:700;color:var(--cyan);font-variant-numeric:tabular-nums}
 text{font-family:var(--mono)}
 
@@ -225,7 +229,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   <div class="brand"><span id="link" class="lamp"></span>CC<b>//</b>COCKPIT</div>
   <div class="mission"><div class="lbl">Mission</div><div id="mission-name">Awaiting flight plan…</div><div class="pb"><span id="project" title="Project">—</span><span class="at"> @ </span><span id="branch" title="Branch">—</span></div></div>
   <div><div class="lbl">Mission clock</div><div id="clock">T+00:00</div></div>
-  <div title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><div class="lbl">ETA (est.)</div><div id="eta">—</div></div>
+  <div title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><div class="lbl" id="eta-lbl">ETA (est.)</div><div id="eta">—</div></div>
   <div style="flex-direction:row;align-items:center;gap:10px"><div><div class="lbl">Status</div><div id="status">—</div></div><button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button></div>
   <div id="picker-cell"><select id="picker" title="Switch session"></select><a class="btn" id="hangar-btn" href="/">ALL SESSIONS</a><button class="btn" id="replay-btn" title="Play this session back from the start">REPLAY</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">COPY SUMMARY</button></div>
 </header>
@@ -441,6 +445,29 @@ var LEGEND = [['done', 'background:var(--green)', 'done'], ['inflight', 'backgro
 function renderLegend(kinds) {
   put($('legend'), LEGEND.filter(function (x) { return kinds[x[0]]; }).map(function (x) { return '<span><i style="' + x[1] + '"></i>' + x[2] + '</span>'; }).join(''));
 }
+function sdur(ms) { return (ms < 0 ? '−' : '+') + dur(Math.abs(ms)); }
+// One event mark: a small glyph at (xm, cy); its full-height line [y1, y2] shows on hover or focus (D11).
+// Failures are a red triangle, an agent looping an amber circle, a budget crossing a hollow square
+// (amber at the heads-up, red over), a context compaction a violet diamond.
+function markGlyph(mk, xm, cy, y1, y2) {
+  var k = mk.kind, c = k === 'err' || mk.level === 'over' ? '#ff5d5d' : k === 'compact' ? '#a78bfa' : '#ffb347'; // only budget marks carry a level
+  var sq = '<rect x="' + (xm - 3.5) + '" y="' + (cy - 3.5) + '" width="7" height="7" ';
+  var shape = k === 'err' ? '<path d="M' + (xm - 4.5) + ',' + (cy - 3) + ' l4.5,7 l4.5,-7 z" fill="' + c + '"/>'
+    : k === 'loop' ? '<circle cx="' + xm + '" cy="' + cy + '" r="4" fill="' + c + '"/>'
+    : k === 'budget' ? sq + 'fill="none" stroke="' + c + '" stroke-width="2"/>'
+    : sq + 'fill="' + c + '" transform="rotate(45 ' + xm + ' ' + cy + ')"/>';
+  var label = hhmmss(mk.t) + '  ' + mk.text;
+  return '<g class="mark" tabindex="0" role="img" aria-label="' + esc(label) + '"><title>' + esc(label) + '</title><line class="mline" x1="' + xm + '" y1="' + y1 + '" x2="' + xm + '" y2="' + y2 +
+    '" stroke="' + c + '" stroke-opacity=".5"' + (k === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' +
+    '<rect x="' + (xm - 7) + '" y="' + (cy - 7) + '" width="14" height="14" fill="transparent"/>' + shape + '</g>';
+}
+var BASIS = { median: 'median of this session\'s tasks', prior: 'history for this project', elapsed: 'half the elapsed time' };
+// The SVG is rebuilt as the clock moves: keep keyboard focus on the same row or lane across it (D4).
+function keepFocus(svg, html) {
+  var a = document.activeElement, fk = a && svg.contains(a) ? a.getAttribute('data-key') : null;
+  put(svg, html);
+  if (fk) { var el = svg.querySelector('[data-key="' + fk.replace(/"/g, '') + '"]'); if (el && el !== document.activeElement) el.focus({ preventScroll: true }); }
+}
 function renderGantt() {
   var wrap = $('gantt-wrap'), svg = $('gantt');
   var m = curMission();
@@ -461,7 +488,8 @@ function renderGantt() {
   var mission = st.missions[m - 1];
   var t0 = Math.min.apply(null, tasks.map(function (x) { return x.created; }).concat([mission ? mission.started : t]));
   var t1 = t0;
-  tasks.forEach(function (x) { t1 = Math.max(t1, sch[x.key].e); });
+  var pva = Core.planVsActual(st, m); // ghosts only once the mission is done (P2)
+  tasks.forEach(function (x) { t1 = Math.max(t1, sch[x.key].e); if (pva && pva.tasks[x.key]) t1 = Math.max(t1, x.started + x.predicted); });
   t1 = Math.max(t1, t, t0 + 30e3);
   var span = (t1 - t0) * 1.03;
   function X(v) { return labelW + (v - t0) / span * chartW; }
@@ -507,7 +535,8 @@ function renderGantt() {
     var y = top + i * rowH, cy = y + rowH / 2, s = sch[tk.key];
     var blocked = Core.isBlocked(st, tk);
     var own = ownerOf(tk), oc = own ? color(own.key) : '#7b8a99';
-    var g = ['<g class="row" data-key="' + esc(tk.key) + '">'];
+    var word = tk.status === 'completed' ? 'done' : tk.status === 'in_progress' ? 'in flight' : blocked ? 'blocked' : 'ready';
+    var g = ['<g class="row" data-key="' + esc(tk.key) + '" tabindex="0" role="button" aria-label="' + esc('Task #' + tk.id + ': ' + tk.subject + ', ' + word) + '">'];
     g.push('<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + rowH + '"/>');
     // status glyph
     var gc = tk.status === 'completed' ? '#3ee08f' : tk.status === 'in_progress' ? '#ffb347' : blocked ? '#ff5d5d' : '#7b8a99';
@@ -521,6 +550,8 @@ function renderGantt() {
 
     // queue wait
     var xs = X(s.s), xe = Math.max(X(s.e), xs + 3), bh = 14, by = cy - bh / 2;
+    var pv = pva && pva.tasks[tk.key], xg = xe;
+    if (pv) { xg = X(tk.started + pv.predicted); g.push('<rect x="' + xs + '" y="' + (by - 3) + '" width="' + Math.max(3, xg - xs) + '" height="' + (bh + 6) + '" fill="none" stroke="#e6edf3" stroke-opacity=".7" stroke-dasharray="3 2"/>'); }
     if (tk.started && tk.started - tk.created > 1000) g.push('<line x1="' + X(tk.created) + '" y1="' + cy + '" x2="' + X(tk.started) + '" y2="' + cy + '" stroke="#2b3743" stroke-dasharray="1 3"/>');
     if (tk.status === 'completed') {
       g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="#3ee08f" opacity=".78"/>');
@@ -535,27 +566,24 @@ function renderGantt() {
     } else {
       g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="url(#hatch)" stroke="' + (blocked ? '#ff5d5d' : '#7b8a99') + '" stroke-opacity="' + (blocked ? '.8' : '.5') + '" stroke-dasharray="3 2"/>');
     }
-    if (crit[tk.key]) g.push('<rect class="crit-bar" x="' + (xs - 2) + '" y="' + (by - 2) + '" width="' + (xe - xs + 4) + '" height="' + (bh + 4) + '"/>');
+    if (crit[tk.key]) g.push('<rect class="crit-bar" x="' + xs + '" y="' + (by + bh + 2) + '" width="' + (xe - xs) + '" height="2"/>'); // critical path: an underline (D12)
     if (own) {
       g.push('<rect x="' + xs + '" y="' + by + '" width="3" height="' + bh + '" fill="' + oc + '"/>');
-      g.push('<text x="' + (xe + 6) + '" y="' + (cy + 4) + '" fill="' + oc + '" font-size="11" letter-spacing="1">' + esc(own.name) + '</text>');
+    }
+    if (own || pv) {
+      var diff = pv ? pv.actual - pv.predicted : 0;
+      g.push('<text x="' + (Math.max(xe, xg) + 6) + '" y="' + (cy + 4) + '" font-size="11" letter-spacing="1">' + (own ? '<tspan fill="' + oc + '">' + esc(own.name) + '</tspan>' : '') +
+        (pv ? '<tspan fill="' + (diff > 0 ? '#ffb347' : '#3ee08f') + '"' + (own ? ' dx="8"' : '') + '>' + esc(sdur(diff)) + '</tspan>' : '') + '</text>');
     }
     g.push('</g>');
     out.push(g.join(''));
   });
 
-  // event marks on the time axis: failures (red triangle), an agent looping (amber circle),
-  // a budget crossing (hollow square: amber at the heads-up, red over), context compaction (violet diamond)
+  // event marks: on the row of the task their agent was running, else on the axis strip (S7)
   st.marks.forEach(function (mk) {
     if (mk.t < t0 || mk.t > t1) return;
-    var k = mk.kind, xm = X(mk.t), cy = top - 9.5, sq = '<rect x="' + (xm - 3.5) + '" y="' + (top - 13) + '" width="7" height="7" ';
-    var c = k === 'err' || mk.level === 'over' ? '#ff5d5d' : k === 'compact' ? '#a78bfa' : '#ffb347'; // only budget marks carry a level
-    var shape = k === 'err' ? '<path d="M' + (xm - 4) + ',' + (top - 12) + ' l4,6 l4,-6 z" fill="' + c + '"/>'
-      : k === 'loop' ? '<circle cx="' + xm + '" cy="' + cy + '" r="4" fill="' + c + '"/>'
-      : k === 'budget' ? sq + 'fill="none" stroke="' + c + '" stroke-width="2"/>'
-      : sq + 'fill="' + c + '" transform="rotate(45 ' + xm + ' ' + cy + ')"/>';
-    out.push('<g class="mark"><title>' + esc(hhmmss(mk.t) + '  ' + mk.text) + '</title><line x1="' + xm + '" y1="' + (top - 6) + '" x2="' + xm + '" y2="' + H +
-      '" stroke="' + c + '" stroke-opacity=".35"' + (k === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' + shape + '</g>');
+    var rk = Core.markRow(st, mk), ym = rk != null && idx[rk] != null ? top + idx[rk] * rowH + 5 : top - 9.5;
+    out.push(markGlyph(mk, X(mk.t), ym, top - 6, H));
   });
 
   // now line
@@ -564,7 +592,7 @@ function renderGantt() {
   out.push('<rect x="' + (xn2 - 18) + '" y="' + (top - 18) + '" width="36" height="14" fill="#4fd1ff"/><text x="' + xn2 + '" y="' + (top - 7) + '" text-anchor="middle" fill="#03121a" font-size="11" font-weight="700" letter-spacing="1">NOW</text>');
 
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-  put(svg, th(out.join('')));
+  keepFocus(svg, th(out.join('')));
   lastSch = sch;
   var kinds = {};
   tasks.forEach(function (x) {
@@ -575,7 +603,14 @@ function renderGantt() {
   st.marks.forEach(function (mk) { if (mk.t >= t0 && mk.t <= t1) kinds[mk.kind] = 1; });
   renderLegend(kinds);
   if (pinned && st.tasks[pinned]) tip.innerHTML = taskTip(st.tasks[pinned], true); // live while open
-  $('eta').textContent = fc.eta == null ? 'DONE' : '≈ ' + hhmmss(fc.eta).slice(0, 5) + ' (in ' + dur(Math.max(0, fc.eta - t)) + ')';
+  if (pva) {
+    $('eta-lbl').textContent = 'Plan vs. actual';
+    $('eta').innerHTML = esc(dur(pva.actual)) + ' <span style="color:var(--dim)">vs ' + esc(dur(pva.planned)) + ' plan</span> <span style="color:var(--' + (pva.diff > 0 ? 'amber' : 'green') + ')">(' + (pva.pct > 0 ? '+' : '') + pva.pct + '%)</span>';
+  } else {
+    $('eta-lbl').textContent = 'ETA (est.)';
+    $('eta').textContent = fc.eta == null ? 'DONE' : '≈ ' + hhmmss(fc.eta).slice(0, 5) + ' (in ' + dur(Math.max(0, fc.eta - t)) + ')';
+  }
+  if (pva) { kinds.ghost = 1; renderLegend(kinds); }
   applyHighlight();
 }
 
@@ -616,6 +651,8 @@ function taskTip(tk, full) {
   if (tk.started) rows.push(['STARTED', hhmmss(tk.started)]);
   if (tk.done) rows.push(['DONE', hhmmss(tk.done) + '  (' + dur(tk.done - tk.started) + ')']);
   else if (s && s.proj) rows.push(['FORECAST', 'done ≈ ' + hhmmss(s.e)]);
+  var pv = Core.planVsActual(st, tk.mission), pt = pv && pv.tasks[tk.key];
+  if (pt) rows.push(['FORECAST', dur(pt.predicted)], ['ACTUAL', dur(pt.actual) + '  (' + sdur(pt.actual - pt.predicted) + ')'], ['RATIO', pt.ratio.toFixed(2) + '×'], ['BASED ON', BASIS[pt.basis] || '—']);
   if (tk.blockedBy.length) rows.push(['WAITS ON', tk.blockedBy.map(function (k) { var b = st.tasks[k]; return '#' + (b ? b.id : k) + (b && b.status === 'completed' ? ' ✓' : ''); }).join('  ')]);
   if (tk.blocks.length) rows.push(['UNBLOCKS', tk.blocks.map(function (k) { return '#' + (st.tasks[k] ? st.tasks[k].id : k); }).join('  ')]);
   return '<div class="t1">#' + esc(tk.id) + ' ' + esc(tk.subject) + '</div>' + (tk.description ? '<div class="t2">' + esc(tk.description) + '</div>' : '') +
@@ -641,6 +678,19 @@ $('gantt').addEventListener('mousemove', function (e) {
   showTip(e, taskTip(st.tasks[key]));
 });
 $('gantt').addEventListener('mouseleave', function () { hover = null; applyHighlight(); if (!pinned) hideTip(); });
+// Keyboard (D4): a focused row highlights like a hovered one; Enter or Space pins its card, Esc closes it.
+function atEl(el) { var r = el.getBoundingClientRect(); return { clientX: Math.min(r.left + 40, innerWidth - 60), clientY: r.bottom }; }
+$('gantt').addEventListener('focusin', function (e) {
+  var g = e.target.closest('.row'), key = g && g.getAttribute('data-key');
+  if (key && st.tasks[key] && (!hover || hover.key !== key)) { hover = { type: 'task', key: key }; applyHighlight(); }
+});
+$('gantt').addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  var g = e.target.closest('.row'), key = g && g.getAttribute('data-key');
+  if (!key || !st.tasks[key]) return;
+  e.preventDefault(); e.stopPropagation();
+  pinned = key; tip.classList.add('pinned'); showTip(atEl(g), taskTip(st.tasks[key], true));
+});
 
 /* ---------- agents ---------- */
 function renderAgents() {

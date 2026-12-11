@@ -18,7 +18,7 @@
 [data-theme=light]{
   --bg:#f6f8fa; --panel:#ffffff; --panel2:#f0f3f6; --line:#d8dee4; --line2:#c4cdd5;
   --ink:#1f2933; --dim:#57606a; --faint:#8c959f;
-  --green:#1a7f37; --amber:#bf6a02; --red:#cf222e; --cyan:#0969da; --violet:#8250df;
+  --green:#1a7f37; --amber:#a35a00; --red:#cf222e; --cyan:#0969da; --violet:#8250df;
   --hi:#0d1117; --hdr1:#ffffff; --hdr2:#f0f3f6; --onaccent:#ffffff; --warnbg:#fff4e0; --tabon:#fff4e0; --cyanbg:#e7f1fd;
   --okline:#8fd3a8; --amberline:#f0c27a; --tx:#3d4751; --dep:#8a5a00; --tipbg:#fffffff5; --shadow:#0003;
 }
@@ -27,7 +27,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:12px/1
 body{display:flex;flex-direction:column;min-height:100vh;overflow-x:hidden}
 body:after{content:"";pointer-events:none;position:fixed;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.012) 0 1px,transparent 1px 3px);z-index:50}
 button,select{font:inherit;color:inherit}
-.lbl{font-size:9.5px;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
+.lbl{font-size:11px;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
 
 /* top bar */
 #top{display:flex;align-items:stretch;gap:0;border-bottom:1px solid var(--line);background:linear-gradient(var(--hdr1),var(--hdr2))}
@@ -56,7 +56,7 @@ button,select{font:inherit;color:inherit}
 .l.k-warn .tx{color:var(--amber);font-weight:700}
 #picker-cell{flex-direction:row!important;align-items:center;gap:8px;border-right:0!important}
 select{background:var(--panel2);border:1px solid var(--line2);padding:5px 8px;max-width:260px;border-radius:2px}
-a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(--ink);padding:5px 10px;cursor:pointer;text-decoration:none;letter-spacing:.12em;font-size:10px;border-radius:2px;white-space:nowrap}
+a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(--ink);padding:5px 10px;cursor:pointer;text-decoration:none;letter-spacing:.12em;font-size:11px;border-radius:2px;white-space:nowrap}
 .btn:hover{border-color:var(--amber);color:var(--amber)}
 
 /* mission tabs */
@@ -79,7 +79,7 @@ a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(
 #k-budget-cell.over .bm i{background:var(--red)} #k-budget-cell.over .bt{color:var(--red);font-weight:700}
 #k-budget .edit{background:none;border:0;color:var(--dim);cursor:pointer;font:inherit;padding:0 3px} #k-budget .edit:hover{color:var(--amber)}
 #bform{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px} #bform input{width:58px;background:var(--panel2);color:var(--hi);border:1px solid var(--line2);font:inherit;font-size:11px;padding:1px 3px}
-#bform .btn{padding:0 5px;font-size:10px} #bform .err{color:var(--red);font-size:10px;width:100%;white-space:normal}
+#bform .btn{padding:0 5px;font-size:11px} #bform .err{color:var(--red);font-size:11px;width:100%;white-space:normal}
 .kpi{padding:10px 16px;border-right:1px solid var(--line)}
 .kpi:last-child{border-right:0}
 .kpi .num{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
@@ -90,8 +90,8 @@ a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(
 /* layout */
 main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:minmax(260px,1fr) 230px;min-height:0}
 .panel{border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel)}
-.panel h2{margin:0;padding:8px 14px;font-size:10px;letter-spacing:.2em;font-weight:700;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;background:var(--panel2)}
-.panel h2 span{color:var(--faint);font-weight:400;letter-spacing:.08em}
+.panel h2{margin:0;padding:8px 14px;font-size:11px;letter-spacing:.2em;font-weight:700;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;background:var(--panel2)}
+.panel h2 span{color:var(--dim);font-weight:400;letter-spacing:.08em}
 .panel h2 .legend{margin-left:auto;display:flex;gap:12px;color:var(--dim);font-weight:400;letter-spacing:.06em}
 .legend i{display:inline-block;width:10px;height:8px;margin-right:5px;vertical-align:0}
 #gantt-panel{grid-column:1;grid-row:1}
@@ -99,7 +99,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template
 #log-panel{grid-column:1;grid-row:2}
 #gantt-wrap{flex:1;overflow:auto;position:relative}
 #gantt{display:block}
-.empty{padding:40px 20px;color:var(--faint);text-align:center;letter-spacing:.14em}
+.empty{padding:40px 20px;color:var(--dim);text-align:center;letter-spacing:.14em}
 .empty b{display:block;color:var(--dim);font-size:13px;margin-bottom:6px}
 
 /* gantt svg */
@@ -121,14 +121,14 @@ text{font-family:var(--mono)}
 .agent.done{opacity:.55}
 .agent:hover{border-color:var(--c)}
 .agent .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.agent .ty{color:var(--c);font-weight:700;letter-spacing:.12em;font-size:10.5px;white-space:nowrap}
-.agent .st{margin-left:auto;font-size:9.5px;letter-spacing:.14em;color:var(--dim)}
+.agent .ty{color:var(--c);font-weight:700;letter-spacing:.12em;font-size:11px;white-space:nowrap}
+.agent .st{margin-left:auto;font-size:11px;letter-spacing:.14em;color:var(--dim)}
 .agent .st.run{color:var(--green)}
 .agent .ds{margin-top:4px;color:var(--hi);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agent .ln{margin-top:4px;color:var(--dim);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.loopbadge{background:var(--amber);color:var(--onaccent);font-size:9px;font-weight:700;letter-spacing:.14em;padding:0 5px}
+.loopbadge{background:var(--amber);color:var(--onaccent);font-size:11px;font-weight:700;letter-spacing:.14em;padding:0 5px}
 .agent .ln.loop{color:var(--amber)}
-.chip{display:inline-block;border:1px solid var(--line2);padding:0 5px;margin:4px 4px 0 0;font-size:10px;color:var(--ink)}
+.chip{display:inline-block;border:1px solid var(--line2);padding:0 5px;margin:4px 4px 0 0;font-size:11px;color:var(--ink)}
 .chip.done{color:var(--green);border-color:var(--okline)}
 .chip.run{color:var(--amber);border-color:var(--amberline)}
 
@@ -136,7 +136,7 @@ text{font-family:var(--mono)}
 #log{flex:1;overflow:auto;padding:6px 0;font-size:11.5px}
 .l{display:grid;grid-template-columns:70px 120px 1fr;gap:10px;padding:1px 14px;white-space:nowrap}
 .l:hover{background:rgba(255,255,255,.03)}
-.l .tm{color:var(--faint)}
+.l .tm{color:var(--dim)}
 .l .who{overflow:hidden;text-overflow:ellipsis;font-weight:700;letter-spacing:.08em}
 .l .tx{overflow:hidden;text-overflow:ellipsis;color:var(--tx)}
 .l.k-task .tx{color:var(--amber)} .l.k-mission .tx{color:var(--hi);font-weight:700} .l.k-prompt .tx{color:var(--hi)}
@@ -152,20 +152,20 @@ text{font-family:var(--mono)}
 #tip .files{margin-top:8px;border-top:1px solid var(--line2);padding-top:6px}
 #tip .files div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tip .files .ed{color:var(--amber)}
-#tip td:first-child{color:var(--faint);letter-spacing:.12em;font-size:10px}
+#tip td:first-child{color:var(--dim);letter-spacing:.12em;font-size:11px}
 
 /* hangar */
 #hangar{display:none;padding:24px;gap:14px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));align-content:start;flex:1}
 .card{border:1px solid var(--line2);background:var(--panel);padding:14px;text-decoration:none;color:inherit;display:block}
 .card:hover{border-color:var(--amber)}
-.card .p{display:flex;justify-content:space-between;color:var(--dim);font-size:10.5px;letter-spacing:.1em}
+.card .p{display:flex;justify-content:space-between;color:var(--dim);font-size:11px;letter-spacing:.1em}
 .card .lb{color:var(--hi);font-size:13px;margin:8px 0 10px;min-height:38px}
 .bar{height:4px;background:var(--line);display:flex;margin-bottom:8px}
 .bar i{display:block;height:100%}
 
-#demo,#notice{position:fixed;right:14px;bottom:14px;z-index:70;background:var(--cyanbg);border:1px solid var(--cyan);color:var(--cyan);padding:7px 10px;display:none;gap:10px;align-items:center;letter-spacing:.12em;font-size:10.5px}
+#demo,#notice{position:fixed;right:14px;bottom:14px;z-index:70;background:var(--cyanbg);border:1px solid var(--cyan);color:var(--cyan);padding:7px 10px;display:none;gap:10px;align-items:center;letter-spacing:.12em;font-size:11px}
 #demo button,#notice .btn{border-color:var(--cyan);color:var(--cyan)}
-#foot{flex-shrink:0;padding:5px 14px;border-top:1px solid var(--line);color:var(--dim);font-size:10px;letter-spacing:.2em}
+#foot{flex-shrink:0;padding:5px 14px;border-top:1px solid var(--line);color:var(--dim);font-size:11px;letter-spacing:.2em}
 #foot a{color:var(--cyan);text-decoration:none} #foot a:hover{color:var(--amber)}
 
 /* launch board (1.3.0): boot checklist and mission liftoff */
@@ -174,7 +174,7 @@ text{font-family:var(--mono)}
 #launch .board{border:1px solid var(--line2);background:var(--panel);padding:22px 28px;min-width:340px;box-shadow:0 0 40px var(--shadow)}
 #launch h1{margin:0 0 4px;font-size:13px;letter-spacing:.3em;color:var(--hi)}
 #launch h1 b{color:var(--amber)}
-#launch .sub{color:var(--dim);font-size:10px;letter-spacing:.2em;margin-bottom:14px}
+#launch .sub{color:var(--dim);font-size:11px;letter-spacing:.2em;margin-bottom:14px}
 #launch .row{display:flex;align-items:center;gap:12px;padding:6px 0;border-top:1px dashed var(--line);letter-spacing:.16em}
 #launch .row span{flex:1}
 #launch .row em{font-style:normal;font-weight:700;color:var(--amber)}
@@ -183,7 +183,7 @@ text{font-family:var(--mono)}
 #launch .row.go .lamp{background:var(--green);box-shadow:0 0 10px var(--green)}
 #launch .all{margin-top:14px;text-align:center;font-weight:700;letter-spacing:.4em;color:var(--green);opacity:0;transition:opacity .2s}
 #launch .all.on{opacity:1;text-shadow:0 0 12px var(--green)}
-#launch .skip{margin-top:10px;text-align:center;color:var(--faint);font-size:9.5px;letter-spacing:.18em}
+#launch .skip{margin-top:10px;text-align:center;color:var(--dim);font-size:11px;letter-spacing:.18em}
 body.powerup #top,body.powerup #kpis,body.powerup main>.panel,body.powerup #hangar{animation:powerup .5s ease-out both}
 body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-delay:.16s} body.powerup #agents-panel{animation-delay:.24s} body.powerup #log-panel{animation-delay:.32s}
 @keyframes powerup{0%{opacity:0;filter:brightness(2.2) saturate(0)}40%{opacity:.7}55%{opacity:.3}100%{opacity:1;filter:none}}
@@ -197,7 +197,9 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
 @media (prefers-reduced-motion:reduce){
   #launch,#liftoff,#progress.ignite:after{display:none!important}
   body.powerup #top,body.powerup #kpis,body.powerup main>.panel,body.powerup #hangar{animation:none!important}
+  .pulse,#status.waiting{animation:none!important}
 }
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 
 @media (max-width:1050px){
   main{grid-template-columns:1fr;grid-template-rows:minmax(320px,auto) auto 260px}
@@ -216,7 +218,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   <div class="hide-sm"><div class="lbl">Branch</div><div class="val" id="branch">—</div></div>
   <div><div class="lbl">Mission clock</div><div id="clock">T+00:00</div></div>
   <div title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><div class="lbl">ETA (est.)</div><div id="eta">—</div></div>
-  <div style="flex-direction:row;align-items:center;gap:10px"><div><div class="lbl">Status</div><div id="status">—</div></div><button class="btn" id="theme-btn" title="Light / dark theme">☀</button></div>
+  <div style="flex-direction:row;align-items:center;gap:10px"><div><div class="lbl">Status</div><div id="status">—</div></div><button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button></div>
   <div id="picker-cell"><select id="picker" title="Switch session"></select><a class="btn" id="hangar-btn" href="/">ALL SESSIONS</a><button class="btn" id="replay-btn" title="Play this session back from the start">REPLAY</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">COPY SUMMARY</button></div>
 </header>
 <nav id="missions"></nav>
@@ -258,12 +260,14 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
 var Core = window.CockpitCore;
 var $ = function (id) { return document.getElementById(id); };
 // Light theme: the script writes colors straight into SVG attributes, so swap them on the way out.
-var LIGHT = { '#3ee08f': '#1a7f37', '#ffb347': '#bf6a02', '#ff5d5d': '#cf222e', '#4fd1ff': '#0969da', '#a78bfa': '#8250df',
-  '#7b8a99': '#6e7781', '#46525e': '#8c959f', '#e6edf3': '#1f2933', '#8fa0b0': '#6e7781', '#2b3743': '#c4cdd5',
+var LIGHT = { '#3ee08f': '#1a7f37', '#ffb347': '#a35a00', '#ff5d5d': '#cf222e', '#4fd1ff': '#0969da', '#a78bfa': '#8250df',
+  '#7b8a99': '#57606a', '#46525e': '#8c959f', '#e6edf3': '#1f2933', '#8fa0b0': '#57606a', '#2b3743': '#c4cdd5',
   '#2c6e4f': '#8fd3a8', '#141c25': '#eef1f4', '#0a0f14': '#f0f3f6', '#1b2530': '#d8dee4', '#03121a': '#ffffff',
-  '#fff': '#0d1117', '#ffffff': '#0d1117', '#ff6bd6': '#bf3989', '#b6f35a': '#4d7c0f', '#ffa94d': '#bc4c00',
-  '#5eead4': '#0f766e', '#f87171': '#b91c1c', '#facc15': '#9a6700' };
+  '#fff': '#0d1117', '#ffffff': '#0d1117', '#ff6bd6': '#bf3989', '#b6f35a': '#456f0c', '#ffa94d': '#bc4c00',
+  '#5eead4': '#0f766e', '#f87171': '#b91c1c', '#facc15': '#8a5c00' };
 var theme = 'dark';
+var SUN = '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3"/></svg>';
+var MOON = '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7z"/></svg>';
 // Light theme: swap colours only inside the attributes that carry them. Walking attributes in
 // order keeps a title tooltip whole, and esc() leaves no quotes in user text, so '#fff' in a task name stays as typed.
 function th(html) {
@@ -272,7 +276,7 @@ function th(html) {
     return /^(fill|stroke|style)$/.test(name) ? name + '="' + val.replace(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi, function (m) { return LIGHT[m.toLowerCase()] || m; }) + '"' : a;
   });
 }
-function setTheme(t) { theme = t; document.documentElement.setAttribute('data-theme', t); $('theme-btn').textContent = t === 'light' ? '☾' : '☀'; dirty = true; }
+function setTheme(t) { theme = t; document.documentElement.setAttribute('data-theme', t); var tb = $('theme-btn'); tb.innerHTML = t === 'light' ? MOON : SUN; tb.setAttribute('aria-label', 'Switch to ' + (t === 'light' ? 'dark' : 'light') + ' theme'); dirty = true; }
 var PALETTE = ['#4fd1ff', '#ff6bd6', '#b6f35a', '#ffa94d', '#a78bfa', '#5eead4', '#f87171', '#facc15'];
 var st = Core.createState();
 var sel = null;              // selected mission, null = follow latest
@@ -448,9 +452,9 @@ function renderGantt() {
   for (var v = 0; v <= span; v += step) {
     var x = X(t0 + v);
     out.push('<line x1="' + x + '" y1="' + (top - 6) + '" x2="' + x + '" y2="' + H + '" stroke="#141c25"/>');
-    out.push('<text x="' + (x + 4) + '" y="16" fill="#46525e" font-size="10">' + clockStr(v).replace(/^T\+/, '+') + '</text>');
+    out.push('<text x="' + (x + 4) + '" y="16" fill="#7b8a99" font-size="11">' + clockStr(v).replace(/^T\+/, '+') + '</text>');
   }
-  out.push('<text x="12" y="16" fill="#7b8a99" font-size="10" letter-spacing="1.5">TASK</text>');
+  out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">TASK</text>');
   out.push('<line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
 
   // dependency arrows (under bars)
@@ -481,7 +485,7 @@ function renderGantt() {
     else if (tk.status === 'in_progress') g.push('<circle class="pulse" cx="15" cy="' + cy + '" r="4.5" fill="' + gc + '"/>');
     else if (blocked) g.push('<rect x="10.5" y="' + (cy - 4.5) + '" width="9" height="9" fill="none" stroke="' + gc + '" stroke-width="1.5"/><line x1="11" y1="' + (cy + 4) + '" x2="19" y2="' + (cy - 4) + '" stroke="' + gc + '" stroke-width="1.5"/>');
     else g.push('<circle cx="15" cy="' + cy + '" r="4" fill="none" stroke="' + gc + '" stroke-width="1.5"/>');
-    g.push('<text x="28" y="' + (cy + 4) + '" fill="#46525e" font-size="11">#' + esc(tk.id) + '</text>');
+    g.push('<text x="28" y="' + (cy + 4) + '" fill="#7b8a99" font-size="11">#' + esc(tk.id) + '</text>');
     var label = tk.status === 'in_progress' && tk.activeForm ? tk.activeForm : tk.subject;
     g.push('<text x="' + (34 + (String(tk.id).length + 1) * 7) + '" y="' + (cy + 4) + '" fill="' + (tk.status === 'completed' ? '#8fa0b0' : '#e6edf3') + '" font-size="12">' + esc(Core.trunc(label, maxChars - String(tk.id).length)) + '</text>');
 
@@ -494,8 +498,8 @@ function renderGantt() {
       var xn = X(t), stalled = Core.isStalled(st, tk, t);
       g.push('<rect x="' + xs + '" y="' + by + '" width="' + Math.max(3, xn - xs) + '" height="' + bh + '" fill="#ffb347"' + (stalled ? ' stroke="#ff5d5d" stroke-width="2" opacity=".55"' : '') + '/>');
       var lp = loopOf(own && own.key); // STALLED wins: nothing is happening, so nothing is going round
-      if (stalled) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ff5d5d" font-size="9" letter-spacing="1">STALLED ' + esc(dur(t - Core.lastActivity(st, tk))) + '</text>');
-      else if (lp) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ffb347" font-size="9" font-weight="700" letter-spacing="1"><title>' + esc(lp.text) + '</title>LOOPING</text>');
+      if (stalled) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ff5d5d" font-size="11" letter-spacing="1">STALLED ' + esc(dur(t - Core.lastActivity(st, tk))) + '</text>');
+      else if (lp) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ffb347" font-size="11" font-weight="700" letter-spacing="1"><title>' + esc(lp.text) + '</title>LOOPING</text>');
       if (xe > xn) g.push('<rect x="' + xn + '" y="' + by + '" width="' + (xe - xn) + '" height="' + bh + '" fill="url(#hatchA)" stroke="#ffb347" stroke-dasharray="3 2" stroke-opacity=".6"/>');
       g.push('<circle class="pulse" cx="' + xn + '" cy="' + cy + '" r="3" fill="#fff"/>');
     } else {
@@ -504,7 +508,7 @@ function renderGantt() {
     if (crit[tk.key]) g.push('<rect class="crit-bar" x="' + (xs - 2) + '" y="' + (by - 2) + '" width="' + (xe - xs + 4) + '" height="' + (bh + 4) + '"/>');
     if (own) {
       g.push('<rect x="' + xs + '" y="' + by + '" width="3" height="' + bh + '" fill="' + oc + '"/>');
-      g.push('<text x="' + (xe + 6) + '" y="' + (cy + 4) + '" fill="' + oc + '" font-size="10" letter-spacing="1">' + esc(own.name) + '</text>');
+      g.push('<text x="' + (xe + 6) + '" y="' + (cy + 4) + '" fill="' + oc + '" font-size="11" letter-spacing="1">' + esc(own.name) + '</text>');
     }
     g.push('</g>');
     out.push(g.join(''));
@@ -527,7 +531,7 @@ function renderGantt() {
   // now line
   var xn2 = X(t);
   out.push('<line x1="' + xn2 + '" y1="' + (top - 8) + '" x2="' + xn2 + '" y2="' + H + '" stroke="#4fd1ff" stroke-dasharray="2 3" opacity=".8"/>');
-  out.push('<rect x="' + (xn2 - 16) + '" y="' + (top - 16) + '" width="32" height="12" fill="#4fd1ff"/><text x="' + xn2 + '" y="' + (top - 7) + '" text-anchor="middle" fill="#03121a" font-size="9" font-weight="700" letter-spacing="1">NOW</text>');
+  out.push('<rect x="' + (xn2 - 18) + '" y="' + (top - 18) + '" width="36" height="14" fill="#4fd1ff"/><text x="' + xn2 + '" y="' + (top - 7) + '" text-anchor="middle" fill="#03121a" font-size="11" font-weight="700" letter-spacing="1">NOW</text>');
 
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
   put(svg, th(out.join('')));
@@ -564,8 +568,8 @@ function showTip(e, html) { tip.innerHTML = html; tip.style.display = 'block'; v
 function hideTip() { tip.style.display = 'none'; }
 function filesHtml(tk) {
   var f = tk.touched || {}, list = Object.keys(f).sort(function (a, b) { return (f[b].edits > 0) - (f[a].edits > 0) || f[b].last - f[a].last; });
-  if (!list.length) return '<div class="files"><span class="lbl">FILES</span> <span style="color:var(--faint)">none recorded</span></div>';
-  return '<div class="files"><div class="lbl">FILES · ' + list.length + '</div>' + list.slice(0, 30).map(function (p) { var x = f[p]; return '<div class="' + (x.edits ? 'ed' : '') + '" title="' + esc(p) + '">' + (x.edits ? '✎' + x.edits + ' ' : '· ') + esc(p) + (x.reads && x.edits ? ' <span style="color:var(--faint)">+' + x.reads + ' reads</span>' : '') + '</div>'; }).join('') + (list.length > 30 ? '<div style="color:var(--faint)">+' + (list.length - 30) + ' more</div>' : '') + '</div>';
+  if (!list.length) return '<div class="files"><span class="lbl">FILES</span> <span style="color:var(--dim)">none recorded</span></div>';
+  return '<div class="files"><div class="lbl">FILES · ' + list.length + '</div>' + list.slice(0, 30).map(function (p) { var x = f[p]; return '<div class="' + (x.edits ? 'ed' : '') + '" title="' + esc(p) + '">' + (x.edits ? '✎' + x.edits + ' ' : '· ') + esc(p) + (x.reads && x.edits ? ' <span style="color:var(--dim)">+' + x.reads + ' reads</span>' : '') + '</div>'; }).join('') + (list.length > 30 ? '<div style="color:var(--dim)">+' + (list.length - 30) + ' more</div>' : '') + '</div>';
 }
 function taskTip(tk, full) {
   var s = lastSch && lastSch[tk.key];
@@ -578,7 +582,7 @@ function taskTip(tk, full) {
   if (tk.blocks.length) rows.push(['UNBLOCKS', tk.blocks.map(function (k) { return '#' + (st.tasks[k] ? st.tasks[k].id : k); }).join('  ')]);
   return '<div class="t1">#' + esc(tk.id) + ' ' + esc(tk.subject) + '</div>' + (tk.description ? '<div class="t2">' + esc(tk.description) + '</div>' : '') +
     '<table>' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
-    (full ? filesHtml(tk) : '<div style="color:var(--faint);margin-top:6px">click for files</div>');
+    (full ? filesHtml(tk) : '<div style="color:var(--dim);margin-top:6px">click for files</div>');
 }
 var pinned = null;
 function unpin() { pinned = null; tip.classList.remove('pinned'); hideTip(); }

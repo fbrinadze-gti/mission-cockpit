@@ -463,7 +463,7 @@ function pvaFor(m) {
   if (!p || demo !== 'replay' || !truth) return p;
   var r = Core.planVsActual(truth, m);
   if (!r) return p;
-  Object.keys(r.tasks).forEach(function (k) { var tk = st.tasks[k], x = r.tasks[k]; if (tk && tk.done && tk.started) x.shown = (tk.done - tk.started) / x.ratio; });
+  Object.keys(r.tasks).forEach(function (k) { var tk = st.tasks[k], x = r.tasks[k]; if (tk && tk.done && tk.started && x.ratio > 0) x.shown = (tk.done - tk.started) / x.ratio; });
   return r;
 }
 function sdur(ms) { return (ms < 0 ? '−' : '+') + dur(Math.abs(ms)); }

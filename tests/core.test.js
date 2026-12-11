@@ -733,6 +733,13 @@ test('10,000 tool events leave at most BUSY_CAP intervals, busy time kept', () =
   for (let i = 0; i < 10000; i++) Core.apply(st, { kind: 'tool', name: 'Bash', t: B + i * 120000 });
   assert.ok(st.busy.main.iv.length <= Core.BUSY_CAP);
 });
+test('a long call that started first stretches its interval back to its start', () => {
+  const st = Core.createState();
+  Core.apply(st, { kind: 'tool_start', id: 'long', t: B });
+  callAt(st, 10, 'short');
+  Core.apply(st, { kind: 'tool', id: 'long', name: 'Bash', t: B + 100000 });
+  assert.deepEqual(st.busy.main.iv, [[B, B + 100000]]);
+});
 test('idleMs option sets the merge gap', () => {
   const st = Core.createState({ idleMs: 3000 });
   callAt(st, 0, 'a'); callAt(st, 10, 'b');
@@ -861,4 +868,12 @@ test('planVsActual: null while live, verdict once done', () => {
   assert.deepEqual(Object.keys(p.tasks).sort(), ['1:1', '1:2']);
   assert.equal(p.tasks['1:1'].actual, 30000);
   assert.equal(p.tasks['1:1'].ratio, 30000 / p.tasks['1:1'].predicted);
+});
+test('an agent type named like an Object property falls back to the prior for all types', () => {
+  const st = run([{ kind: 'prior', durations: { '*': 90000 } }, task('1', 'A')]);
+  const tk = st.tasks['1:1'];
+  st.agents.z = { type: 'constructor' }; tk.agentKey = 'z'; tk.status = 'in_progress';
+  const e = Core.estimateInfo(st, tk.mission, Date.now(), tk);
+  assert.equal(e.basis, 'prior');
+  assert.equal(e.ms, 90000);
 });

@@ -1,6 +1,7 @@
 'use strict';
 // HTTP server: auth, host checks, event intake, the hook's port safety, version replacement and the open endpoint.
 const test = require('node:test');
+const Core = require('../mission-cockpit/web/core.js');
 const assert = require('node:assert/strict');
 const http = require('http');
 const os = require('os');
@@ -513,6 +514,16 @@ test('a new session gets the prior from its project history', async () => {
   await req('POST', '/api/event', { sid: 'p5', kind: 'task_create', id: '1', subject: 'x' }, h);
   const pr = (await initOf('p5')).events.find(e => e.kind === 'prior');
   assert.ok(pr && pr.durations.main > 0 && pr.durations['*'] > 0);
+});
+test('a todo list that starts its first task at once still forecasts from the prior', async () => {
+  for (const s of ['tw1', 'tw2', 'tw3']) await finishOne(s, '/work/todoproj');
+  const h = { 'x-cockpit': TOKEN };
+  await req('POST', '/api/event', { sid: 'tw4', kind: 'session_start', cwd: '/work/todoproj' }, h);
+  await req('POST', '/api/event', { sid: 'tw4', kind: 'todo_write', todos: [{ content: 'A', status: 'in_progress' }, { content: 'B', status: 'pending' }] }, h);
+  const evs = (await initOf('tw4')).events;
+  const tk = Core.replay(evs).tasks;
+  const first = Object.values(tk).find(x => x.subject === 'A');
+  assert.equal(first.basis, 'prior');
 });
 test('the hook cannot post a prior', async () => {
   const r = await req('POST', '/api/event', { sid: 'k2', kind: 'prior', durations: { main: 1 } }, { 'x-cockpit': TOKEN });

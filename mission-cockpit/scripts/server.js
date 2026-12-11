@@ -172,6 +172,7 @@ function record(s, ev) {
 function remember(s, finished, t) {
   if (!cfg.history || !finished.length || !s.state.meta.project) return;
   let list = History.load(cfg.historyFile);
+  if (!list) { console.error('cockpit: history.json could not be read; not overwriting it'); return; }
   for (const f of finished) list = History.add(list, { t, project: s.state.meta.project, agent: f.agent, ms: f.ms }, Date.now(), cfg.historyDays);
   try { History.save(cfg.historyFile, list); } catch (e) { console.error('cockpit: history not saved: ' + e.message); }
 }
@@ -182,6 +183,14 @@ function handleEvent(raw) {
   lastActivity = Date.now();
   const s = getSession(ev.sid);
   const before = s.state.mission;
+  // The session's first mission forecasts from this project's history (#15). Recorded just before
+  // the event that can start it, so even a todo list that starts a task at once uses it, and in the
+  // session's log, so a replay forecasts as the live page did.
+  if (before === 0 && (ev.kind === 'task_create' || ev.kind === 'todo_write') && cfg.history && s.state.meta.project && !s.state.prior) {
+    const list = History.load(cfg.historyFile);
+    const durations = list && History.prior(list, s.state.meta.project);
+    if (durations) record(s, { sid: s.id, kind: 'prior', durations, t: ev.t });
+  }
   record(s, ev);
   remember(s, s.state.finished, ev.t);
   // A turn's usage that pushes the mission past the heads-up or the limit: the Stop hook prints
@@ -190,12 +199,6 @@ function handleEvent(raw) {
   const budget = rise ? { ...rise, text: 'Cockpit: ' + Core.budgetNote(s.state, rise.mission) + '.' } : undefined;
   // A new mission starts with the default budget from the settings, if there is one (#16).
   const { missionCost, missionTokens } = cfg.budget;
-  // The session's first mission: its forecasts start from this project's history (#15). Recorded
-  // in the session's log, so a replay forecasts as the live page did.
-  if (before === 0 && s.state.mission > 0 && cfg.history && s.state.meta.project) {
-    const durations = History.prior(History.load(cfg.historyFile), s.state.meta.project);
-    if (durations) record(s, { sid: s.id, kind: 'prior', durations, t: ev.t });
-  }
   if (s.state.mission > before && (missionCost || missionTokens)) {
     record(s, { sid: s.id, kind: 'budget', mission: s.state.mission, cost: missionCost, tokens: missionTokens, source: 'default', t: ev.t });
   }

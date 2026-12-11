@@ -52,7 +52,7 @@
   var IDLE_MS = 60e3, BUSY_CAP = 400;
   function busyAdd(st, who, s, e) {
     var b = st.busy[who] = st.busy[who] || { iv: [], dropped: 0 }, last = b.iv[b.iv.length - 1];
-    if (last && s - last[1] < st.opts.idleMs) { last[1] = Math.max(last[1], e); return; }
+    if (last && s - last[1] < st.opts.idleMs) { last[0] = Math.min(last[0], s); last[1] = Math.max(last[1], e); return; }
     b.iv.push([s, e]);
     if (b.iv.length > BUSY_CAP) { var o = b.iv.shift(); b.dropped += o[1] - o[0]; } // ponytail: oldest dropped, its time kept in `dropped`
   }
@@ -586,6 +586,8 @@
     return missionTasks(st, st.mission).some(function (tk) { return tk.status === 'pending' || tk.status === 'in_progress'; });
   }
 
+  // Only the prior's own numbers: an agent type like "constructor" must not reach Object.prototype.
+  function priorFor(st, k) { var v = Object.prototype.hasOwnProperty.call(st.prior, k) && st.prior[k]; return typeof v === 'number' && v > 0 ? v : 0; }
   function taskAgentType(st, tk) { var ag = tk.agentKey && st.agents[tk.agentKey]; return ag ? ag.type : 'main'; }
 
   // Typical task duration and what it's based on: the median of this session's finished tasks;
@@ -596,7 +598,7 @@
     st.order.forEach(function (k) { var t = st.tasks[k]; if (t.status === 'completed' && t.started && t.done > t.started) d.push(t.done - t.started); });
     if (d.length) { d.sort(function (a, b) { return a - b; }); return { ms: Math.max(5e3, d[Math.floor(d.length / 2)]), basis: 'median' }; }
     // A task not started yet has no agent: it gets the all-types figure.
-    var p = st.prior && ((tk && tk.status !== 'pending' && st.prior[taskAgentType(st, tk)]) || st.prior['*']);
+    var p = st.prior && ((tk && tk.status !== 'pending' && priorFor(st, taskAgentType(st, tk))) || priorFor(st, '*'));
     if (typeof p === 'number' && p > 0) return { ms: p, basis: 'prior' };
     var ms = st.missions[m - 1];
     return { ms: Math.max(20e3, ms ? (now - ms.started) * 0.5 : 60e3), basis: 'elapsed' };

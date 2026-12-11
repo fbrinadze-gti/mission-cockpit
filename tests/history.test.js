@@ -50,3 +50,18 @@ test('corrupt history is treated as empty', () => {
   assert.equal(H.load(f).length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+test('an agent type named like an Object property does not break the prior', () => {
+  let list = [];
+  for (const a of ['constructor', '__proto__', 'toString']) [1, 2, 3].forEach(ms => (list = H.add(list, rec('acme', a, ms * 1000), NOW, 90)));
+  const p = H.prior(list, 'acme');
+  assert.equal(p.constructor, 2000);
+  assert.equal(p.toString, 2000);
+});
+test('a history that cannot be read (not missing, not malformed) loads as null, so it is not overwritten', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-hist-'));
+  assert.equal(H.load(dir), null); // a directory: EISDIR, like a file locked by a virus scanner
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+test('a bad historyDays keeps the default instead of throwing', () => {
+  for (const d of [NaN, 'abc', 1e300, -5]) assert.equal(H.add([], rec('a', 'main', 1), NOW, d).length, 1);
+});

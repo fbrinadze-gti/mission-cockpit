@@ -2,6 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## Unreleased
+
+### Fixed
+- A session whose turn stopped without a Stop (Claude Code quit or crashed) reads IDLE after 30 silent minutes on its own page and in ALL SESSIONS alike, instead of ACTIVE on one and idle on the other after a restart. Its clock stops and the page stops redrawing every second (#35).
+- The server starts listening before it loads saved history, so the event that starts it is no longer dropped when there's a lot of history. A session that gets an event before its history has loaded is loaded first, so nothing is lost or out of order. A session file that can't be read is now noted in `server.log` instead of being skipped silently (#36).
+- A session that ends while Claude is waiting on a prompt no longer keeps the WAITING ON YOU banner and tab title (#37).
+
 ## [1.5.1] - 2026-12-11
 
 ### Changed

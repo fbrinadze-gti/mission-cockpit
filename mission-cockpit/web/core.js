@@ -439,6 +439,7 @@
       }
       case 'session_end': {
         st.meta.status = 'ended';
+        st.waiting = null; // nobody is left to answer a prompt (#37)
         // Ending is final: an agent that never reported back isn't running any more (#28).
         st.agentOrder.forEach(function (k) { var a = st.agents[k]; if (a.status === 'running') { a.status = 'done'; a.stopped = t; } });
         Object.keys(st.loopWin).forEach(function (k) { loopReset(st, t, k); });
@@ -495,6 +496,12 @@
   // Is Claude doing work worth showing? The session is live, something happened recently, and
   // either a sub-agent is running or the current mission still has work to do. The recency rule
   // also retires agents whose SubagentStop never arrived. Gates every browser open (server.js).
+  // The status to show: a turn that never got its Stop (Claude Code quit or crashed) reads idle
+  // once it's been silent past HUNG_MS. Shared by the server's list and the page so they agree (#35).
+  function statusAt(st, now) {
+    return st.meta.status === 'active' && now - (st.meta.last || 0) > HUNG_MS ? 'idle' : st.meta.status;
+  }
+
   var ACTIVE_MS = 10 * 60e3;
   function isActive(st, now) {
     if (st.meta.status === 'ended' || now - (st.meta.last || 0) > ACTIVE_MS) return false;
@@ -797,6 +804,6 @@
     return E;
   }
 
-  return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

@@ -454,6 +454,18 @@ var LEGEND = [['done', 'background:var(--green)', 'done'], ['inflight', 'backgro
 function renderLegend(kinds) {
   put($('legend'), LEGEND.filter(function (x) { return kinds[x[0]]; }).map(function (x) { return '<span><i style="' + x[1] + '"></i>' + x[2] + '</span>'; }).join(''));
 }
+// Plan vs. actual for mission m. REPLAY squeezes the gaps between events, so its own times can't be
+// held against forecasts made in real time: it shows the recording's real figures instead, and draws
+// each ghost in proportion to the replayed bar (`shown`), so it matches what the live page showed.
+var truth = null;
+function pvaFor(m) {
+  var p = Core.planVsActual(st, m);
+  if (!p || demo !== 'replay' || !truth) return p;
+  var r = Core.planVsActual(truth, m);
+  if (!r) return p;
+  Object.keys(r.tasks).forEach(function (k) { var tk = st.tasks[k], x = r.tasks[k]; if (tk && tk.done && tk.started) x.shown = (tk.done - tk.started) / x.ratio; });
+  return r;
+}
 function sdur(ms) { return (ms < 0 ? '−' : '+') + dur(Math.abs(ms)); }
 // One event mark: a small glyph at (xm, cy); its full-height line [y1, y2] shows on hover or focus (D11).
 // Failures are a red triangle, an agent looping an amber circle, a budget crossing a hollow square
@@ -589,7 +601,7 @@ function renderLanes() {
   keepFocus(svg, th(out.join('')));
   renderLegend(kinds);
   if (pinned) { var ph = tipFor(pinned, true); if (ph) tip.innerHTML = ph; }
-  renderEta(fc, Core.planVsActual(st, m), t);
+  renderEta(fc, pvaFor(m), t);
 }
 // The header's ETA, or once the mission is done its verdict against the ETA at start (P2); both views.
 function renderEta(fc, pva, t) {
@@ -623,7 +635,7 @@ function renderGantt() {
   var mission = st.missions[m - 1];
   var t0 = Math.min.apply(null, tasks.map(function (x) { return x.created; }).concat([mission ? mission.started : t]));
   var t1 = t0;
-  var pva = Core.planVsActual(st, m); // ghosts only once the mission is done (P2)
+  var pva = pvaFor(m); // ghosts only once the mission is done (P2)
   tasks.forEach(function (x) { t1 = Math.max(t1, sch[x.key].e); if (pva && pva.tasks[x.key]) t1 = Math.max(t1, x.started + x.predicted); });
   t1 = Math.max(t1, t, t0 + 30e3);
   var span = (t1 - t0) * 1.03;
@@ -686,7 +698,7 @@ function renderGantt() {
     // queue wait
     var xs = X(s.s), xe = Math.max(X(s.e), xs + 3), bh = 14, by = cy - bh / 2;
     var pv = pva && pva.tasks[tk.key], xg = xe;
-    if (pv) { xg = X(tk.started + pv.predicted); g.push('<rect x="' + xs + '" y="' + (by - 3) + '" width="' + Math.max(3, xg - xs) + '" height="' + (bh + 6) + '" fill="none" stroke="#e6edf3" stroke-opacity=".7" stroke-dasharray="3 2"/>'); }
+    if (pv) { xg = X(tk.started + (pv.shown != null ? pv.shown : pv.predicted)); g.push('<rect x="' + xs + '" y="' + (by - 3) + '" width="' + Math.max(3, xg - xs) + '" height="' + (bh + 6) + '" fill="none" stroke="#e6edf3" stroke-opacity=".7" stroke-dasharray="3 2"/>'); }
     if (tk.started && tk.started - tk.created > 1000) g.push('<line x1="' + X(tk.created) + '" y1="' + cy + '" x2="' + X(tk.started) + '" y2="' + cy + '" stroke="#2b3743" stroke-dasharray="1 3"/>');
     if (tk.status === 'completed') {
       g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="#3ee08f" opacity=".78"/>');
@@ -780,7 +792,7 @@ function taskTip(tk, full) {
   if (tk.started) rows.push(['STARTED', hhmmss(tk.started)]);
   if (tk.done) rows.push(['DONE', hhmmss(tk.done) + '  (' + dur(tk.done - tk.started) + ')']);
   else if (s && s.proj) rows.push(['FORECAST', 'done ≈ ' + hhmmss(s.e)]);
-  var pv = Core.planVsActual(st, tk.mission), pt = pv && pv.tasks[tk.key];
+  var pv = pvaFor(tk.mission), pt = pv && pv.tasks[tk.key];
   if (pt) rows.push(['FORECAST', dur(pt.predicted)], ['ACTUAL', dur(pt.actual) + '  (' + sdur(pt.actual - pt.predicted) + ')'], ['RATIO', pt.ratio.toFixed(2) + '×'], ['BASED ON', BASIS[pt.basis] || '—']);
   if (tk.blockedBy.length) rows.push(['WAITS ON', tk.blockedBy.map(function (k) { var b = st.tasks[k]; return '#' + (b ? b.id : k) + (b && b.status === 'completed' ? ' ✓' : ''); }).join('  ')]);
   if (tk.blocks.length) rows.push(['UNBLOCKS', tk.blocks.map(function (k) { return '#' + (st.tasks[k] ? st.tasks[k].id : k); }).join('  ')]);
@@ -1061,6 +1073,7 @@ function replayScript(events) {
   });
 }
 function startReplay() {
+  truth = Core.replay(recorded, coreOpts);
   if (es) { es.close(); es = null; }
   demo = 'replay'; setLink('demo', 'Replaying a recorded session');
   $('demo').innerHTML = 'REPLAY · RECORDED SESSION <button class="btn" id="replay">RESTART</button><a class="btn" href="' + location.pathname + '">BACK TO LIVE</a>';

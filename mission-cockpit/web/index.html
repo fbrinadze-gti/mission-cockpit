@@ -33,7 +33,7 @@ button,select{font:inherit;color:inherit}
 #top{display:flex;align-items:stretch;gap:0;border-bottom:1px solid var(--line);background:linear-gradient(var(--hdr1),var(--hdr2))}
 #top>div{padding:9px 16px;border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;min-width:0}
 .brand{flex-direction:row!important;align-items:center;gap:10px;font-weight:700;letter-spacing:.2em;font-size:13px;white-space:nowrap}
-.brand b{color:var(--amber)}
+.brand b{color:var(--dim)}
 .lamp{flex:none;width:9px;height:9px;border-radius:50%;background:var(--faint);box-shadow:0 0 0 2px rgba(255,255,255,.04)}
 .lamp.ok{background:var(--green);box-shadow:0 0 10px var(--green)}
 .lamp.warn{background:var(--amber);box-shadow:0 0 10px var(--amber)}
@@ -41,11 +41,11 @@ button,select{font:inherit;color:inherit}
 .pulse{animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
 /* Only the mission title and project/branch give up width (they truncate); clock, ETA and status keep theirs. */
-#top>div{flex-shrink:0} #top .mission{flex:1 1 auto} #top .hide-sm,#top #picker-cell{flex-shrink:1} #picker{min-width:80px;flex:0 1 auto}
+#top>div{flex-shrink:0} #top .mission{flex:1 1 auto} #top #picker-cell{flex-shrink:1} #picker{min-width:80px;flex:0 1 auto}
 #top .lbl{white-space:nowrap}
 #mission-name{font-size:14px;color:var(--hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.val{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
-#clock{font-size:18px;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}
+.pb{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px} .pb #project{color:var(--ink)}
+#clock{font-size:18px;font-weight:700;color:var(--hi);font-variant-numeric:tabular-nums}
 #status{font-weight:700;letter-spacing:.14em}
 #status.active{color:var(--green)} #status.idle{color:var(--amber)} #status.ended{color:var(--dim)}
 #status.waiting{color:var(--onaccent);background:var(--amber);padding:0 6px;animation:blink 1.2s steps(2) infinite}
@@ -57,33 +57,41 @@ button,select{font:inherit;color:inherit}
 #picker-cell{flex-direction:row!important;align-items:center;gap:8px;border-right:0!important}
 select{background:var(--panel2);border:1px solid var(--line2);padding:5px 8px;max-width:260px;border-radius:2px}
 a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(--ink);padding:5px 10px;cursor:pointer;text-decoration:none;letter-spacing:.12em;font-size:11px;border-radius:2px;white-space:nowrap}
-.btn:hover{border-color:var(--amber);color:var(--amber)}
+.btn:hover{border-color:var(--ink);color:var(--hi)}
 
 /* mission tabs */
 #missions{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);overflow-x:auto;align-items:center}
 #missions:empty{display:none}
 .tab{border:1px solid var(--line2);background:var(--panel);padding:4px 10px;cursor:pointer;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis;border-radius:2px;color:var(--dim)}
 .tab.live{border-color:var(--cyan);color:var(--hi)}
-.tab.on{border-color:var(--amber);color:var(--hi);background:var(--tabon)}
-.tab .n{color:var(--amber);margin-right:6px}
+.tab.on{border-color:var(--ink);color:var(--hi);background:var(--panel2)}
+.tab .n{color:var(--ink);margin-right:6px}
 .tab.done .n{color:var(--green)}
 .tab.follow{border-style:dashed}
 .tab.follow.on{border-color:var(--cyan);background:var(--cyanbg);color:var(--cyan)}
 
 /* kpis */
-#kpis{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));border-bottom:1px solid var(--line)}
-#kpis.nobudget{grid-template-columns:repeat(10,minmax(0,1fr))} #kpis.nobudget #k-budget-cell{display:none}
+#kpis{display:flex;border-bottom:1px solid var(--line)}
+#kpis.nobudget #k-budget-cell{display:none}
+/* Four groups, in reading order: progress, attention, crew, spend (D9). */
+.kgroup{display:flex;flex:4 1 0;min-width:0;border-right:2px solid var(--line2)} .kgroup:last-child{border-right:0}
+.kgroup.attention{flex:2 1 0} .kgroup.crew{flex:3.3 1 0} .kgroup.spend{flex:2.4 1 0}
+.kgroup .kpi{flex:1 1 0;min-width:0} .kpi .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.1em}
 #k-budget .bm{height:5px;background:var(--line);margin:7px 0 4px} #k-budget .bm i{display:block;height:100%;background:var(--cyan)}
 #k-budget .bt{font-size:11px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
 #k-budget-cell.warn .bm i{background:var(--amber)} #k-budget-cell.warn .bt{color:var(--amber)}
 #k-budget-cell.over .bm i{background:var(--red)} #k-budget-cell.over .bt{color:var(--red);font-weight:700}
-#k-budget .edit{background:none;border:0;color:var(--dim);cursor:pointer;font:inherit;padding:0 3px} #k-budget .edit:hover{color:var(--amber)}
+#k-budget .edit{background:none;border:0;color:var(--dim);cursor:pointer;font:inherit;padding:0 3px} #k-budget .edit:hover{color:var(--hi)}
 #bform{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px} #bform input{width:58px;background:var(--panel2);color:var(--hi);border:1px solid var(--line2);font:inherit;font-size:11px;padding:1px 3px}
 #bform .btn{padding:0 5px;font-size:11px} #bform .err{color:var(--red);font-size:11px;width:100%;white-space:normal}
-.kpi{padding:10px 16px;border-right:1px solid var(--line)}
-.kpi:last-child{border-right:0}
+.kpi{padding:10px 12px;border-right:1px solid var(--line)}
+.kgroup .kpi:last-child{border-right:0}
+.kpi.sm .num{font-size:16px;line-height:1.6}
+.kpi .num .sub{font-size:12px;font-weight:400;color:var(--dim);margin-left:6px}
+#k-usage{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kpi .num{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
 .kpi.g .num{color:var(--green)} .kpi.a .num{color:var(--amber)} .kpi.r .num{color:var(--red)} .kpi.c .num{color:var(--cyan)}
+.kpi.zero .num{color:var(--dim)} /* colour only once there is something to count (D8) */
 #progress{height:4px;display:flex;background:var(--line)}
 #progress i{display:block;height:100%;transition:width .4s}
 
@@ -92,8 +100,8 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template
 .panel{border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel)}
 .panel h2{margin:0;padding:8px 14px;font-size:11px;letter-spacing:.2em;font-weight:700;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;background:var(--panel2)}
 .panel h2 span{color:var(--dim);font-weight:400;letter-spacing:.08em}
-.panel h2 .legend{margin-left:auto;display:flex;gap:12px;color:var(--dim);font-weight:400;letter-spacing:.06em}
-.legend i{display:inline-block;width:10px;height:8px;margin-right:5px;vertical-align:0}
+.panel h2 .legend{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 12px;color:var(--dim);font-weight:400;letter-spacing:.06em}
+.legend>span{white-space:nowrap} .legend i{display:inline-block;width:10px;height:8px;margin-right:5px;vertical-align:0}
 #gantt-panel{grid-column:1;grid-row:1}
 #agents-panel{grid-column:2;grid-row:1/3;border-right:0}
 #log-panel{grid-column:1;grid-row:2}
@@ -157,16 +165,17 @@ text{font-family:var(--mono)}
 /* hangar */
 #hangar{display:none;padding:24px;gap:14px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));align-content:start;flex:1}
 .card{border:1px solid var(--line2);background:var(--panel);padding:14px;text-decoration:none;color:inherit;display:block}
-.card:hover{border-color:var(--amber)}
+.card:hover{border-color:var(--ink)}
 .card .p{display:flex;justify-content:space-between;color:var(--dim);font-size:11px;letter-spacing:.1em}
 .card .lb{color:var(--hi);font-size:13px;margin:8px 0 10px;min-height:38px}
 .bar{height:4px;background:var(--line);display:flex;margin-bottom:8px}
 .bar i{display:block;height:100%}
 
-#demo,#notice{position:fixed;right:14px;bottom:14px;z-index:70;background:var(--cyanbg);border:1px solid var(--cyan);color:var(--cyan);padding:7px 10px;display:none;gap:10px;align-items:center;letter-spacing:.12em;font-size:11px}
+#demo{display:none;margin-left:auto;gap:10px;align-items:center;color:var(--cyan);letter-spacing:.12em}
+#notice{position:fixed;right:14px;bottom:14px;z-index:70;background:var(--cyanbg);border:1px solid var(--cyan);color:var(--cyan);padding:7px 10px;display:none;gap:10px;align-items:center;letter-spacing:.12em;font-size:11px}
 #demo button,#notice .btn{border-color:var(--cyan);color:var(--cyan)}
-#foot{flex-shrink:0;padding:5px 14px;border-top:1px solid var(--line);color:var(--dim);font-size:11px;letter-spacing:.2em}
-#foot a{color:var(--cyan);text-decoration:none} #foot a:hover{color:var(--amber)}
+#foot{flex-shrink:0;display:flex;align-items:center;gap:6px;min-height:34px;padding:5px 14px;border-top:1px solid var(--line);color:var(--dim);font-size:11px;letter-spacing:.2em}
+#foot a{color:var(--cyan);text-decoration:none} #foot a:hover{color:var(--hi)}
 
 /* launch board (1.3.0): boot checklist and mission liftoff */
 #launch{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .5s cubic-bezier(.7,0,.3,1)}
@@ -205,17 +214,16 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   main{grid-template-columns:1fr;grid-template-rows:minmax(320px,auto) auto 260px}
   #agents-panel{grid-column:1;grid-row:2;border-right:1px solid var(--line)} #agents{max-height:320px}
   #log-panel{grid-row:3}
-  #kpis,#kpis.nobudget{grid-template-columns:repeat(4,1fr)}
-  #top{flex-wrap:wrap} .hide-sm{display:none!important}
+  #kpis{max-height:60px;overflow-x:auto;overflow-y:hidden}
+  .kgroup,.kgroup.attention,.kgroup.crew,.kgroup.spend{flex:none} .kgroup .kpi{flex:none;min-width:92px;padding:6px 12px} .kpi .num{font-size:18px} .kpi.sm .num{font-size:14px}
+  #top{flex-wrap:wrap} #top .mission{flex-basis:100%;order:-1;border-bottom:1px solid var(--line)}
 }
 </style>
 </head>
 <body>
 <header id="top">
   <div class="brand"><span id="link" class="lamp"></span>CC<b>//</b>COCKPIT</div>
-  <div class="mission"><div class="lbl">Mission</div><div id="mission-name">Awaiting flight plan…</div></div>
-  <div class="hide-sm"><div class="lbl">Project</div><div class="val" id="project">—</div></div>
-  <div class="hide-sm"><div class="lbl">Branch</div><div class="val" id="branch">—</div></div>
+  <div class="mission"><div class="lbl">Mission</div><div id="mission-name">Awaiting flight plan…</div><div class="pb"><span id="project" title="Project">—</span><span class="at"> @ </span><span id="branch" title="Branch">—</span></div></div>
   <div><div class="lbl">Mission clock</div><div id="clock">T+00:00</div></div>
   <div title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><div class="lbl">ETA (est.)</div><div id="eta">—</div></div>
   <div style="flex-direction:row;align-items:center;gap:10px"><div><div class="lbl">Status</div><div id="status">—</div></div><button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button></div>
@@ -223,24 +231,32 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
 </header>
 <nav id="missions"></nav>
 <section id="kpis">
-  <div class="kpi"><div class="lbl">Tasks</div><div class="num" id="k-total">0</div></div>
-  <div class="kpi g"><div class="lbl">Complete</div><div class="num" id="k-done">0</div></div>
-  <div class="kpi a"><div class="lbl">In flight</div><div class="num" id="k-run">0</div></div>
-  <div class="kpi r"><div class="lbl">Blocked</div><div class="num" id="k-blocked">0</div></div>
-  <div class="kpi a" title="In progress with no activity for 5 minutes"><div class="lbl">Stalled</div><div class="num" id="k-stalled">0</div></div>
-  <div class="kpi"><div class="lbl">Ready</div><div class="num" id="k-queued">0</div></div>
-  <div class="kpi c"><div class="lbl">Agents active</div><div class="num" id="k-agents">0</div></div>
-  <div class="kpi"><div class="lbl">Tool calls</div><div class="num" id="k-tools">0</div></div>
-  <div class="kpi"><div class="lbl">Files changed</div><div class="num" id="k-files">0</div></div>
-  <div class="kpi c" id="k-usage-cell" title="Tokens this mission (input + output + cache), and the cost at API list prices. Updated each time Claude stops."><div class="lbl">Tokens · cost</div><div class="num" id="k-usage">—</div></div>
-  <div class="kpi" id="k-budget-cell"><div class="lbl">Budget</div><div id="k-budget">—</div></div>
+  <div class="kgroup progress">
+    <div class="kpi"><div class="lbl">Tasks</div><div class="num" id="k-total">0</div></div>
+    <div class="kpi g"><div class="lbl">Complete</div><div class="num" id="k-done">0</div></div>
+    <div class="kpi a"><div class="lbl">In flight</div><div class="num" id="k-run">0</div></div>
+    <div class="kpi"><div class="lbl">Ready</div><div class="num" id="k-queued">0</div></div>
+  </div>
+  <div class="kgroup attention">
+    <div class="kpi r"><div class="lbl">Blocked</div><div class="num" id="k-blocked">0</div></div>
+    <div class="kpi a" title="In progress with no activity for 5 minutes"><div class="lbl">Stalled</div><div class="num" id="k-stalled">0</div></div>
+  </div>
+  <div class="kgroup crew">
+    <div class="kpi c" title="Sub-agents running now"><div class="lbl">Agents</div><div class="num" id="k-agents">0</div></div>
+    <div class="kpi sm"><div class="lbl">Tool calls</div><div class="num" id="k-tools">0</div></div>
+    <div class="kpi sm" title="Files changed"><div class="lbl">Files</div><div class="num" id="k-files">0</div></div>
+  </div>
+  <div class="kgroup spend">
+    <div class="kpi c" id="k-usage-cell" title="Cost at API list prices, and tokens this mission (input + output + cache). Updated each time Claude stops."><div class="lbl">Cost</div><div class="num" id="k-usage">—</div></div>
+    <div class="kpi" id="k-budget-cell"><div class="lbl">Budget</div><div id="k-budget">—</div></div>
+  </div>
 </section>
 <div id="progress"></div>
 <div id="waiting" role="alert"></div>
 <main id="cockpit">
   <section class="panel" id="gantt-panel">
     <h2>FLIGHT PLAN <span>// tasks · dependencies · timeline</span>
-      <span class="legend"><span><i style="background:var(--green)"></i>done</span><span><i style="background:var(--amber)"></i>in flight</span><span><i style="background:transparent;border:1px solid var(--red)"></i>blocked</span><span><i style="background:transparent;border:1px dashed var(--dim)"></i>forecast</span><span><i style="background:transparent;border:2px solid var(--cyan)"></i>critical path</span><span><i style="background:var(--red)"></i>failure</span><span><i style="background:var(--amber);border-radius:50%"></i>looping</span><span><i style="background:transparent;border:2px solid var(--amber)"></i>budget</span><span><i style="background:var(--violet)"></i>compacted</span></span>
+      <span class="legend" id="legend"></span>
     </h2>
     <div id="gantt-wrap"><svg id="gantt"></svg></div>
   </section>
@@ -248,9 +264,8 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   <section class="panel" id="log-panel"><h2>COMMS <span>// live activity</span></h2><div id="log"></div></section>
 </main>
 <section id="hangar"></section>
-<footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a></footer>
+<footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><div id="demo">DEMO FEED · SIMULATED SESSION <button class="btn" id="replay">REPLAY</button></div></footer>
 <div id="tip"></div>
-<div id="demo">DEMO FEED · SIMULATED SESSION <button class="btn" id="replay">REPLAY</button></div>
 <div id="notice" role="status"></div>
 
 <script src="core.js"></script>
@@ -345,7 +360,11 @@ function renderTop() {
   $('k-total').textContent = k.total; $('k-done').textContent = k.done; $('k-run').textContent = k.running;
   $('k-blocked').textContent = k.blocked; $('k-queued').textContent = k.queued; $('k-agents').textContent = k.agentsActive;
   $('k-tools').textContent = k.tools; $('k-files').textContent = k.files; $('k-stalled').textContent = k.stalled;
-  $('k-usage').textContent = k.usage ? usageTxt(k.usage).slice(3) : '—';
+  var u = k.usage;
+  put($('k-usage'), !u ? '—' : u.cost != null ? esc(money(u.cost)) + '<span class="sub">' + esc(compact(u.tokens)) + ' tok</span>' : esc(compact(u.tokens)) + '<span class="sub">tok</span>');
+  ['k-total', 'k-done', 'k-run', 'k-queued', 'k-blocked', 'k-stalled', 'k-agents', 'k-tools', 'k-files'].forEach(function (id) {
+    $(id).parentNode.classList.toggle('zero', $(id).textContent === '0');
+  });
   renderBudget();
   var T = Math.max(1, k.total);
   put($('progress'), '<i style="width:' + (k.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (k.running / T * 100) + '%;background:var(--amber)"></i><i style="width:' + (k.blocked / T * 100) + '%;background:var(--red);opacity:.6"></i>');
@@ -412,6 +431,16 @@ $('missions').addEventListener('click', function (e) {
 var TICKS = [5e3, 10e3, 15e3, 30e3, 60e3, 120e3, 300e3, 600e3, 900e3, 1800e3, 3600e3, 7200e3, 14400e3];
 var lastSch = null;
 
+// Only the kinds the current view shows (D10).
+var LEGEND = [['done', 'background:var(--green)', 'done'], ['inflight', 'background:var(--amber)', 'in flight'],
+  ['blocked', 'background:transparent;border:1px solid var(--red)', 'blocked'], ['forecast', 'background:transparent;border:1px dashed var(--dim)', 'forecast'],
+  ['ghost', 'background:transparent;border:1px dashed var(--ink)', 'planned'], ['critical', 'background:var(--cyan);height:2px;vertical-align:2px', 'critical path'],
+  ['busy', 'background:var(--ink)', 'busy'], ['idle', 'background:repeating-linear-gradient(45deg,var(--line2) 0 2px,transparent 2px 4px)', 'idle'],
+  ['err', 'background:var(--red)', 'failure'], ['loop', 'background:var(--amber);border-radius:50%', 'looping'],
+  ['budget', 'background:transparent;border:2px solid var(--amber)', 'budget'], ['compact', 'background:var(--violet)', 'compacted']];
+function renderLegend(kinds) {
+  put($('legend'), LEGEND.filter(function (x) { return kinds[x[0]]; }).map(function (x) { return '<span><i style="' + x[1] + '"></i>' + x[2] + '</span>'; }).join(''));
+}
 function renderGantt() {
   var wrap = $('gantt-wrap'), svg = $('gantt');
   var m = curMission();
@@ -419,6 +448,7 @@ function renderGantt() {
   if (!tasks.length) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, '');
     $('eta').textContent = '—';
+    renderLegend({});
     if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', '<div class="empty"><b>NO FLIGHT PLAN FILED</b>Waiting for Claude to break the work into tasks…</div>');
     return;
   }
@@ -536,6 +566,14 @@ function renderGantt() {
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
   put(svg, th(out.join('')));
   lastSch = sch;
+  var kinds = {};
+  tasks.forEach(function (x) {
+    kinds[x.status === 'completed' ? 'done' : x.status === 'in_progress' ? 'inflight' : Core.isBlocked(st, x) ? 'blocked' : 'forecast'] = 1;
+    if (sch[x.key].proj) kinds.forecast = 1;
+    if (crit[x.key]) kinds.critical = 1;
+  });
+  st.marks.forEach(function (mk) { if (mk.t >= t0 && mk.t <= t1) kinds[mk.kind] = 1; });
+  renderLegend(kinds);
   if (pinned && st.tasks[pinned]) tip.innerHTML = taskTip(st.tasks[pinned], true); // live while open
   $('eta').textContent = fc.eta == null ? 'DONE' : '≈ ' + hhmmss(fc.eta).slice(0, 5) + ' (in ' + dur(Math.max(0, fc.eta - t)) + ')';
   applyHighlight();

@@ -195,7 +195,7 @@ Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js
 - **Nothing goes to a stranger on the port.** Before sending, the hook sends the server a random challenge, and the server must answer it with an HMAC computed from the token. A program that holds the port without the token gets nothing, even if it claims to be Mission Cockpit.
 - **Secrets are masked.** Tokens, keys and passwords in shell commands are hidden before they're stored.
 - **Bounded.** It keeps 14 days of sessions and stops itself after 8 quiet hours.
-- **Duration history, durations only.** To give a new session a sensible first ETA, `~/.claude/cockpit/history.json` keeps one line per finished task: the day, the project folder's name, the agent type and how long it took. No task names, prompts, file paths or session ids. 90 days and 5,000 lines at most; `"history": false` in `config.json` turns it off.
+- **Duration history, durations only.** To give a new session a sensible first ETA, `~/.claude/cockpit/history.json` keeps one line per finished task: the day, the project folder's name with a short hash of its path (so two repos with the same folder name don't mix), the agent type and how long it took. No task names, prompts, file paths or session ids. Tasks open longer than 12 hours aren't recorded. 90 days and 5,000 lines at most; `"history": false` in `config.json` turns it off.
 - **AGENTS view and unpaired agents.** A sub-agent the cockpit couldn't pair with its launch has its tool calls left out, so its lane can show less busy time than it had.
 - **Fail-safe.** If anything goes wrong, the hooks exit quietly and Claude carries on.
 

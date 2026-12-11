@@ -168,12 +168,20 @@ function record(s, ev) {
   save(s);
 }
 
+// The history's project: the folder name plus a short hash of its full path, so two repos that
+// share a folder name keep separate histories, and the path itself is never stored.
+function historyProject(st) {
+  if (!st.meta.project) return null;
+  return st.meta.cwd ? st.meta.project + '#' + crypto.createHash('sha256').update(st.meta.cwd).digest('hex').slice(0, 8) : st.meta.project;
+}
+
 // Completed tasks go to the duration history (#15): durations only.
 function remember(s, finished, t) {
-  if (!cfg.history || !finished.length || !s.state.meta.project) return;
+  const project = historyProject(s.state);
+  if (!cfg.history || !finished.length || !project) return;
   let list = History.load(cfg.historyFile);
   if (!list) { console.error('cockpit: history.json could not be read; not overwriting it'); return; }
-  for (const f of finished) list = History.add(list, { t, project: s.state.meta.project, agent: f.agent, ms: f.ms }, Date.now(), cfg.historyDays);
+  for (const f of finished) list = History.add(list, { t, project, agent: f.agent, ms: f.ms }, Date.now(), cfg.historyDays);
   try { History.save(cfg.historyFile, list); } catch (e) { console.error('cockpit: history not saved: ' + e.message); }
 }
 
@@ -186,9 +194,9 @@ function handleEvent(raw) {
   // The session's first mission forecasts from this project's history (#15). Recorded just before
   // the event that can start it, so even a todo list that starts a task at once uses it, and in the
   // session's log, so a replay forecasts as the live page did.
-  if (before === 0 && (ev.kind === 'task_create' || ev.kind === 'todo_write') && cfg.history && s.state.meta.project && !s.state.prior) {
+  if (before === 0 && (ev.kind === 'task_create' || ev.kind === 'todo_write') && cfg.history && historyProject(s.state) && !s.state.prior) {
     const list = History.load(cfg.historyFile);
-    const durations = list && History.prior(list, s.state.meta.project);
+    const durations = list && History.prior(list, historyProject(s.state));
     if (durations) record(s, { sid: s.id, kind: 'prior', durations, t: ev.t });
   }
   record(s, ev);

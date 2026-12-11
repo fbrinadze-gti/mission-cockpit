@@ -497,11 +497,12 @@ async function finishOne(sid, cwd, port = PORT, token = TOKEN) {
 test('a completed task appends one history record, durations only', async () => {
   await finishOne('hist1', '/work/histproj');
   await sleep(100);
-  const list = JSON.parse(fs.readFileSync(path.join(DIR, 'history.json'), 'utf8')).filter(r => r.project === 'histproj');
+  const list = JSON.parse(fs.readFileSync(path.join(DIR, 'history.json'), 'utf8')).filter(r => r.project.startsWith('histproj#'));
   assert.equal(list.length, 1);
   assert.deepEqual(Object.keys(list[0]).sort(), ['agent', 'day', 'ms', 'project']);
   assert.equal(list[0].agent, 'main');
   assert.ok(!fs.readFileSync(path.join(DIR, 'history.json'), 'utf8').includes('secret'));
+  assert.ok(!fs.readFileSync(path.join(DIR, 'history.json'), 'utf8').includes('/work/')); // the path is hashed, never stored
 });
 test('a new session gets the prior from its project history', async () => {
   for (const s of ['p1', 'p2']) await finishOne(s, '/work/priorproj');
@@ -524,6 +525,16 @@ test('a todo list that starts its first task at once still forecasts from the pr
   const tk = Core.replay(evs).tasks;
   const first = Object.values(tk).find(x => x.subject === 'A');
   assert.equal(first.basis, 'prior');
+});
+test('two repos with the same folder name keep separate histories', async () => {
+  for (const s of ['sn1', 'sn2', 'sn3']) await finishOne(s, '/a/samename');
+  const h = { 'x-cockpit': TOKEN };
+  await req('POST', '/api/event', { sid: 'sn4', kind: 'session_start', cwd: '/b/samename' }, h);
+  await req('POST', '/api/event', { sid: 'sn4', kind: 'task_create', id: '1', subject: 'x' }, h);
+  assert.equal((await initOf('sn4')).events.some(e => e.kind === 'prior'), false);
+  await req('POST', '/api/event', { sid: 'sn5', kind: 'session_start', cwd: '/a/samename' }, h);
+  await req('POST', '/api/event', { sid: 'sn5', kind: 'task_create', id: '1', subject: 'x' }, h);
+  assert.equal((await initOf('sn5')).events.some(e => e.kind === 'prior'), true);
 });
 test('the hook cannot post a prior', async () => {
   const r = await req('POST', '/api/event', { sid: 'k2', kind: 'prior', durations: { main: 1 } }, { 'x-cockpit': TOKEN });

@@ -65,3 +65,7 @@ test('a history that cannot be read (not missing, not malformed) loads as null, 
 test('a bad historyDays keeps the default instead of throwing', () => {
   for (const d of [NaN, 'abc', 1e300, -5]) assert.equal(H.add([], rec('a', 'main', 1), NOW, d).length, 1);
 });
+test('a duration over 12 hours is not recorded', () => {
+  assert.equal(H.add([], rec('a', 'main', 3 * DAY), NOW, 90).length, 0);
+  assert.equal(H.add([], rec('a', 'main', 11 * 3600e3), NOW, 90).length, 1);
+});

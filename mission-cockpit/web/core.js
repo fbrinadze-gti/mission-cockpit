@@ -54,12 +54,19 @@
     var b = st.busy[who] = st.busy[who] || { iv: [], dropped: 0 }, last = b.iv[b.iv.length - 1];
     if (last && s - last[1] < st.opts.idleMs) { last[0] = Math.min(last[0], s); last[1] = Math.max(last[1], e); return; }
     b.iv.push([s, e]);
-    if (b.iv.length > BUSY_CAP) { var o = b.iv.shift(); b.dropped += o[1] - o[0]; } // ponytail: oldest dropped, its time kept in `dropped`
+    if (b.iv.length > BUSY_CAP) { // oldest dropped: its time and span are kept
+      var o = b.iv.shift(); b.dropped += o[1] - o[0];
+      if (b.droppedFrom == null) b.droppedFrom = o[0];
+      b.droppedTo = o[1];
+    }
   }
 
   // Busy time, % and idle gaps (at least idleMs) of one agent inside [from, to].
   function busyStats(st, key, from, to) {
-    var b = st.busy[key] || { iv: [], dropped: 0 }, busyMs = b.dropped, idle = [], cur = from;
+    // ponytail: dropped time counts only in a window covering all of it; a window that cuts through
+    // it leaves it out (per-interval history would cost the memory BUSY_CAP saves)
+    var b = st.busy[key] || { iv: [], dropped: 0 }, idle = [], cur = from;
+    var busyMs = b.dropped && from <= b.droppedFrom && to >= b.droppedTo ? b.dropped : 0;
     b.iv.forEach(function (x) {
       var s = Math.max(x[0], from), e = Math.min(x[1], to);
       if (e < s) return;
@@ -67,6 +74,7 @@
       busyMs += e - s; cur = Math.max(cur, e);
     });
     if (to - cur >= st.opts.idleMs) idle.push([cur, to]);
+    busyMs = Math.min(busyMs, Math.max(0, to - from));
     return { busyMs: busyMs, pct: to > from ? Math.round(busyMs / (to - from) * 100) : 0, idle: idle };
   }
 
@@ -308,7 +316,7 @@
   // log also holds 'prior', which only the server records (#15).
   var KINDS = ['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
     'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start', 'budget'];
-  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, budget: 1 };
+  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, budget: 1, prior: 1 };
   var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
 
   function apply(st, ev) {

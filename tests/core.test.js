@@ -877,3 +877,19 @@ test('an agent type named like an Object property falls back to the prior for al
   assert.equal(e.basis, 'prior');
   assert.equal(e.ms, 90000);
 });
+test('a prior event is passive: it leaves a waiting session waiting', () => {
+  const st = run([task('1', 'A'), { kind: 'waiting', text: 'needs approval' }, { kind: 'prior', durations: { '*': 1000 } }]);
+  assert.ok(st.waiting);
+});
+test('busy time dropped past BUSY_CAP only counts in windows that cover it', () => {
+  const st = Core.createState();
+  const n = Core.BUSY_CAP + 50;
+  for (let i = 0; i < n; i++) callAt(st, i * 200, 'd' + i); // 2 s busy every 200 s, never merged
+  const from = B + 100 * 200000, to = B + n * 200000;
+  const late = Core.busyStats(st, 'main', from, to);
+  assert.equal(late.busyMs, (n - 100) * 2000);
+  const all = Core.busyStats(st, 'main', B, to);
+  assert.equal(all.busyMs, n * 2000);
+  const tiny = Core.busyStats(st, 'main', from, from + 1000);
+  assert.ok(tiny.pct <= 100);
+});

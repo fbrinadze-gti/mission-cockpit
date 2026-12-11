@@ -30,7 +30,7 @@ button,select{font:inherit;color:inherit}
 .lbl{font-size:11px;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
 
 /* top bar */
-#top{display:flex;align-items:stretch;gap:0;border-bottom:1px solid var(--line);background:linear-gradient(var(--hdr1),var(--hdr2))}
+#top{display:flex;flex-wrap:wrap;align-items:stretch;gap:0;border-bottom:1px solid var(--line);background:linear-gradient(var(--hdr1),var(--hdr2))}
 #top>div{padding:9px 16px;border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;min-width:0}
 .brand{flex-direction:row!important;align-items:center;gap:10px;font-weight:700;letter-spacing:.2em;font-size:13px;white-space:nowrap}
 .brand b{color:var(--dim)}
@@ -40,8 +40,10 @@ button,select{font:inherit;color:inherit}
 .lamp.demo{background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
 .pulse{animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
-/* Only the mission title and project/branch give up width (they truncate); clock, ETA and status keep theirs. */
-#top>div{flex-shrink:0} #top .mission{flex:1 1 auto} #top #picker-cell{flex-shrink:1} #picker{min-width:80px;flex:0 1 auto}
+/* Only the mission title and project/branch give up width (they truncate); clock, ETA and status keep theirs.
+   When even that isn't enough the header wraps and the picker row moves down, right-aligned, instead of
+   pushing COPY SUMMARY off the edge (v1.7.0: it overflowed at 1501-1510 px). */
+#top>div{flex-shrink:0} #top .mission{flex:1 1 320px} #top #picker-cell{flex:0 1 auto;margin-left:auto} #picker{min-width:80px;max-width:220px;flex:0 1 auto}
 #top .lbl{white-space:nowrap}
 #mission-name{font-size:14px;color:var(--hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pb{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px} .pb #project{color:var(--ink)}
@@ -223,7 +225,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   #top #picker-cell{flex:1 1 0;min-width:0;justify-content:flex-end}
 }
 @media (max-width:1050px){
-  #top .mission{flex:1 1 300px} #top #picker-cell{order:-1;flex:none;border-bottom:1px solid var(--line)}
+  #top .mission{flex:1 1 300px} #top #picker-cell{order:-1;flex:1 1 100%;flex-wrap:wrap;justify-content:flex-end;border-bottom:1px solid var(--line)}
   main{grid-template-columns:1fr;grid-template-rows:minmax(320px,auto) auto 260px;overflow-y:auto} /* stacked panels scroll, the footer stays clear (D17) */
   #agents-panel{grid-column:1;grid-row:2;border-right:1px solid var(--line)} #agents{max-height:320px}
   #log-panel{grid-row:3}

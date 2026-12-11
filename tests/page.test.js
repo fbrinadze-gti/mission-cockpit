@@ -80,3 +80,16 @@ test('gantt.js builds no href, on* or style from data', () => {
   assert.deepEqual(gantt.match(/\b(href|xlink:href|style)=|\son[a-z]+=/g) || [], []);
   assert.equal(/document|window\.|innerHTML/.test(gantt.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')), false);
 });
+
+// v1.7.0: at 1501-1510 px the header's fixed cells plus the session picker were wider than the
+// window and COPY SUMMARY overflowed. The header now wraps whenever it runs out of room, at any width.
+test('the header wraps instead of overflowing at any width', () => {
+  assert.match(css, /#top\{[^}]*flex-wrap:wrap/, 'the base #top rule wraps');
+  assert.match(css, /#picker\{[^}]*max-width:\d+px/, 'a long session name cannot widen the picker without limit');
+  assert.match(css, /#top #picker-cell\{[^}]*margin-left:auto/, 'a wrapped picker row sits on the right');
+});
+test('on a phone the picker row wraps its buttons instead of running off the screen', () => {
+  const narrow = /@media \(max-width:1050px\)\{([\s\S]*?)\n\}/.exec(css)[1];
+  assert.match(narrow, /#top #picker-cell\{[^}]*flex-wrap:wrap/);
+  assert.doesNotMatch(narrow, /#top #picker-cell\{[^}]*flex:none/);
+});

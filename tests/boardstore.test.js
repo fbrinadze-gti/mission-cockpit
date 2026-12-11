@@ -100,10 +100,12 @@ test('validation: hostile bodies get 4xx and never echo the input', () => {
     snap('alex', ++t, { sessions: 'x' }),
     snap('alex', ++t, { sessions: new Array(21).fill(snap('alex', t).sessions[0]) }),
   ];
-  const deep = snap('alex', ++t); let o = deep.sessions[0]; for (let i = 0; i < 10000; i++) { o.x = {}; o = o.x; }
+  // built as text: JSON.stringify itself overflows the stack on an object this deep
+  const deep = JSON.stringify(snap('alex', ++t)).replace('"status":"active"', '"x":' + '{"x":'.repeat(10000) + '1' + '}'.repeat(10000) + ',"status":"active"');
   const many = snap('alex', ++t); many.sessions[0].missions[0].tasks = new Array(201).fill(many.sessions[0].missions[0].tasks[0]);
   const deps = snap('alex', ++t); deps.sessions[0].missions[0].tasks[0].deps = new Array(100000).fill('1');
-  const tok = snap('alex', ++t); tok.sessions[0].missions[0].tokens = 1e999;
+  // JSON.stringify turns Infinity into null (a valid "no usage"), so write the overflow literally
+  const tok = JSON.stringify(snap('alex', ++t)).replace('"tokens":100', '"tokens":1e999');
   const enumA = snap('alex', ++t); enumA.sessions[0].missions[0].agents[0].status = 'rogue';
   for (const b of [...bad, deep, many, deps, tok, enumA]) {
     const r = post(S, 'alex', b);
@@ -112,7 +114,7 @@ test('validation: hostile bodies get 4xx and never echo the input', () => {
   }
   assert.equal(post(S, 'alex', '{', { raw: '{' }).code, 400);
   // bidi and control characters are stripped, numbers as strings refused
-  const bidi = snap('alex', ++t); bidi.sessions[0].missions[0].tasks[0].subject = 'Fix‮\u0000 it';
+  const bidi = snap('alex', ++t); bidi.sessions[0].missions[0].tasks[0].subject = 'Fix\u202e\u0000 it';
   assert.equal(post(S, 'alex', bidi).code, 204);
   assert.equal(JSON.parse(S.member(view, 'alex').body).sessions[0].missions[0].tasks[0].subject, 'Fix it');
   const strNum = snap('alex', ++t); strNum.sessions[0].missions[0].started = '5';
@@ -157,4 +159,11 @@ test('board responses: summaries, ETag and 304, member() has the full snapshot',
   assert.equal(typeof JSON.parse(full.body).age, 'number');
   assert.equal(S.member(view, 'nobody').code, 404);
   assert.equal(S.member(view, '__proto__').code, 404);
+});
+
+test('a session waiting on the operator is accepted (Core reports waiting)', () => {
+  const { S, now } = mk();
+  const b = snap('alex', now.t); b.sessions[0].status = 'waiting';
+  assert.equal(post(S, 'alex', b).code, 204);
+  assert.equal(JSON.parse(S.board(view).body).members[0].sessions[0].status, 'waiting');
 });

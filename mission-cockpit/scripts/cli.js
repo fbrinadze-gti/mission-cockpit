@@ -75,6 +75,7 @@ function summary(id, mission) {
 
 async function main() {
   const args = process.argv.slice(2);
+  if (args[0] === 'team-board') return require('./board.js').cli(args.slice(1)); // the board host's commands; no cockpit server involved
   const mi = args.indexOf('--mission');
   const mission = mi >= 0 ? Number(args.splice(mi, 2)[1]) : undefined;
   const force = args.includes('--force');
@@ -125,7 +126,7 @@ async function main() {
     console.log('Demo finished.');
     return;
   }
-  console.log('Usage: node cli.js <open [sessionId] [--force] | status | stop | demo | url [sessionId] | summary [sessionId] [--mission N]>');
+  console.log('Usage: node cli.js <open [sessionId] [--force] | status | stop | demo | url [sessionId] | summary [sessionId] [--mission N] | team-board <init | add | remove | rotate | show | serve>>');
 }
 
 main().catch(e => { console.error('Cockpit: ' + e.message); process.exit(1); });

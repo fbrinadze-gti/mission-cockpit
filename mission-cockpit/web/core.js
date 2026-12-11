@@ -42,7 +42,9 @@
       usage: null,         // session totals so far: {input, output, cacheRead, cacheWrite, cost}
       mainLastAt: null,    // last tool call by the main agent
       openTools: {},       // tool_use_id -> {t, who}: calls started and not yet finished
-      doneTools: {}        // tool_use_id -> 1: finished before its start arrived (async hooks race)
+      doneTools: {},       // tool_use_id -> 1: finished before its start arrived (async hooks race)
+      prior: null,         // {agentType: ms, '*': ms}: typical task time from this project's history (#15)
+      finished: []         // tasks completed by the last event: [{agent, ms}], for the server's history
     };
   }
 
@@ -216,9 +218,18 @@
     loopReset(st, t, who || 'main');
     if (status === 'deleted') { tk.deleted = true; pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' REMOVED'); return; }
     if (status === 'in_progress') { tk.started = tk.started || t; tk.done = null; }
-    if (status === 'completed') { tk.started = tk.started || t; tk.done = t; }
+    if (status === 'completed') {
+      if (!tk.recorded && tk.started && t > tk.started) { tk.recorded = true; st.finished.push({ agent: taskAgentType(st, tk), ms: t - tk.started }); }
+      tk.started = tk.started || t; tk.done = t;
+    }
     if (status === 'pending') { tk.done = null; }
     tk.status = status;
+    // Plan vs. actual (#15): the forecast is frozen when a task first starts, the mission's ETA when its first task does.
+    if (status === 'in_progress' && tk.predicted == null) {
+      var ei = estimateInfo(st, tk.mission, t, tk), ms = st.missions[tk.mission - 1];
+      tk.predicted = ei.ms; tk.basis = ei.basis;
+      if (ms && ms.etaAtStart == null) { ms.firstStart = t; ms.etaAtStart = forecast(st, tk.mission, t).eta; }
+    }
     pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' → ' + status.replace('_', ' ').toUpperCase() + '  ' + trunc(tk.subject, 70));
   }
 
@@ -293,7 +304,8 @@
     if (prev) claim(st, t, prev, row.type);
   }
 
-  // Every event kind apply() handles. The server refuses anything else, so a stored log only holds these.
+  // Every event kind the server takes from the hook or the page; it refuses anything else. A stored
+  // log also holds 'prior', which only the server records (#15).
   var KINDS = ['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
     'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start', 'budget'];
   var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, budget: 1 };
@@ -303,12 +315,17 @@
     var t = ev.t || Date.now();
     var who = agentKeyFor(st, ev.agent) || 'main';
     st.rise = null; // set by budgetLevel when this event raises a mission's budget level
+    st.finished = [];
     st.meta.started = st.meta.started || t;
     if (ev.kind !== 'budget') st.meta.last = t; // setting a budget later is not work: the timeline end stays put
     // Any sign of work clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
     if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') { st.meta.status = 'active'; st.waiting = null; }
 
     switch (ev.kind) {
+      case 'prior': { // recorded by the server, never posted by the hook (not in KINDS)
+        if (ev.durations && typeof ev.durations === 'object' && !Array.isArray(ev.durations)) st.prior = ev.durations;
+        break;
+      }
       case 'session_start': {
         if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = projectName(ev.cwd); }
         if (ev.branch) st.meta.branch = ev.branch;
@@ -569,13 +586,34 @@
     return missionTasks(st, st.mission).some(function (tk) { return tk.status === 'pending' || tk.status === 'in_progress'; });
   }
 
-  // Typical task duration: the median of finished tasks. Before any finish, half the mission so far.
-  function estimate(st, m, now) {
+  function taskAgentType(st, tk) { var ag = tk.agentKey && st.agents[tk.agentKey]; return ag ? ag.type : 'main'; }
+
+  // Typical task duration and what it's based on: the median of this session's finished tasks;
+  // before any finish, this project's history for the task's agent type (the prior, #15), else
+  // half the mission so far.
+  function estimateInfo(st, m, now, tk) {
     var d = [];
     st.order.forEach(function (k) { var t = st.tasks[k]; if (t.status === 'completed' && t.started && t.done > t.started) d.push(t.done - t.started); });
-    if (!d.length) { var ms = st.missions[m - 1]; return Math.max(20e3, ms ? (now - ms.started) * 0.5 : 60e3); }
-    d.sort(function (a, b) { return a - b; });
-    return Math.max(5e3, d[Math.floor(d.length / 2)]);
+    if (d.length) { d.sort(function (a, b) { return a - b; }); return { ms: Math.max(5e3, d[Math.floor(d.length / 2)]), basis: 'median' }; }
+    // A task not started yet has no agent: it gets the all-types figure.
+    var p = st.prior && ((tk && tk.status !== 'pending' && st.prior[taskAgentType(st, tk)]) || st.prior['*']);
+    if (typeof p === 'number' && p > 0) return { ms: p, basis: 'prior' };
+    var ms = st.missions[m - 1];
+    return { ms: Math.max(20e3, ms ? (now - ms.started) * 0.5 : 60e3), basis: 'elapsed' };
+  }
+  function estimate(st, m, now, tk) { return estimateInfo(st, m, now, tk).ms; }
+
+  // Mission m against the ETA it had when its first task started: null until every task is done.
+  function planVsActual(st, m) {
+    var ms = st.missions[m - 1];
+    if (!ms || ms.etaAtStart == null || missionState(st, m) !== 'done') return null;
+    var last = ms.firstStart, tasks = {};
+    missionTasks(st, m).forEach(function (tk) {
+      if (tk.done > last) last = tk.done;
+      if (tk.predicted && tk.started && tk.done) tasks[tk.key] = { predicted: tk.predicted, actual: tk.done - tk.started, ratio: (tk.done - tk.started) / tk.predicted, basis: tk.basis };
+    });
+    var planned = ms.etaAtStart - ms.firstStart, actual = last - ms.firstStart;
+    return { planned: planned, actual: actual, diff: actual - planned, pct: planned > 0 ? Math.round((actual - planned) / planned * 100) : 0, tasks: tasks };
   }
 
   // Forecast every bar of a mission: {sch: key -> {s, e, proj, pending}, eta, critical: {key: 1}}.
@@ -584,10 +622,11 @@
   // its start. ponytail: every task gets the same estimated duration; it's all the data we have.
   function forecast(st, m, now) {
     m = m == null ? st.mission : m;
-    var tasks = missionTasks(st, m), est = estimate(st, m, now), sch = {};
+    var tasks = missionTasks(st, m), sch = {};
     function go(tk, depth) {
       if (sch[tk.key]) return sch[tk.key];
       var r;
+      var est = estimate(st, m, now, tk);
       if (depth > 60) r = { s: now, e: now + est, proj: true };
       else if (tk.status === 'completed') r = { s: tk.started || tk.created, e: tk.done || tk.started || tk.created };
       else if (tk.status === 'in_progress') r = { s: tk.started, e: Math.max(now, tk.started + est), proj: true };
@@ -865,5 +904,5 @@
   }
 
   return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
+    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

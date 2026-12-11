@@ -176,6 +176,29 @@ test('Stop clears waiting, and usage arriving after Stop leaves the session idle
   assert.equal(st.waiting, null);
 });
 
+test('a session that ends at a prompt is no longer waiting on you (#37)', () => {
+  const st = Core.createState();
+  apply(st, 1000, { kind: 'waiting', text: 'Claude needs your permission to use Bash' });
+  apply(st, 2000, { kind: 'session_end', reason: 'prompt_input_exit' });
+  assert.equal(st.meta.status, 'ended');
+  assert.equal(st.waiting, null);
+});
+
+test('statusAt: a turn silent past HUNG_MS reads idle, and the next event makes it active again (#35)', () => {
+  const T = 1000, H = Core.HUNG_MS; // t: 0 would read as "now" in apply
+  const st = Core.createState();
+  apply(st, T, { kind: 'prompt', text: 'Build' }); // a turn that never got its Stop
+  assert.equal(Core.statusAt(st, T + 60e3), 'active');
+  assert.equal(Core.statusAt(st, T + H + 1), 'idle');
+  assert.equal(st.meta.status, 'active', 'derived, not stored');
+  apply(st, T + H + 2, { kind: 'task_create', id: '1', subject: 'Next' });
+  assert.equal(Core.statusAt(st, T + H + 3), 'active');
+  const w = apply(Core.createState(), T, { kind: 'waiting', text: 'permission' });
+  assert.equal(Core.statusAt(w, T + 5 * H), 'waiting', 'a prompt can wait for hours');
+  const e = apply(apply(Core.createState(), T, { kind: 'prompt', text: 'x' }), T + 1, { kind: 'session_end' });
+  assert.equal(Core.statusAt(e, T + 5 * H), 'ended');
+});
+
 test('a task is stalled only while Claude is working and nothing has happened for STALL_MS', () => {
   const st = Core.createState();
   apply(st, 0, { kind: 'task_create', id: '1', subject: 'Build' });

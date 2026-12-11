@@ -201,9 +201,9 @@ test('open with an unknown id is idle', async () => {
 
 // ---- reusing an open page (#24) ----
 // Holds a stream open the way a page does and collects its events by name.
-function watch(p) {
+function watch(p, port = PORT) {
   let raw = '', res;
-  const ready = new Promise(resolve => http.get({ host: '127.0.0.1', port: PORT, path: p }, r => {
+  const ready = new Promise(resolve => http.get({ host: '127.0.0.1', port, path: p }, r => {
     res = r; r.setEncoding('utf8');
     r.on('data', c => { raw += c; if (/event: (init|sessions)\n/.test(raw)) resolve(); });
   }));
@@ -432,4 +432,48 @@ test('a default budget is stamped on each new mission', async () => {
     assert.equal(b.length, 1);
     assert.deepEqual([b[0].mission, b[0].cost, b[0].tokens, b[0].source], [1, 5, null, 'default']);
   } finally { s2.kill(); fs.rmSync(dir2, { recursive: true, force: true }); }
+});
+
+// ---- restart with saved history (#35, #36) ----
+test('the server listens before it loads history; an early event keeps its saved session in order; a stale turn lists idle', async () => {
+  const port = 48000 + Math.floor(Math.random() * 900), N = 30;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-load-'));
+  fs.mkdirSync(path.join(dir, 'sessions'));
+  for (let i = 0; i < N; i++) {
+    // Each session stopped mid-turn an hour ago: a prompt, a task in progress, then 3,000 tool calls.
+    const id = i ? 'h' + i : 'x';
+    let t = Date.now() - 3600e3 - 5000;
+    const events = [{ sid: id, kind: 'prompt', text: 'Build', t: t++ }, { sid: id, kind: 'task_create', id: '1', subject: 'Saved', t: t++ },
+      { sid: id, kind: 'task_update', id: '1', status: 'in_progress', t: t++ }];
+    for (let k = 0; k < 3000; k++) events.push({ sid: id, kind: 'tool', name: 'Read', summary: 'f' + k, t: t++ });
+    fs.writeFileSync(path.join(dir, 'sessions', id + '.json'), JSON.stringify({ id, events }));
+  }
+  const srv = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(port), COCKPIT_DIR: dir }, stdio: 'ignore' });
+  try {
+    let first;
+    for (let i = 0; i < 500 && !first; i++) {
+      try { first = JSON.parse((await req('GET', '/api/health', null, {}, port)).body); } catch (_) { await sleep(10); }
+    }
+    assert.ok(first, 'server answered');
+    assert.ok(first.sessions < N, `answered only after loading all ${first.sessions} saved sessions`);
+    // The event that started the server arrives while history is still loading.
+    const token = fs.readFileSync(path.join(dir, 'token'), 'utf8');
+    const r = await req('POST', '/api/event', { sid: 'x', kind: 'task_create', id: '2', subject: 'New' }, { 'x-cockpit': token }, port);
+    assert.equal(r.status, 200);
+    const w = watch('/api/s/x/stream', port);
+    const init = (await w.until('init'))[0];
+    w.close();
+    assert.equal(init.events.length, 3004, 'saved history kept');
+    assert.equal(init.events[0].kind, 'prompt', 'saved events first');
+    assert.equal(init.events[3003].subject, 'New', 'the new event last');
+    let list = [];
+    for (let i = 0; i < 100 && list.length < N; i++) { list = JSON.parse((await req('GET', '/api/sessions', null, {}, port)).body); if (list.length < N) await sleep(50); }
+    assert.equal(list.length, N, 'every saved session loads in the background');
+    assert.equal(list.find(s => s.id === 'h1').status, 'idle', 'a turn silent for an hour lists idle (#35)');
+    assert.equal(list.find(s => s.id === 'x').status, 'active', 'the new event makes x active');
+  } finally {
+    srv.kill();
+    await new Promise(r => srv.exitCode !== null ? r() : srv.on('exit', r));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

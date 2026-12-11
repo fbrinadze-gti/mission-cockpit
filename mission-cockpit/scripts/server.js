@@ -28,21 +28,23 @@ const sessions = new Map(); // id -> {id, events, state, clients:Set, openedAt}
 const hangarClients = new Set();
 let lastActivity = Date.now();
 
-function getSession(id) {
-  let s = sessions.get(id);
-  if (!s) {
-    s = { id, events: [], state: Core.createState(cfg.coreOpts), clients: new Set(), openedAt: 0, saveTimer: null };
-    sessions.set(id, s);
-  }
+function newSession(id) {
+  const s = { id, events: [], state: Core.createState(cfg.coreOpts), clients: new Set(), openedAt: 0, saveTimer: null };
+  sessions.set(id, s);
   return s;
 }
+
+// History loads after the port opens (#36), so a session asked for early is loaded from its file
+// first. Otherwise a new event would start an empty log that replaces the saved one on the next save.
+function findSession(id) { return sessions.get(id) || loadFile(cfg.sessionFile(id)); }
+function getSession(id) { return findSession(id) || newSession(id); }
 
 function sessionInfo(s) {
   const st = s.state;
   const sum = Core.summary(st);
   const mission = st.missions[st.missions.length - 1];
   return { id: s.id, label: (mission && mission.label) || st.meta.label, project: st.meta.project, branch: st.meta.branch,
-    started: st.meta.started, last: st.meta.last, status: st.meta.status, mission: st.mission, watching: s.clients.size, ...sum };
+    started: st.meta.started, last: st.meta.last, status: Core.statusAt(st, Date.now()), mission: st.mission, watching: s.clients.size, ...sum };
 }
 
 function listSessions() {
@@ -58,20 +60,32 @@ function save(s) {
   }, 1000);
 }
 
-function load() {
-  const cutoff = Date.now() - cfg.retentionDays * 864e5;
-  for (const f of fs.readdirSync(cfg.sessionsDir)) {
-    if (!f.endsWith('.json')) continue;
-    const p = path.join(cfg.sessionsDir, f);
-    try {
-      if (fs.statSync(p).mtimeMs < cutoff) { fs.unlinkSync(p); continue; }
-      const data = JSON.parse(fs.readFileSync(p, 'utf8'));
-      const s = getSession(data.id);
-      for (const ev of data.events) { s.events.push(ev); Core.apply(s.state, ev); }
-      // A server restart means we lost track of live sessions; mark the stale ones idle.
-      if (s.state.meta.status === 'active' && Date.now() - (s.state.meta.last || 0) > 30 * 60e3) s.state.meta.status = 'idle';
-    } catch (_) {}
+// Replay one saved session into memory; a file past the retention window is deleted instead.
+// Returns the session, or undefined when there's none to load.
+function loadFile(p, cutoff = Date.now() - cfg.retentionDays * 864e5) {
+  try {
+    if (fs.statSync(p).mtimeMs < cutoff) { fs.unlinkSync(p); return; }
+    const data = JSON.parse(fs.readFileSync(p, 'utf8'));
+    if (sessions.has(data.id)) return sessions.get(data.id);
+    const s = newSession(data.id);
+    for (const ev of data.events) { s.events.push(ev); Core.apply(s.state, ev); }
+    return s;
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.error(new Date().toISOString(), 'skipped unreadable session file', p, e.message);
   }
+}
+
+// Once the port is open, load the rest of the saved sessions one file per turn of the event loop,
+// so the event that started the server and any open page are served meanwhile (#36).
+function loadAll() {
+  const cutoff = Date.now() - cfg.retentionDays * 864e5;
+  const files = fs.readdirSync(cfg.sessionsDir).filter(f => f.endsWith('.json'));
+  (function next() {
+    const f = files.shift();
+    if (!f) return broadcastHangar();
+    if (!sessions.has(f.slice(0, -5))) loadFile(path.join(cfg.sessionsDir, f), cutoff); // skip one loaded on demand
+    setImmediate(next);
+  })();
 }
 
 function openBrowser(url) {
@@ -191,7 +205,7 @@ async function pageBudget(req, id) {
   if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) return [400, { ok: false, error: 'send JSON' }];
   if (Number(req.headers['content-length']) > 1024) return [400, { ok: false, error: 'too large' }];
   const b = JSON.parse(await readBody(req, 1024));
-  const s = sessions.get(id);
+  const s = findSession(id);
   const okCost = b && (b.cost === null || (typeof b.cost === 'number' && b.cost > 0 && b.cost <= 100000));
   const okTokens = b && (b.tokens === null || (Number.isInteger(b.tokens) && b.tokens > 0 && b.tokens <= 1e10));
   if (!s || !okCost || !okTokens || !Number.isInteger(b.mission) || !s.state.missions[b.mission - 1]) {
@@ -245,7 +259,7 @@ const server = http.createServer(async (req, res) => {
         const id = decodeURIComponent(p.slice('/api/open/'.length)) || (listSessions()[0] || {}).id;
         // Every manual open (cli.js, /cockpit, the skill) lands here: no browser for a session
         // with no active work unless the caller insists with ?force=1.
-        const s = id && sessions.get(id);
+        const s = id && findSession(id);
         const idle = !s || !Core.isActive(s.state, Date.now());
         const go = url.searchParams.get('force') === '1' || !idle;
         return json(res, 200, { opened: go ? openBrowser(cfg.pageUrl(id)) : false, idle, known: !!s, url: cfg.pageUrl(id) });
@@ -291,8 +305,7 @@ server.on('error', e => {
   if (e.code === 'EADDRINUSE') { console.error(new Date().toISOString(), `port ${cfg.port} in use; exiting (set COCKPIT_PORT if it isn't the cockpit)`); process.exit(0); }
   throw e;
 });
-load();
-server.listen(cfg.port, cfg.host, writeToken);
+server.listen(cfg.port, cfg.host, () => { writeToken(); loadAll(); });
 
 function writeToken() {
   fs.writeFileSync(cfg.tokenFile, TOKEN, { mode: 0o600 });

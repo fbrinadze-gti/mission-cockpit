@@ -316,8 +316,8 @@ function renderTop() {
   $('mission-name').title = m ? m.label : '';
   $('project').textContent = st.meta.project || '—';
   $('branch').textContent = st.meta.branch || '—';
-  var s = $('status'); s.className = st.meta.status;
-  s.textContent = st.meta.status === 'waiting' ? 'WAITING ON YOU' : demo && st.meta.status === 'active' ? (demo === 'replay' ? 'REPLAY' : 'DEMO') : (st.meta.status || '—').toUpperCase();
+  var status = shownStatus = Core.statusAt(st, now()), s = $('status'); s.className = status;
+  s.textContent = status === 'waiting' ? 'WAITING ON YOU' : demo && status === 'active' ? (demo === 'replay' ? 'REPLAY' : 'DEMO') : (status || '—').toUpperCase();
   renderNotice();
   var w = $('waiting');
   if (st.waiting) { w.style.display = 'block'; w.innerHTML = '<b>⚠ WAITING ON YOU</b>' + esc(st.waiting.text) + ' · ' + dur(now() - st.waiting.t) + ' — answer in Claude Code'; }
@@ -396,7 +396,7 @@ $('k-budget').addEventListener('submit', function (e) {
 function renderClock() {
   var m = st.missions[curMission() - 1];
   var start = m ? m.started : st.meta.started;
-  var end = st.meta.status === 'active' ? now() : (st.meta.last || now());
+  var end = Core.statusAt(st, now()) === 'active' ? now() : (st.meta.last || now());
   $('clock').textContent = start ? clockStr(end - start) : 'T+00:00';
 }
 $('missions').addEventListener('click', function (e) {
@@ -602,9 +602,9 @@ $('gantt').addEventListener('mouseleave', function () { hover = null; applyHighl
 
 /* ---------- agents ---------- */
 function renderAgents() {
-  var html = [];
+  var html = [], ms = Core.statusAt(st, now());
   var mainTasks = Core.missionTasks(st, curMission()).filter(function (t) { var o = ownerOf(t); return o && o.key === 'main' && t.status === 'in_progress'; });
-  html.push('<div class="agent" style="--c:#e6edf3" data-agent="main"><div class="hd"><span class="lamp ' + (st.meta.status === 'active' ? 'ok pulse' : st.meta.status === 'idle' ? 'warn' : '') + '"></span><span class="ty">MAIN</span>' + loopBadge('main') + '<span class="st ' + (st.meta.status === 'active' ? 'run' : '') + '">' + esc((st.meta.status || '').toUpperCase()) + '</span></div>' +
+  html.push('<div class="agent" style="--c:#e6edf3" data-agent="main"><div class="hd"><span class="lamp ' + (ms === 'active' ? 'ok pulse' : ms === 'idle' ? 'warn' : '') + '"></span><span class="ty">MAIN</span>' + loopBadge('main') + '<span class="st ' + (ms === 'active' ? 'run' : '') + '">' + esc((ms || '').toUpperCase()) + '</span></div>' +
     '<div class="ds">Orchestrator · ' + st.tools + ' tool calls' + usageTxt(st.mainUsage) + '</div>' + loopLine('main') +
     (st.mainLast ? '<div class="ln">↳ ' + esc(st.mainLast) + '</div>' : '') +
     (mainTasks.length ? '<div>' + mainTasks.map(function (t) { return '<span class="chip run">#' + esc(t.id) + ' ' + esc(Core.trunc(t.subject, 26)) + '</span>'; }).join('') + '</div>' : '') + '</div>');
@@ -654,7 +654,9 @@ setTheme(localStorage.getItem('cockpit-theme') || (mq.matches ? 'light' : 'dark'
 mq.addEventListener('change', function (e) { if (!localStorage.getItem('cockpit-theme')) setTheme(e.matches ? 'light' : 'dark'); });
 $('theme-btn').addEventListener('click', function () { var t = theme === 'light' ? 'dark' : 'light'; localStorage.setItem('cockpit-theme', t); setTheme(t); });
 function frame() { if (dirty && !hangarMode) { dirty = false; renderAll(); } requestAnimationFrame(frame); }
-setInterval(function () { if (hangarMode) return; renderClock(); if (st.meta.status === 'active' || st.meta.status === 'waiting') dirty = true; }, 1000);
+// Redraw each second while work is live, and once more when a silent turn turns idle (#35).
+var shownStatus = '';
+setInterval(function () { if (hangarMode) return; renderClock(); var cur = Core.statusAt(st, now()); if (cur === 'active' || cur === 'waiting' || cur !== shownStatus) dirty = true; }, 1000);
 window.addEventListener('resize', function () { dirty = true; });
 // Live events only: the init replay applies history with Core.apply directly, so past
 // missions don't each fire a liftoff when the page loads.

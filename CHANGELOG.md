@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## Unreleased
+## [1.5.2] - 2026-12-11
 
 ### Fixed
 - A session whose turn stopped without a Stop (Claude Code quit or crashed) reads IDLE after 30 silent minutes on its own page and in ALL SESSIONS alike, instead of ACTIVE on one and idle on the other after a restart. Its clock stops and the page stops redrawing every second (#35).

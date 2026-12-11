@@ -477,3 +477,57 @@ test('the server listens before it loads history; an early event keeps its saved
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---- duration history and the prior (#15) ----
+function initOf(sid, port = PORT) {
+  return new Promise(resolve => {
+    http.get({ host: '127.0.0.1', port, path: '/api/s/' + sid + '/stream' }, res => {
+      let d = ''; res.on('data', c => { d += c; const m = /event: init\ndata: (.*)\n/.exec(d); if (m) { res.destroy(); resolve(JSON.parse(m[1])); } });
+    });
+  });
+}
+async function finishOne(sid, cwd, port = PORT, token = TOKEN) {
+  const h = { 'x-cockpit': token };
+  for (const ev of [{ kind: 'session_start', cwd }, { kind: 'task_create', id: '1', subject: 'secret subject' },
+    { kind: 'task_update', id: '1', status: 'in_progress' }]) await req('POST', '/api/event', { sid, ...ev }, h, port);
+  await sleep(50);
+  await req('POST', '/api/event', { sid, kind: 'task_update', id: '1', status: 'completed' }, h, port);
+}
+test('a completed task appends one history record, durations only', async () => {
+  await finishOne('hist1', '/work/histproj');
+  await sleep(100);
+  const list = JSON.parse(fs.readFileSync(path.join(DIR, 'history.json'), 'utf8')).filter(r => r.project === 'histproj');
+  assert.equal(list.length, 1);
+  assert.deepEqual(Object.keys(list[0]).sort(), ['agent', 'day', 'ms', 'project']);
+  assert.equal(list[0].agent, 'main');
+  assert.ok(!fs.readFileSync(path.join(DIR, 'history.json'), 'utf8').includes('secret'));
+});
+test('a new session gets the prior from its project history', async () => {
+  for (const s of ['p1', 'p2']) await finishOne(s, '/work/priorproj');
+  const h = { 'x-cockpit': TOKEN };
+  await req('POST', '/api/event', { sid: 'p3', kind: 'session_start', cwd: '/work/priorproj' }, h);
+  await req('POST', '/api/event', { sid: 'p3', kind: 'task_create', id: '1', subject: 'x' }, h);
+  assert.equal((await initOf('p3')).events.some(e => e.kind === 'prior'), false); // 2 runs: too thin
+  await finishOne('p4', '/work/priorproj');
+  await req('POST', '/api/event', { sid: 'p5', kind: 'session_start', cwd: '/work/priorproj' }, h);
+  await req('POST', '/api/event', { sid: 'p5', kind: 'task_create', id: '1', subject: 'x' }, h);
+  const pr = (await initOf('p5')).events.find(e => e.kind === 'prior');
+  assert.ok(pr && pr.durations.main > 0 && pr.durations['*'] > 0);
+});
+test('the hook cannot post a prior', async () => {
+  const r = await req('POST', '/api/event', { sid: 'k2', kind: 'prior', durations: { main: 1 } }, { 'x-cockpit': TOKEN });
+  assert.equal(JSON.parse(r.body).ok, false);
+});
+test('history: false writes no file', async () => {
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-nohist-'));
+  fs.writeFileSync(path.join(dir2, 'config.json'), '{"history": false}');
+  const port2 = PORT + 1000;
+  const s2 = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(port2), COCKPIT_DIR: dir2 }, stdio: 'ignore' });
+  try {
+    let tok;
+    for (let i = 0; i < 40 && !tok; i++) { try { await req('GET', '/api/health', null, {}, port2); tok = fs.readFileSync(path.join(dir2, 'token'), 'utf8'); } catch (_) { await sleep(100); } }
+    await finishOne('nh', '/work/nohist', port2, tok);
+    await sleep(100);
+    assert.equal(fs.existsSync(path.join(dir2, 'history.json')), false);
+  } finally { s2.kill(); await sleep(100); fs.rmSync(dir2, { recursive: true, force: true }); }
+});

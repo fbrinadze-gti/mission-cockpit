@@ -17,6 +17,7 @@ const { spawn } = require('child_process');
 const crypto = require('crypto');
 const cfg = require('./config');
 const Core = require('../web/core.js');
+const History = require('./history');
 
 const VERSION = cfg.version; // from plugin.json, so it can't drift again
 // Written to cfg.tokenFile only once this process owns the port, so a losing racer never overwrites it.
@@ -167,6 +168,14 @@ function record(s, ev) {
   save(s);
 }
 
+// Completed tasks go to the duration history (#15): durations only.
+function remember(s, finished, t) {
+  if (!cfg.history || !finished.length || !s.state.meta.project) return;
+  let list = History.load(cfg.historyFile);
+  for (const f of finished) list = History.add(list, { t, project: s.state.meta.project, agent: f.agent, ms: f.ms }, Date.now(), cfg.historyDays);
+  try { History.save(cfg.historyFile, list); } catch (e) { console.error('cockpit: history not saved: ' + e.message); }
+}
+
 function handleEvent(raw) {
   const ev = clean(raw);
   if (!ev) return { ok: false };
@@ -174,12 +183,19 @@ function handleEvent(raw) {
   const s = getSession(ev.sid);
   const before = s.state.mission;
   record(s, ev);
+  remember(s, s.state.finished, ev.t);
   // A turn's usage that pushes the mission past the heads-up or the limit: the Stop hook prints
   // this in Claude Code, so it says so once per crossing. A budget lowered from the page doesn't.
   const rise = ev.kind === 'usage' && s.state.rise;
   const budget = rise ? { ...rise, text: 'Cockpit: ' + Core.budgetNote(s.state, rise.mission) + '.' } : undefined;
   // A new mission starts with the default budget from the settings, if there is one (#16).
   const { missionCost, missionTokens } = cfg.budget;
+  // The session's first mission: its forecasts start from this project's history (#15). Recorded
+  // in the session's log, so a replay forecasts as the live page did.
+  if (before === 0 && s.state.mission > 0 && cfg.history && s.state.meta.project) {
+    const durations = History.prior(History.load(cfg.historyFile), s.state.meta.project);
+    if (durations) record(s, { sid: s.id, kind: 'prior', durations, t: ev.t });
+  }
   if (s.state.mission > before && (missionCost || missionTokens)) {
     record(s, { sid: s.id, kind: 'budget', mission: s.state.mission, cost: missionCost, tokens: missionTokens, source: 'default', t: ev.t });
   }

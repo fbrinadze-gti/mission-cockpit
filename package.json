@@ -4,7 +4,7 @@
   "license": "MIT",
   "engines": { "node": ">=18" },
   "scripts": {
-    "test": "node --test tests/core.test.js tests/hook.test.js tests/server.test.js tests/cli.test.js",
+    "test": "node --test tests/core.test.js tests/hook.test.js tests/server.test.js tests/cli.test.js tests/history.test.js",
     "demo": "node mission-cockpit/scripts/cli.js demo",
     "start": "node mission-cockpit/scripts/cli.js open",
     "stop": "node mission-cockpit/scripts/cli.js stop"

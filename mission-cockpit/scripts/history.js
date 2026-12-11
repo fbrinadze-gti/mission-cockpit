@@ -5,6 +5,7 @@
 const fs = require('fs');
 
 const CAP = 5000;
+const MAX_MS = 12 * 3600e3; // a task open longer than this is not a typical duration
 
 // A missing or malformed file is an empty history; the next save replaces it. One that exists but
 // can't be read right now (locked by a virus scanner, say) is null, so nothing overwrites it.
@@ -25,6 +26,7 @@ function add(records, rec, now, days, cap = CAP) {
   if (!(days > 0 && days <= 36500)) days = 90; // a bad historyDays setting keeps the default
   const cutoff = new Date(now - days * 864e5).toISOString().slice(0, 10);
   const out = records.filter(r => r && r.day >= cutoff);
+  if (!(rec.ms > 0 && rec.ms <= MAX_MS)) return out;
   out.push({ day: new Date(rec.t).toISOString().slice(0, 10), project: String(rec.project), agent: String(rec.agent), ms: Math.round(rec.ms) });
   return out.slice(-cap);
 }

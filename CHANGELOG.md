@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.6.1] - 2026-12-11
+
+### Fixed
+- Two repos with the same folder name no longer share a duration history: a project is now its folder name plus a short hash of its path (the path itself is never stored). History recorded by 1.6.0 doesn't match the new names, so each project's first ETA builds up again over its next 3 finished tasks.
+- A task left open for more than 12 hours is no longer recorded in the duration history.
+- In the AGENTS view, a lane's busy % stays at or below 100% on long sessions, and a later mission no longer counts busy time from earlier ones.
+- Recording the first ETA's history no longer marks a waiting session active.
+
 ## [1.6.0] - 2026-12-11
 
 ### Added

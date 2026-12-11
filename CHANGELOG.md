@@ -2,6 +2,16 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.6.0] - 2026-12-11
+
+### Added
+- **AGENTS view (#14).** A **TASKS | AGENTS** switch on the Flight Plan, remembered across reloads. AGENTS draws one lane per agent, MAIN first and then the sub-agents in launch order: when each one was making tool calls, its idle gaps (no call for 60 seconds or more, hatched; MAIN waiting on its crew counts as idle), the tasks it ran, and a **busy at once** strip that shows how many agents were working at each moment, with the peak labelled. Hover a lane, or focus it and press Enter, for its busy %, idle gaps, tool calls, tokens, cost and marks.
+- **Plan vs. actual (#15).** Each task's forecast is frozen when it starts, and the mission's ETA when its first task starts. Once every task is done, each task shows its forecast as a dashed ghost behind the real bar with the difference (over in amber, under in green), its card adds forecast, actual, ratio and what the forecast was based on, and the header gives the verdict: actual time against the plan, with the percentage.
+- **A better first ETA.** The cockpit keeps a local history of task durations in `history.json` (day, project, agent type and duration only). Until a session's first task finishes, its forecasts use the median for that project and agent type (from at least 3 runs) instead of half the time so far. `historyDays` (default 90) sets how long records are kept, at most 5,000 of them; `"history": false` turns it off. The figure a session starts with is stored in its own log, so REPLAY forecasts as the live page did.
+
+### Changed
+- **Design pass.** Every text colour reaches 4.5:1 contrast in both themes (light amber is now `#a35a00`); nothing is smaller than 11 px; a cyan focus ring on everything you can Tab to; task rows take focus, Enter or Space pins their card and Esc closes it; reduced motion also stops the WAITING blink and the lamp pulse. Green, amber and red mean state only and cyan is the one accent: the clock, brand and the hover and selected states are neutral. The KPIs sit in four groups (progress, attention, crew, spend), zeros are dimmed, and the cost shows dollars large and tokens small. A mark sits on the row of the task its agent was running, not as a full-height line; dependency lines stay faint until their row is hovered or focused, and the critical path is an underline. Project and branch sit under the mission name. The legend lists only what is on screen. Below 1050 px the KPIs take one scrolling row and the header two. The theme button is an icon with a label, and the DEMO banner moved into the footer.
+
 ## [1.5.2] - 2026-12-11
 
 ### Fixed

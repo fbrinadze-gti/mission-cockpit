@@ -95,11 +95,20 @@ function loopSettings(f) {
   if (positive(l.editMinutes)) out.editMinutes = l.editMinutes;
   return out;
 }
+// Team board (#11, opt-in). Only the user-level config.json can supply url, name, postToken and caFile;
+// the environment can only tighten: COCKPIT_TEAM=off stops publishing, COCKPIT_TEAM_SHARE_LABELS=0 drops labels.
+// team.js checks the values; nothing is sent unless url, name and postToken are all there and valid.
+function teamSettings(f, env) {
+  const t = f && f.team && typeof f.team === 'object' ? f.team : {};
+  const str = v => (typeof v === 'string' ? v : undefined);
+  return { url: str(t.url), name: str(t.name), postToken: str(t.postToken), caFile: str(t.caFile),
+    shareLabels: t.shareLabels !== false && env.COCKPIT_TEAM_SHARE_LABELS !== '0', off: env.COCKPIT_TEAM === 'off' };
+}
 const budget = budgetSettings(file, process.env);
 
 module.exports = {
   dir, sessionsDir, sessionFile,
-  budgetSettings, loopSettings, budget,
+  budgetSettings, loopSettings, budget, teamSettings, team: teamSettings(file, process.env),
   // core.js options from the settings: the server's sessions, the page (sent in init) and cli summary.
   coreOpts: { loop: loopSettings(file), warnAt: budget.warnAt },
   version, isOlder,

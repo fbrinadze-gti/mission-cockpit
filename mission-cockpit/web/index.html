@@ -277,7 +277,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   <section class="panel" id="log-panel"><h2>COMMS <span>// live activity</span></h2><div id="log"></div></section>
 </main>
 <section id="hangar"></section>
-<footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><div id="demo">DEMO FEED · SIMULATED SESSION <button class="btn" id="replay">REPLAY</button></div></footer>
+<footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><span id="team"></span><div id="demo">DEMO FEED · SIMULATED SESSION <button class="btn" id="replay">REPLAY</button></div></footer>
 <div id="tip"></div>
 <div id="notice" role="status"></div>
 
@@ -736,6 +736,12 @@ window.addEventListener('pagehide', function () { if (es) es.close(); if (hangar
 window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
 
 /* ---------- live mode ---------- */
+/* team-footer:start */
+// Team board status (opt-in): nothing when publishing is off. textContent only; host and result come from config and the board.
+function showTeam(t) {
+  $('team').textContent = t && t.on ? ' · Sharing with ' + t.host + (t.last ? ' · ' + t.last : '') : '';
+}
+/* team-footer:end */
 function setLink(cls, title) { var l = $('link'); l.className = 'lamp ' + cls; l.title = title; }
 function connectSession(id) {
   sessionId = id;
@@ -743,11 +749,12 @@ function connectSession(id) {
   es = new EventSource('/api/s/' + encodeURIComponent(id) + '/stream');
   es.addEventListener('init', function (m) {
     var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false; openMode = d.open || openMode;
-    coreOpts = d.opts;
+    coreOpts = d.opts; showTeam(d.team);
     if (/[?&]replay\b/.test(location.search)) return startReplay();
     st = Core.replay(d.events, coreOpts); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
   });
   es.addEventListener('ev', function (m) { var ev = JSON.parse(m.data); recorded.push(ev); feed(ev); });
+  es.addEventListener('team', function (m) { showTeam(JSON.parse(m.data)); });
   es.addEventListener('focus', function () { sel = null; dirty = true; });
   es.addEventListener('next', function (m) { onNext(m, true); });
   es.onerror = function () { setLink('warn pulse', 'Reconnecting…'); };
@@ -788,6 +795,7 @@ function hangar() {
   src.onopen = function () { setLink('ok', 'Live'); };
   src.onerror = function () { setLink('warn pulse', 'Reconnecting…'); };
   src.addEventListener('next', function (m) { onNext(m, false); });
+  src.addEventListener('team', function (m) { showTeam(JSON.parse(m.data)); });
   src.addEventListener('sessions', function (m) {
     var list = JSON.parse(m.data);
     var act = list.filter(function (s) { return s.status === 'active' || s.status === 'waiting'; }).length;

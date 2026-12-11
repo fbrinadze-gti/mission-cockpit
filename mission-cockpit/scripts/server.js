@@ -19,6 +19,8 @@ const cfg = require('./config');
 const Core = require('../web/core.js');
 const History = require('./history');
 const Sessions = require('./sessions');
+const Team = require('./team');
+const Gitremote = require('./gitremote');
 
 const VERSION = cfg.version; // from plugin.json, so it can't drift again
 // Written to cfg.tokenFile only once this process owns the port, so a losing racer never overwrites it.
@@ -73,6 +75,15 @@ function sse(res) {
   res.on('close', () => clearInterval(ping));
 }
 function send(res, type, data) { res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`); }
+
+// The team publisher (opt-in, null unless the user-level config enables it). Its status, never its token,
+// reaches the page: in init, and in a team event whenever it changes.
+let team = null;
+const teamStatus = () => (team ? team.status() : { on: false });
+function broadcastTeam(st) {
+  for (const c of hangarClients) send(c, 'team', st);
+  for (const s of store.values()) for (const c of s.clients) send(c, 'team', st);
+}
 
 function broadcastHangar() {
   if (!hangarClients.size) return;
@@ -179,7 +190,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/sessions') return json(res, 200, listSessions());
     if (p === '/api/stream') {
-      sse(res); hangarClients.add(res); send(res, 'sessions', listSessions());
+      sse(res); hangarClients.add(res); send(res, 'sessions', listSessions()); send(res, 'team', teamStatus());
       res.on('close', () => hangarClients.delete(res));
       return;
     }
@@ -187,7 +198,7 @@ const server = http.createServer(async (req, res) => {
     if (m) {
       const s = getSession(decodeURIComponent(m[1]));
       sse(res);
-      send(res, 'init', { id: s.id, events: s.events, summaryFooter: cfg.summaryFooter, open: cfg.open, opts: cfg.coreOpts });
+      send(res, 'init', { id: s.id, events: s.events, summaryFooter: cfg.summaryFooter, open: cfg.open, opts: cfg.coreOpts, team: teamStatus() });
       s.clients.add(res);
       lastActivity = Date.now();
       broadcastHangar();
@@ -210,7 +221,13 @@ server.on('error', e => {
   if (e.code === 'EADDRINUSE') { console.error(new Date().toISOString(), `port ${cfg.port} in use; exiting (set COCKPIT_PORT if it isn't the cockpit)`); process.exit(0); }
   throw e;
 });
-server.listen(cfg.port, cfg.host, () => { writeToken(); store.loadAll(broadcastHangar); });
+server.listen(cfg.port, cfg.host, () => {
+  writeToken(); store.loadAll(broadcastHangar);
+  try {
+    team = Team.start({ cfg, sessions: store, Core, gitremote: Gitremote, onStatus: broadcastTeam,
+      log: m => console.error(new Date().toISOString(), m) });
+  } catch (e) { console.error(new Date().toISOString(), 'team: not started: ' + e.message); }
+});
 
 function writeToken() {
   fs.writeFileSync(cfg.tokenFile, TOKEN, { mode: 0o600 });

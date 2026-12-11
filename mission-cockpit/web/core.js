@@ -20,7 +20,8 @@
     var loop = {};
     for (var k in LOOP_DEFAULTS) { var v = opts.loop && opts.loop[k]; loop[k] = typeof v === 'number' && v > 0 ? v : LOOP_DEFAULTS[k]; }
     return {
-      opts: { loop: loop, warnAt: opts.warnAt || 0.8 },
+      opts: { loop: loop, warnAt: opts.warnAt || 0.8, idleMs: typeof opts.idleMs === 'number' && opts.idleMs > 0 ? opts.idleMs : IDLE_MS },
+      busy: {},            // agent key -> {iv: [[start, end]], dropped: ms}: when it was making tool calls (#14)
       loops: {},           // agent key -> {kind:'edits'|'fails'|'repeats', text, since} while it goes in circles (#13)
       loopWin: {},         // agent key -> its last LOOP_WINDOW tool calls
       mission: 0,          // current mission (feature) number; 0 = nothing built yet
@@ -43,6 +44,47 @@
       openTools: {},       // tool_use_id -> {t, who}: calls started and not yet finished
       doneTools: {}        // tool_use_id -> 1: finished before its start arrived (async hooks race)
     };
+  }
+
+  // ---- busy time per agent (#14): tool calls, with gaps under idleMs merged ----
+  var IDLE_MS = 60e3, BUSY_CAP = 400;
+  function busyAdd(st, who, s, e) {
+    var b = st.busy[who] = st.busy[who] || { iv: [], dropped: 0 }, last = b.iv[b.iv.length - 1];
+    if (last && s - last[1] < st.opts.idleMs) { last[1] = Math.max(last[1], e); return; }
+    b.iv.push([s, e]);
+    if (b.iv.length > BUSY_CAP) { var o = b.iv.shift(); b.dropped += o[1] - o[0]; } // ponytail: oldest dropped, its time kept in `dropped`
+  }
+
+  // Busy time, % and idle gaps (at least idleMs) of one agent inside [from, to].
+  function busyStats(st, key, from, to) {
+    var b = st.busy[key] || { iv: [], dropped: 0 }, busyMs = b.dropped, idle = [], cur = from;
+    b.iv.forEach(function (x) {
+      var s = Math.max(x[0], from), e = Math.min(x[1], to);
+      if (e < s) return;
+      if (s - cur >= st.opts.idleMs) idle.push([cur, s]);
+      busyMs += e - s; cur = Math.max(cur, e);
+    });
+    if (to - cur >= st.opts.idleMs) idle.push([cur, to]);
+    return { busyMs: busyMs, pct: to > from ? Math.round(busyMs / (to - from) * 100) : 0, idle: idle };
+  }
+
+  // How many of these agents were busy at each moment: [[t, n]] steps and the peak {n, t}.
+  function busyAtOnce(st, keys, from, to) {
+    var ev = [];
+    keys.forEach(function (k) {
+      ((st.busy[k] || {}).iv || []).forEach(function (x) {
+        var s = Math.max(x[0], from), e = Math.min(x[1], to);
+        if (e > s) ev.push([s, 1], [e, -1]);
+      });
+    });
+    ev.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    var n = 0, steps = [], peak = { n: 0, t: from };
+    ev.forEach(function (x) {
+      n += x[1];
+      if (steps.length && steps[steps.length - 1][0] === x[0]) steps[steps.length - 1][1] = n; else steps.push([x[0], n]);
+      if (n > peak.n) peak = { n: n, t: x[0] };
+    });
+    return { steps: steps, peak: peak };
   }
 
   var MARK_CAP = 300;
@@ -369,7 +411,9 @@
         break;
       }
       case 'tool': {
-        if (ev.id) { if (st.openTools[ev.id]) delete st.openTools[ev.id]; else st.doneTools[ev.id] = 1; }
+        var open = ev.id && st.openTools[ev.id];
+        if (!(ev.agent && !agentKeyFor(st, ev.agent))) busyAdd(st, who, open ? open.t : t, t); // an unpaired sub-agent's calls are not main's
+        if (ev.id) { if (open) delete st.openTools[ev.id]; else st.doneTools[ev.id] = 1; }
         st.tools += 1;
         if (ev.file && ev.ok !== false) st.files[ev.file] = t;
         var fp = ev.file || ev.path;
@@ -805,5 +849,5 @@
   }
 
   return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
+    missionTasks: missionTasks, busyStats: busyStats, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

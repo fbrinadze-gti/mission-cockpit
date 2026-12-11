@@ -712,3 +712,46 @@ test('the demo carries a budget', () => {
   assert.ok(b);
   assert.equal(b.level, 'warn');
 });
+
+// ---- busy intervals (#14) ----
+const B = 1e6; // apply() treats t=0 as "now", so times start here
+function callAt(st, s, id, agent) {
+  Core.apply(st, { kind: 'tool_start', id, agent, t: B + s * 1000 });
+  Core.apply(st, { kind: 'tool', id, name: 'Read', agent, t: B + s * 1000 + 2000 });
+}
+test('busy intervals merge gaps under idleMs and report busy %', () => {
+  const st = Core.createState();
+  [0, 10, 20, 200, 210].forEach((s, i) => callAt(st, s, 'c' + i));
+  assert.deepEqual(st.busy.main.iv, [[B, B + 22000], [B + 200000, B + 212000]]);
+  const b = Core.busyStats(st, 'main', B, B + 300000);
+  assert.equal(b.busyMs, 34000);
+  assert.equal(b.pct, Math.round(34000 / 300000 * 100));
+  assert.deepEqual(b.idle, [[B + 22000, B + 200000], [B + 212000, B + 300000]]);
+});
+test('10,000 tool events leave at most BUSY_CAP intervals, busy time kept', () => {
+  const st = Core.createState();
+  for (let i = 0; i < 10000; i++) Core.apply(st, { kind: 'tool', name: 'Bash', t: B + i * 120000 });
+  assert.ok(st.busy.main.iv.length <= Core.BUSY_CAP);
+});
+test('idleMs option sets the merge gap', () => {
+  const st = Core.createState({ idleMs: 3000 });
+  callAt(st, 0, 'a'); callAt(st, 10, 'b');
+  assert.equal(st.busy.main.iv.length, 2);
+});
+test('busy at once: peak count and time', () => {
+  const st = Core.createState();
+  Core.apply(st, { kind: 'agent_launch', type: 'Explore', desc: 'x', t: B });
+  Core.apply(st, { kind: 'agent_start', agent_id: 'x', agent_type: 'Explore', t: B });
+  Core.apply(st, { kind: 'agent_launch', type: 'Plan', desc: 'y', t: B });
+  Core.apply(st, { kind: 'agent_start', agent_id: 'y', agent_type: 'Plan', t: B });
+  const span = (id, agent, s, e) => { Core.apply(st, { kind: 'tool_start', id, agent, t: B + s }); Core.apply(st, { kind: 'tool', id, name: 'Bash', agent, t: B + e }); };
+  span('m', undefined, 1000, 50000); span('a', 'x', 20000, 60000); span('b', 'y', 30000, 40000);
+  const r = Core.busyAtOnce(st, ['main', 'A1', 'A2'], B, B + 60000);
+  assert.deepEqual(r.peak, { n: 3, t: B + 30000 });
+  assert.equal(r.steps[r.steps.length - 1][1], 0);
+});
+test("an unpaired sub-agent's calls are not main's busy time", () => {
+  const st = Core.createState();
+  callAt(st, 0, 'g', 'ghost');
+  assert.equal(st.busy.main, undefined);
+});

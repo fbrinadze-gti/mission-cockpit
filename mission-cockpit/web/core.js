@@ -572,6 +572,7 @@
   // operator is their hold-up, and after Stop an in-progress task is just unfinished.
   // A call still running (a 10-minute build) counts as busy, up to HUNG_MS; past that it's hung.
   function isStalled(st, tk, now) {
+    if (tk.stalled != null) return tk.stalled; // a team-board snapshot says so itself (fromSnapshot)
     if (tk.status !== 'in_progress' || st.meta.status !== 'active') return false;
     var busy = busySince(st, tk);
     if (busy != null) return now - busy > HUNG_MS;
@@ -918,6 +919,111 @@
     return E;
   }
 
-  return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  /* ---------- team snapshot (v1.7.0, #11) ---------- */
+  // What a member's cockpit sends to the team board: an allowlist, field by field. Never the prompt
+  // (a mission's label is its prompt), descriptions, tool calls, paths, cwd or the session id.
+  var SNAP = { sessions: 20, missions: 10, tasks: 200, bytes: 64 * 1024, text: 80 };
+  var SECRET = /(^|[^A-Za-z0-9])(sk-|ghp_|gho_|github_pat_|xox|AKIA|eyJ)/;
+  // Free text bound for the board, or null when it might be a path, URL, email address or secret.
+  // A branch keeps its single slashes ("feat/x"); git forbids "\" and ":" in branch names anyway.
+  function scrub(s, branch) {
+    if (typeof s !== 'string') return null;
+    s = s.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
+    if (!s || /\\|:\/\/|@|[A-Za-z]:[\\/]/.test(s) || SECRET.test(s) || /[A-Za-z0-9_+=]{20,}/.test(s)) return null;
+    if (branch ? /^\/|\/\/|\/$/.test(s) : s.indexOf('/') >= 0) return null;
+    return s.slice(0, SNAP.text);
+  }
+  function snapMission(st, n, o, now) {
+    var ms = st.missions[n - 1], ts = missionTasks(st, n), sum = summary(st, n, now), u = missionUsage(st, n), fc = forecast(st, n, now), ids = {};
+    var agents = missionAgents(st, n).map(function (ag, i) {
+      ids[ag.key] = 'a' + (i + 1);
+      return { id: 'a' + (i + 1), type: scrub(String(ag.type)) || 'agent', status: ag.status };
+    });
+    var pre = n + ':';
+    return {
+      n: n, label: 'Mission ' + n, started: ms.started,
+      done: missionState(st, n) === 'done' ? ts.reduce(function (a, tk) { return Math.max(a, tk.done || 0); }, 0) : null,
+      eta: fc.eta == null ? null : fc.eta,
+      counts: { tasks: sum.total, done: sum.done, run: sum.running, blocked: sum.blocked, stalled: sum.stalled },
+      tokens: u ? u.tokens : null, cost: u && u.cost != null ? u.cost : null,
+      tasks: ts.slice(0, SNAP.tasks).map(function (tk) {
+        var id = String(tk.id).slice(0, 20);
+        return { n: id, subject: (o.shareLabels && scrub(tk.subject)) || 'Task #' + id, status: tk.status, started: tk.started || null, done: tk.done || null,
+          deps: tk.blockedBy.filter(function (k) { return k.indexOf(pre) === 0; }).map(function (k) { return k.slice(pre.length).slice(0, 20); }),
+          agent: ids[tk.agentKey] || null, stalled: isStalled(st, tk, now) };
+      }),
+      agents: agents
+    };
+  }
+  function snapSession(x, o, now) {
+    var st = x.state, pid = typeof x.projectId === 'string' ? x.projectId : null;
+    var s = { id: x.runId, project: pid, projectName: pid ? scrub(pid.split(/[\/:]/).pop()) : null };
+    var br = o.shareLabels && scrub(st.meta.branch, true);
+    if (br) s.branch = br;
+    s.branchHash = x.branchHash || null;
+    s.status = statusAt(st, now);
+    s.last = st.meta.last || null;
+    s.missions = [];
+    for (var n = Math.max(1, st.missions.length - SNAP.missions + 1); n <= st.missions.length; n++) s.missions.push(snapMission(st, n, o, now));
+    return s;
+  }
+  function byteLen(str) { return unescape(encodeURIComponent(str)).length; }
+  // list: [{ state, projectId, branchHash, runId }] (the caller hashes the branch and picks a random run
+  // id); o: { member, version, shareLabels, now }. Most recent session first; capped at SNAP.bytes by
+  // dropping the oldest sessions, then the oldest missions, then halving the last one's tasks.
+  function teamSnapshot(list, o) {
+    var now = o.now || Date.now();
+    var ss = list.filter(function (x) { return x && x.state; })
+      .sort(function (a, b) { return (b.state.meta.last || 0) - (a.state.meta.last || 0); })
+      .slice(0, SNAP.sessions).map(function (x) { return snapSession(x, o, now); });
+    var out = { v: 1, member: o.member, version: o.version, t: now, sessions: ss };
+    while (byteLen(JSON.stringify(out)) > SNAP.bytes) {
+      var last = ss[ss.length - 1];
+      if (ss.length > 1) ss.pop();
+      else if (last && last.missions.length > 1) last.missions.shift();
+      else if (last && last.missions.length && last.missions[0].tasks.length) last.missions[0].tasks.length = Math.floor(last.missions[0].tasks.length / 2);
+      else break;
+    }
+    return out;
+  }
+  // One snapshot session back into a state the Flight Plan renderer draws (architecture A7). The
+  // board validates snapshots first; keys here are built from numbers, never from snapshot strings.
+  function fromSnapshot(sess) {
+    var st = createState();
+    st.meta.status = sess.status; st.meta.last = sess.last;
+    (sess.missions || []).forEach(function (m) {
+      if (!(m.n >= 1 && m.n <= 10000)) return;
+      while (st.missions.length < m.n) st.missions.push({ n: st.missions.length + 1, started: m.started, label: 'Mission ' + (st.missions.length + 1) });
+      st.missions[m.n - 1] = { n: m.n, started: m.started, label: m.label };
+      st.mission = Math.max(st.mission, m.n);
+      var keyOf = {};
+      (m.agents || []).forEach(function (a, i) {
+        var key = 'A' + (st.agentOrder.length + 1);
+        keyOf['$' + a.id] = key;
+        st.agents[key] = { key: key, realId: null, type: String(a.type), desc: '', status: a.status, launched: m.started, started: m.started, stopped: null,
+          tools: 0, lastTool: null, tasks: [], parent: 'main', bg: false, idx: st.agentOrder.length };
+        st.agentOrder.push(key);
+      });
+      (m.tasks || []).forEach(function (t) {
+        var key = m.n + ':' + t.n, ag = t.agent != null ? keyOf['$' + t.agent] : null;
+        st.tasks[key] = { key: key, id: String(t.n), mission: m.n, subject: String(t.subject), description: '', activeForm: '', status: t.status,
+          created: t.started || m.started, started: t.started || null, done: t.done || null,
+          blockedBy: (t.deps || []).map(function (d) { return m.n + ':' + d; }), blocks: [], owner: null, agentKey: ag || null, deleted: false, stalled: !!t.stalled };
+        st.order.push(key);
+        if (ag) st.agents[ag].tasks.push(key);
+      });
+      st.order.forEach(function (k) { var tk = st.tasks[k]; tk.blockedBy.forEach(function (b) { if (st.tasks[b]) st.tasks[b].blocks.push(k); }); });
+      // An agent's lane runs from its first task's start to its last task's end.
+      st.agentOrder.forEach(function (k) {
+        var ag = st.agents[k], s0 = Infinity, e0 = 0;
+        ag.tasks.forEach(function (tk) { tk = st.tasks[tk]; if (tk.started) s0 = Math.min(s0, tk.started); e0 = Math.max(e0, tk.done || 0); });
+        if (s0 < Infinity) ag.launched = ag.started = s0;
+        if (ag.status !== 'running') ag.stopped = Math.max(e0, ag.launched);
+      });
+    });
+    return st;
+  }
+
+  return { scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

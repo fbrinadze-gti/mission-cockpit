@@ -113,5 +113,9 @@ module.exports = {
   // End PR summaries (cli.js summary, COPY SUMMARY) with a "Tracked with Mission Cockpit" link.
   summaryFooter: process.env.COCKPIT_SUMMARY_FOOTER !== '0' && file.summaryFooter !== false,
   retentionDays: Number(file.retentionDays || 14),
+  // Task durations kept on this machine for the first ETA of a session (#15): history.json.
+  history: file.history !== false,
+  historyDays: Number(file.historyDays || 90),
+  historyFile: path.join(dir, 'history.json'),
   idleShutdownHours: Number(file.idleShutdownHours || 8)
 };

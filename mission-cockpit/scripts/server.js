@@ -17,6 +17,7 @@ const { spawn } = require('child_process');
 const crypto = require('crypto');
 const cfg = require('./config');
 const Core = require('../web/core.js');
+const History = require('./history');
 
 const VERSION = cfg.version; // from plugin.json, so it can't drift again
 // Written to cfg.tokenFile only once this process owns the port, so a losing racer never overwrites it.
@@ -167,13 +168,31 @@ function record(s, ev) {
   save(s);
 }
 
+// Completed tasks go to the duration history (#15): durations only.
+function remember(s, finished, t) {
+  if (!cfg.history || !finished.length || !s.state.meta.project) return;
+  let list = History.load(cfg.historyFile);
+  if (!list) { console.error('cockpit: history.json could not be read; not overwriting it'); return; }
+  for (const f of finished) list = History.add(list, { t, project: s.state.meta.project, agent: f.agent, ms: f.ms }, Date.now(), cfg.historyDays);
+  try { History.save(cfg.historyFile, list); } catch (e) { console.error('cockpit: history not saved: ' + e.message); }
+}
+
 function handleEvent(raw) {
   const ev = clean(raw);
   if (!ev) return { ok: false };
   lastActivity = Date.now();
   const s = getSession(ev.sid);
   const before = s.state.mission;
+  // The session's first mission forecasts from this project's history (#15). Recorded just before
+  // the event that can start it, so even a todo list that starts a task at once uses it, and in the
+  // session's log, so a replay forecasts as the live page did.
+  if (before === 0 && (ev.kind === 'task_create' || ev.kind === 'todo_write') && cfg.history && s.state.meta.project && !s.state.prior) {
+    const list = History.load(cfg.historyFile);
+    const durations = list && History.prior(list, s.state.meta.project);
+    if (durations) record(s, { sid: s.id, kind: 'prior', durations, t: ev.t });
+  }
   record(s, ev);
+  remember(s, s.state.finished, ev.t);
   // A turn's usage that pushes the mission past the heads-up or the limit: the Stop hook prints
   // this in Claude Code, so it says so once per crossing. A budget lowered from the page doesn't.
   const rise = ev.kind === 'usage' && s.state.rise;

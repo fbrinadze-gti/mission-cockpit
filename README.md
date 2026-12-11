@@ -41,9 +41,11 @@ A Gantt chart of every task on a live timeline.
 - Arrows for every dependency
 - A **NOW** line and forecast bars for work not started
 - Blocked tasks outlined in red, and **stalled** ones flagged when nothing has happened for 5 minutes
-- Markers on the time axis: red where a tool call or sub-agent failed or a budget ran over, amber where an agent started looping or a budget reached its warning line, violet where Claude Code compacted the context
-- The **critical path** (the chain that decides when the mission ends) outlined in cyan, and an **ETA** in the header
-- Hover a task to light up its whole chain; **click** it to see the files it read and edited
+- Marks on the row of the task whose agent caused them: red where a tool call or sub-agent failed or a budget ran over, amber where an agent started looping or a budget reached its warning line, violet where Claude Code compacted the context
+- The **critical path** (the chain that decides when the mission ends) underlined in cyan, and an **ETA** in the header
+- Hover a task, or Tab to it, to light up its whole chain; **click** it or press Enter to see the files it read and edited
+- **Plan vs. actual:** once a mission is done, each task's forecast appears as a dashed ghost behind what really happened, with the difference, and the header compares the finish with the ETA at the start
+- **AGENTS view:** switch to one lane per agent, with its busy time, idle gaps, tasks and marks, and a strip showing how many agents were busy at once
 
 </td>
 </tr>
@@ -162,6 +164,8 @@ Set these as environment variables, or put them in `~/.claude/cockpit/config.jso
 | `COCKPIT_BUDGET_COST` | none | a default budget in dollars for every new mission, such as `5` |
 | `COCKPIT_BUDGET_TOKENS` | none | a default budget in tokens for every new mission, such as `2000000` |
 
+In `config.json` only: `"history": false` stops the duration history (on by default), and `"historyDays": 90` sets how many days of it are kept.
+
 In `config.json`, the same defaults go under `budget`, with the warning line and the loop thresholds:
 
 ```json
@@ -190,7 +194,9 @@ Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js
 - **One exception: the page's budget form.** The page can't read the token, so the server takes a budget change without it, but only as JSON with checked values and only from the cockpit page's own origin. Browsers won't let another site send that, though a program on your machine could. It can set or clear a budget and nothing else.
 - **Nothing goes to a stranger on the port.** Before sending, the hook sends the server a random challenge, and the server must answer it with an HMAC computed from the token. A program that holds the port without the token gets nothing, even if it claims to be Mission Cockpit.
 - **Secrets are masked.** Tokens, keys and passwords in shell commands are hidden before they're stored.
-- **Bounded.** It keeps 14 days of history and stops itself after 8 quiet hours.
+- **Bounded.** It keeps 14 days of sessions and stops itself after 8 quiet hours.
+- **Duration history, durations only.** To give a new session a sensible first ETA, `~/.claude/cockpit/history.json` keeps one line per finished task: the day, the project folder's name, the agent type and how long it took. No task names, prompts, file paths or session ids. 90 days and 5,000 lines at most; `"history": false` in `config.json` turns it off.
+- **AGENTS view and unpaired agents.** A sub-agent the cockpit couldn't pair with its launch has its tool calls left out, so its lane can show less busy time than it had.
 - **Fail-safe.** If anything goes wrong, the hooks exit quietly and Claude carries on.
 
 ## FAQ

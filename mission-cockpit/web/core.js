@@ -20,7 +20,8 @@
     var loop = {};
     for (var k in LOOP_DEFAULTS) { var v = opts.loop && opts.loop[k]; loop[k] = typeof v === 'number' && v > 0 ? v : LOOP_DEFAULTS[k]; }
     return {
-      opts: { loop: loop, warnAt: opts.warnAt || 0.8 },
+      opts: { loop: loop, warnAt: opts.warnAt || 0.8, idleMs: typeof opts.idleMs === 'number' && opts.idleMs > 0 ? opts.idleMs : IDLE_MS },
+      busy: {},            // agent key -> {iv: [[start, end]], dropped: ms}: when it was making tool calls (#14)
       loops: {},           // agent key -> {kind:'edits'|'fails'|'repeats', text, since} while it goes in circles (#13)
       loopWin: {},         // agent key -> its last LOOP_WINDOW tool calls
       mission: 0,          // current mission (feature) number; 0 = nothing built yet
@@ -41,14 +42,59 @@
       usage: null,         // session totals so far: {input, output, cacheRead, cacheWrite, cost}
       mainLastAt: null,    // last tool call by the main agent
       openTools: {},       // tool_use_id -> {t, who}: calls started and not yet finished
-      doneTools: {}        // tool_use_id -> 1: finished before its start arrived (async hooks race)
+      doneTools: {},       // tool_use_id -> 1: finished before its start arrived (async hooks race)
+      prior: null,         // {agentType: ms, '*': ms}: typical task time from this project's history (#15)
+      finished: []         // tasks completed by the last event: [{agent, ms}], for the server's history
     };
   }
 
+  // ---- busy time per agent (#14): tool calls, with gaps under idleMs merged ----
+  var IDLE_MS = 60e3, BUSY_CAP = 400;
+  function busyAdd(st, who, s, e) {
+    var b = st.busy[who] = st.busy[who] || { iv: [], dropped: 0 }, last = b.iv[b.iv.length - 1];
+    if (last && s - last[1] < st.opts.idleMs) { last[0] = Math.min(last[0], s); last[1] = Math.max(last[1], e); return; }
+    b.iv.push([s, e]);
+    if (b.iv.length > BUSY_CAP) { var o = b.iv.shift(); b.dropped += o[1] - o[0]; } // ponytail: oldest dropped, its time kept in `dropped`
+  }
+
+  // Busy time, % and idle gaps (at least idleMs) of one agent inside [from, to].
+  function busyStats(st, key, from, to) {
+    var b = st.busy[key] || { iv: [], dropped: 0 }, busyMs = b.dropped, idle = [], cur = from;
+    b.iv.forEach(function (x) {
+      var s = Math.max(x[0], from), e = Math.min(x[1], to);
+      if (e < s) return;
+      if (s - cur >= st.opts.idleMs) idle.push([cur, s]);
+      busyMs += e - s; cur = Math.max(cur, e);
+    });
+    if (to - cur >= st.opts.idleMs) idle.push([cur, to]);
+    return { busyMs: busyMs, pct: to > from ? Math.round(busyMs / (to - from) * 100) : 0, idle: idle };
+  }
+
+  // How many of these agents were busy at each moment: [[t, n]] steps and the peak {n, t}.
+  function busyAtOnce(st, keys, from, to) {
+    var ev = [];
+    keys.forEach(function (k) {
+      ((st.busy[k] || {}).iv || []).forEach(function (x) {
+        var s = Math.max(x[0], from), e = Math.min(x[1], to);
+        if (e > s) ev.push([s, 1], [e, -1]);
+      });
+    });
+    ev.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    var n = 0, steps = [], peak = { n: 0, t: from };
+    ev.forEach(function (x) {
+      n += x[1];
+      if (steps.length && steps[steps.length - 1][0] === x[0]) steps[steps.length - 1][1] = n; else steps.push([x[0], n]);
+      if (n > peak.n) peak = { n: n, t: x[0] };
+    });
+    return { steps: steps, peak: peak };
+  }
+
   var MARK_CAP = 300;
-  function pushMark(st, t, kind, text, level) {
+  // agent: 'main' or the key of the agent that caused it (#14); marks from older logs have none.
+  function pushMark(st, t, kind, text, level, agent) {
     var m = { t: t, kind: kind, text: text };
     if (level) m.level = level;
+    if (agent) m.agent = agent;
     st.marks.push(m);
     if (st.marks.length > MARK_CAP) st.marks.splice(0, st.marks.length - MARK_CAP);
   }
@@ -96,7 +142,7 @@
     if (r && (!cur || cur.kind !== r.kind)) {
       st.loops[who] = { kind: r.kind, text: r.text, since: t };
       pushLog(st, t, who, 'warn', 'LOOPING — ' + r.text);
-      pushMark(st, t, 'loop', (who === 'main' ? '' : st.agents[who].type + ': ') + 'looping — ' + r.text);
+      pushMark(st, t, 'loop', (who === 'main' ? '' : st.agents[who].type + ': ') + 'looping — ' + r.text, null, who);
     } else if (r) cur.text = r.text;
     else if (cur) loopReset(st, t, who, true);
   }
@@ -172,9 +218,18 @@
     loopReset(st, t, who || 'main');
     if (status === 'deleted') { tk.deleted = true; pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' REMOVED'); return; }
     if (status === 'in_progress') { tk.started = tk.started || t; tk.done = null; }
-    if (status === 'completed') { tk.started = tk.started || t; tk.done = t; }
+    if (status === 'completed') {
+      if (!tk.recorded && tk.started && t > tk.started) { tk.recorded = true; st.finished.push({ agent: taskAgentType(st, tk), ms: t - tk.started }); }
+      tk.started = tk.started || t; tk.done = t;
+    }
     if (status === 'pending') { tk.done = null; }
     tk.status = status;
+    // Plan vs. actual (#15): the forecast is frozen when a task first starts, the mission's ETA when its first task does.
+    if (status === 'in_progress' && tk.predicted == null) {
+      var ei = estimateInfo(st, tk.mission, t, tk), ms = st.missions[tk.mission - 1];
+      tk.predicted = ei.ms; tk.basis = ei.basis;
+      if (ms && ms.etaAtStart == null) { ms.firstStart = t; ms.etaAtStart = forecast(st, tk.mission, t).eta; }
+    }
     pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' → ' + status.replace('_', ' ').toUpperCase() + '  ' + trunc(tk.subject, 70));
   }
 
@@ -202,7 +257,7 @@
     ag.status = failed ? 'failed' : 'done'; ag.stopped = t;
     if (!failed) return pushLog(st, t, ag.key, 'agent', 'RETURN ' + ag.type.toUpperCase() + ' — ' + trunc(ag.desc, 80));
     pushLog(st, t, ag.key, 'err', 'FAILED ' + ag.type.toUpperCase() + ' — ' + trunc(error || ag.desc, 100));
-    pushMark(st, t, 'err', ag.type + ' failed: ' + trunc(error || ag.desc, 100));
+    pushMark(st, t, 'err', ag.type + ' failed: ' + trunc(error || ag.desc, 100), null, ag.key);
   }
 
   // The folder's name, except that <repo>/.claude/worktrees/<name>[/...] (a worktree session or a
@@ -249,7 +304,8 @@
     if (prev) claim(st, t, prev, row.type);
   }
 
-  // Every event kind apply() handles. The server refuses anything else, so a stored log only holds these.
+  // Every event kind the server takes from the hook or the page; it refuses anything else. A stored
+  // log also holds 'prior', which only the server records (#15).
   var KINDS = ['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
     'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start', 'budget'];
   var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, budget: 1 };
@@ -259,12 +315,17 @@
     var t = ev.t || Date.now();
     var who = agentKeyFor(st, ev.agent) || 'main';
     st.rise = null; // set by budgetLevel when this event raises a mission's budget level
+    st.finished = [];
     st.meta.started = st.meta.started || t;
     if (ev.kind !== 'budget') st.meta.last = t; // setting a budget later is not work: the timeline end stays put
     // Any sign of work clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
     if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') { st.meta.status = 'active'; st.waiting = null; }
 
     switch (ev.kind) {
+      case 'prior': { // recorded by the server, never posted by the hook (not in KINDS)
+        if (ev.durations && typeof ev.durations === 'object' && !Array.isArray(ev.durations)) st.prior = ev.durations;
+        break;
+      }
       case 'session_start': {
         if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = projectName(ev.cwd); }
         if (ev.branch) st.meta.branch = ev.branch;
@@ -369,7 +430,9 @@
         break;
       }
       case 'tool': {
-        if (ev.id) { if (st.openTools[ev.id]) delete st.openTools[ev.id]; else st.doneTools[ev.id] = 1; }
+        var open = ev.id && st.openTools[ev.id];
+        if (!(ev.agent && !agentKeyFor(st, ev.agent))) busyAdd(st, who, open ? open.t : t, t); // an unpaired sub-agent's calls are not main's
+        if (ev.id) { if (open) delete st.openTools[ev.id]; else st.doneTools[ev.id] = 1; }
         st.tools += 1;
         if (ev.file && ev.ok !== false) st.files[ev.file] = t;
         var fp = ev.file || ev.path;
@@ -388,7 +451,7 @@
         else { st.mainLast = ev.name + ' ' + (ev.summary || ''); st.mainLastAt = t; }
         var failText = (ev.name || 'tool') + ' failed' + (ev.error ? ': ' + trunc(ev.error, 120) : '');
         pushLog(st, t, who, ev.ok === false ? 'err' : 'tool', ev.ok === false ? failText : (ev.name || 'tool') + '  ' + trunc(ev.summary || '', 140));
-        if (ev.ok === false) pushMark(st, t, 'err', failText);
+        if (ev.ok === false) pushMark(st, t, 'err', failText, null, who);
         loopTrack(st, t, ev, who);
         break;
       }
@@ -399,7 +462,7 @@
         break;
       }
       case 'compact': {
-        pushMark(st, t, 'compact', 'Context compacted (' + (ev.trigger || 'auto') + ')');
+        pushMark(st, t, 'compact', 'Context compacted (' + (ev.trigger || 'auto') + ')', null, 'main');
         pushLog(st, t, 'main', 'sys', 'CONTEXT COMPACTED (' + (ev.trigger || 'auto') + ') — earlier detail summarised');
         break;
       }
@@ -448,6 +511,20 @@
       }
     }
     return st;
+  }
+
+  // The task a mark's agent was running when the mark was made (latest started wins), or null:
+  // no agent (an older log) or nothing running. 'main' matches tasks no sub-agent took.
+  function markRow(st, mk) {
+    if (!mk.agent) return null;
+    var best = null;
+    st.order.forEach(function (k) {
+      var tk = st.tasks[k];
+      if (tk.deleted || !tk.started || tk.started > mk.t || (tk.done != null && tk.done < mk.t)) return;
+      if ((tk.agentKey || 'main') !== mk.agent) return;
+      if (!best || tk.started >= best.started) best = tk;
+    });
+    return best ? best.key : null;
   }
 
   function isBlocked(st, tk) {
@@ -509,13 +586,36 @@
     return missionTasks(st, st.mission).some(function (tk) { return tk.status === 'pending' || tk.status === 'in_progress'; });
   }
 
-  // Typical task duration: the median of finished tasks. Before any finish, half the mission so far.
-  function estimate(st, m, now) {
+  // Only the prior's own numbers: an agent type like "constructor" must not reach Object.prototype.
+  function priorFor(st, k) { var v = Object.prototype.hasOwnProperty.call(st.prior, k) && st.prior[k]; return typeof v === 'number' && v > 0 ? v : 0; }
+  function taskAgentType(st, tk) { var ag = tk.agentKey && st.agents[tk.agentKey]; return ag ? ag.type : 'main'; }
+
+  // Typical task duration and what it's based on: the median of this session's finished tasks;
+  // before any finish, this project's history for the task's agent type (the prior, #15), else
+  // half the mission so far.
+  function estimateInfo(st, m, now, tk) {
     var d = [];
     st.order.forEach(function (k) { var t = st.tasks[k]; if (t.status === 'completed' && t.started && t.done > t.started) d.push(t.done - t.started); });
-    if (!d.length) { var ms = st.missions[m - 1]; return Math.max(20e3, ms ? (now - ms.started) * 0.5 : 60e3); }
-    d.sort(function (a, b) { return a - b; });
-    return Math.max(5e3, d[Math.floor(d.length / 2)]);
+    if (d.length) { d.sort(function (a, b) { return a - b; }); return { ms: Math.max(5e3, d[Math.floor(d.length / 2)]), basis: 'median' }; }
+    // A task not started yet has no agent: it gets the all-types figure.
+    var p = st.prior && ((tk && tk.status !== 'pending' && priorFor(st, taskAgentType(st, tk))) || priorFor(st, '*'));
+    if (typeof p === 'number' && p > 0) return { ms: p, basis: 'prior' };
+    var ms = st.missions[m - 1];
+    return { ms: Math.max(20e3, ms ? (now - ms.started) * 0.5 : 60e3), basis: 'elapsed' };
+  }
+  function estimate(st, m, now, tk) { return estimateInfo(st, m, now, tk).ms; }
+
+  // Mission m against the ETA it had when its first task started: null until every task is done.
+  function planVsActual(st, m) {
+    var ms = st.missions[m - 1];
+    if (!ms || ms.etaAtStart == null || missionState(st, m) !== 'done') return null;
+    var last = ms.firstStart, tasks = {};
+    missionTasks(st, m).forEach(function (tk) {
+      if (tk.done > last) last = tk.done;
+      if (tk.predicted && tk.started && tk.done) tasks[tk.key] = { predicted: tk.predicted, actual: tk.done - tk.started, ratio: (tk.done - tk.started) / tk.predicted, basis: tk.basis };
+    });
+    var planned = ms.etaAtStart - ms.firstStart, actual = last - ms.firstStart;
+    return { planned: planned, actual: actual, diff: actual - planned, pct: planned > 0 ? Math.round((actual - planned) / planned * 100) : 0, tasks: tasks };
   }
 
   // Forecast every bar of a mission: {sch: key -> {s, e, proj, pending}, eta, critical: {key: 1}}.
@@ -524,10 +624,11 @@
   // its start. ponytail: every task gets the same estimated duration; it's all the data we have.
   function forecast(st, m, now) {
     m = m == null ? st.mission : m;
-    var tasks = missionTasks(st, m), est = estimate(st, m, now), sch = {};
+    var tasks = missionTasks(st, m), sch = {};
     function go(tk, depth) {
       if (sch[tk.key]) return sch[tk.key];
       var r;
+      var est = estimate(st, m, now, tk);
       if (depth > 60) r = { s: now, e: now + est, proj: true };
       else if (tk.status === 'completed') r = { s: tk.started || tk.created, e: tk.done || tk.started || tk.created };
       else if (tk.status === 'in_progress') r = { s: tk.started, e: Math.max(now, tk.started + est), proj: true };
@@ -605,7 +706,7 @@
     if (lv && LEVEL_RANK[lv] > LEVEL_RANK[ms.budgetLevel || 'ok']) {
       var note = budgetNote(st, n);
       pushLog(st, t, 'main', 'warn', (lv === 'over' ? 'OVER BUDGET — ' : 'BUDGET WARNING — ') + note);
-      pushMark(st, t, 'budget', note, lv);
+      pushMark(st, t, 'budget', note, lv, 'main');
       st.rise = { mission: n, level: lv };
     }
     ms.budgetLevel = lv;
@@ -805,5 +906,5 @@
   }
 
   return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
+    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

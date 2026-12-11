@@ -18,7 +18,7 @@
 [data-theme=light]{
   --bg:#f6f8fa; --panel:#ffffff; --panel2:#f0f3f6; --line:#d8dee4; --line2:#c4cdd5;
   --ink:#1f2933; --dim:#57606a; --faint:#8c959f;
-  --green:#1a7f37; --amber:#bf6a02; --red:#cf222e; --cyan:#0969da; --violet:#8250df;
+  --green:#1a7f37; --amber:#a35a00; --red:#cf222e; --cyan:#0969da; --violet:#8250df;
   --hi:#0d1117; --hdr1:#ffffff; --hdr2:#f0f3f6; --onaccent:#ffffff; --warnbg:#fff4e0; --tabon:#fff4e0; --cyanbg:#e7f1fd;
   --okline:#8fd3a8; --amberline:#f0c27a; --tx:#3d4751; --dep:#8a5a00; --tipbg:#fffffff5; --shadow:#0003;
 }
@@ -27,13 +27,13 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:12px/1
 body{display:flex;flex-direction:column;min-height:100vh;overflow-x:hidden}
 body:after{content:"";pointer-events:none;position:fixed;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.012) 0 1px,transparent 1px 3px);z-index:50}
 button,select{font:inherit;color:inherit}
-.lbl{font-size:9.5px;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
+.lbl{font-size:11px;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
 
 /* top bar */
 #top{display:flex;align-items:stretch;gap:0;border-bottom:1px solid var(--line);background:linear-gradient(var(--hdr1),var(--hdr2))}
 #top>div{padding:9px 16px;border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;min-width:0}
 .brand{flex-direction:row!important;align-items:center;gap:10px;font-weight:700;letter-spacing:.2em;font-size:13px;white-space:nowrap}
-.brand b{color:var(--amber)}
+.brand b{color:var(--dim)}
 .lamp{flex:none;width:9px;height:9px;border-radius:50%;background:var(--faint);box-shadow:0 0 0 2px rgba(255,255,255,.04)}
 .lamp.ok{background:var(--green);box-shadow:0 0 10px var(--green)}
 .lamp.warn{background:var(--amber);box-shadow:0 0 10px var(--amber)}
@@ -41,11 +41,11 @@ button,select{font:inherit;color:inherit}
 .pulse{animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
 /* Only the mission title and project/branch give up width (they truncate); clock, ETA and status keep theirs. */
-#top>div{flex-shrink:0} #top .mission{flex:1 1 auto} #top .hide-sm,#top #picker-cell{flex-shrink:1} #picker{min-width:80px;flex:0 1 auto}
+#top>div{flex-shrink:0} #top .mission{flex:1 1 auto} #top #picker-cell{flex-shrink:1} #picker{min-width:80px;flex:0 1 auto}
 #top .lbl{white-space:nowrap}
 #mission-name{font-size:14px;color:var(--hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.val{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
-#clock{font-size:18px;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}
+.pb{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px} .pb #project{color:var(--ink)}
+#clock{font-size:18px;font-weight:700;color:var(--hi);font-variant-numeric:tabular-nums}
 #status{font-weight:700;letter-spacing:.14em}
 #status.active{color:var(--green)} #status.idle{color:var(--amber)} #status.ended{color:var(--dim)}
 #status.waiting{color:var(--onaccent);background:var(--amber);padding:0 6px;animation:blink 1.2s steps(2) infinite}
@@ -56,50 +56,60 @@ button,select{font:inherit;color:inherit}
 .l.k-warn .tx{color:var(--amber);font-weight:700}
 #picker-cell{flex-direction:row!important;align-items:center;gap:8px;border-right:0!important}
 select{background:var(--panel2);border:1px solid var(--line2);padding:5px 8px;max-width:260px;border-radius:2px}
-a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(--ink);padding:5px 10px;cursor:pointer;text-decoration:none;letter-spacing:.12em;font-size:10px;border-radius:2px;white-space:nowrap}
-.btn:hover{border-color:var(--amber);color:var(--amber)}
+a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(--ink);padding:5px 10px;cursor:pointer;text-decoration:none;letter-spacing:.12em;font-size:11px;border-radius:2px;white-space:nowrap}
+.btn:hover{border-color:var(--ink);color:var(--hi)}
 
 /* mission tabs */
 #missions{display:flex;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);overflow-x:auto;align-items:center}
 #missions:empty{display:none}
 .tab{border:1px solid var(--line2);background:var(--panel);padding:4px 10px;cursor:pointer;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis;border-radius:2px;color:var(--dim)}
 .tab.live{border-color:var(--cyan);color:var(--hi)}
-.tab.on{border-color:var(--amber);color:var(--hi);background:var(--tabon)}
-.tab .n{color:var(--amber);margin-right:6px}
+.tab.on{border-color:var(--ink);color:var(--hi);background:var(--panel2)}
+.tab .n{color:var(--ink);margin-right:6px}
 .tab.done .n{color:var(--green)}
 .tab.follow{border-style:dashed}
 .tab.follow.on{border-color:var(--cyan);background:var(--cyanbg);color:var(--cyan)}
 
 /* kpis */
-#kpis{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));border-bottom:1px solid var(--line)}
-#kpis.nobudget{grid-template-columns:repeat(10,minmax(0,1fr))} #kpis.nobudget #k-budget-cell{display:none}
+#kpis{display:flex;border-bottom:1px solid var(--line)}
+#kpis.nobudget #k-budget-cell{display:none}
+/* Four groups, in reading order: progress, attention, crew, spend (D9). */
+.kgroup{display:flex;flex:4 1 0;min-width:0;border-right:2px solid var(--line2)} .kgroup:last-child{border-right:0}
+.kgroup.attention{flex:2 1 0} .kgroup.crew{flex:3 1 0} .kgroup.spend{flex:3.3 1 0}
+.kgroup .kpi{flex:1 1 0;min-width:0} .kpi .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.1em}
 #k-budget .bm{height:5px;background:var(--line);margin:7px 0 4px} #k-budget .bm i{display:block;height:100%;background:var(--cyan)}
 #k-budget .bt{font-size:11px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
 #k-budget-cell.warn .bm i{background:var(--amber)} #k-budget-cell.warn .bt{color:var(--amber)}
 #k-budget-cell.over .bm i{background:var(--red)} #k-budget-cell.over .bt{color:var(--red);font-weight:700}
-#k-budget .edit{background:none;border:0;color:var(--dim);cursor:pointer;font:inherit;padding:0 3px} #k-budget .edit:hover{color:var(--amber)}
+#k-budget .edit{background:none;border:0;color:var(--dim);cursor:pointer;font:inherit;padding:0 3px} #k-budget .edit:hover{color:var(--hi)}
 #bform{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px} #bform input{width:58px;background:var(--panel2);color:var(--hi);border:1px solid var(--line2);font:inherit;font-size:11px;padding:1px 3px}
-#bform .btn{padding:0 5px;font-size:10px} #bform .err{color:var(--red);font-size:10px;width:100%;white-space:normal}
-.kpi{padding:10px 16px;border-right:1px solid var(--line)}
-.kpi:last-child{border-right:0}
+#bform .btn{padding:0 5px;font-size:11px} #bform .err{color:var(--red);font-size:11px;width:100%;white-space:normal}
+.kpi{padding:10px 12px;border-right:1px solid var(--line)}
+.kgroup .kpi:last-child{border-right:0}
+.kpi.sm .num{font-size:16px;line-height:1.6}
+.kpi .num .sub{font-size:12px;font-weight:400;color:var(--dim);margin-left:6px}
+#k-usage{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kpi .num{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
 .kpi.g .num{color:var(--green)} .kpi.a .num{color:var(--amber)} .kpi.r .num{color:var(--red)} .kpi.c .num{color:var(--cyan)}
+.kpi.zero .num{color:var(--dim)} /* colour only once there is something to count (D8) */
 #progress{height:4px;display:flex;background:var(--line)}
 #progress i{display:block;height:100%;transition:width .4s}
 
 /* layout */
 main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:minmax(260px,1fr) 230px;min-height:0}
 .panel{border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel)}
-.panel h2{margin:0;padding:8px 14px;font-size:10px;letter-spacing:.2em;font-weight:700;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;background:var(--panel2)}
-.panel h2 span{color:var(--faint);font-weight:400;letter-spacing:.08em}
-.panel h2 .legend{margin-left:auto;display:flex;gap:12px;color:var(--dim);font-weight:400;letter-spacing:.06em}
-.legend i{display:inline-block;width:10px;height:8px;margin-right:5px;vertical-align:0}
+.panel h2{margin:0;padding:8px 14px;font-size:11px;letter-spacing:.2em;font-weight:700;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;background:var(--panel2)}
+.panel h2 span{color:var(--dim);font-weight:400;letter-spacing:.08em}
+.panel h2 .legend{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 12px;color:var(--dim);font-weight:400;letter-spacing:.06em}
+.legend>span{white-space:nowrap}
+.panel h2 .vsw{display:flex;gap:0;letter-spacing:0} .vsw .btn{padding:1px 8px;color:var(--dim)} .vsw .btn+.btn{border-left:0}
+.vsw .btn[aria-pressed=true]{color:var(--hi);border-color:var(--ink);background:var(--panel)} .legend i{display:inline-block;width:10px;height:8px;margin-right:5px;vertical-align:0}
 #gantt-panel{grid-column:1;grid-row:1}
 #agents-panel{grid-column:2;grid-row:1/3;border-right:0}
 #log-panel{grid-column:1;grid-row:2}
 #gantt-wrap{flex:1;overflow:auto;position:relative}
 #gantt{display:block}
-.empty{padding:40px 20px;color:var(--faint);text-align:center;letter-spacing:.14em}
+.empty{padding:40px 20px;color:var(--dim);text-align:center;letter-spacing:.14em}
 .empty b{display:block;color:var(--dim);font-size:13px;margin-bottom:6px}
 
 /* gantt svg */
@@ -111,7 +121,11 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template
 .dep.ok{stroke:var(--okline)} .dep.wait{stroke:var(--amber);stroke-dasharray:4 3}
 .dep.hot{stroke-width:2.2;opacity:1}
 .dep.crit{stroke:var(--cyan);stroke-width:2;stroke-dasharray:none}
-.crit-bar{fill:none;stroke:var(--cyan);stroke-width:1.5}
+.crit-bar{fill:var(--cyan)}
+.dep{opacity:.28} .dep.hot{opacity:1} /* lines stay quiet until their row is hovered or focused (D12) */
+.mark .mline{visibility:hidden} .mark:hover .mline,.mark:focus .mline{visibility:visible} /* (D11) */
+.mark,.row{outline:none} .row:focus-visible .row-bg{fill:rgba(79,209,255,.08);stroke:var(--cyan);stroke-width:2}
+.mark:focus-visible{outline:2px solid var(--cyan)}
 #eta{font-size:13px;font-weight:700;color:var(--cyan);font-variant-numeric:tabular-nums}
 text{font-family:var(--mono)}
 
@@ -121,14 +135,14 @@ text{font-family:var(--mono)}
 .agent.done{opacity:.55}
 .agent:hover{border-color:var(--c)}
 .agent .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.agent .ty{color:var(--c);font-weight:700;letter-spacing:.12em;font-size:10.5px;white-space:nowrap}
-.agent .st{margin-left:auto;font-size:9.5px;letter-spacing:.14em;color:var(--dim)}
+.agent .ty{color:var(--c);font-weight:700;letter-spacing:.12em;font-size:11px;white-space:nowrap}
+.agent .st{margin-left:auto;font-size:11px;letter-spacing:.14em;color:var(--dim)}
 .agent .st.run{color:var(--green)}
 .agent .ds{margin-top:4px;color:var(--hi);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agent .ln{margin-top:4px;color:var(--dim);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.loopbadge{background:var(--amber);color:var(--onaccent);font-size:9px;font-weight:700;letter-spacing:.14em;padding:0 5px}
+.loopbadge{background:var(--amber);color:var(--onaccent);font-size:11px;font-weight:700;letter-spacing:.14em;padding:0 5px}
 .agent .ln.loop{color:var(--amber)}
-.chip{display:inline-block;border:1px solid var(--line2);padding:0 5px;margin:4px 4px 0 0;font-size:10px;color:var(--ink)}
+.chip{display:inline-block;border:1px solid var(--line2);padding:0 5px;margin:4px 4px 0 0;font-size:11px;color:var(--ink)}
 .chip.done{color:var(--green);border-color:var(--okline)}
 .chip.run{color:var(--amber);border-color:var(--amberline)}
 
@@ -136,7 +150,7 @@ text{font-family:var(--mono)}
 #log{flex:1;overflow:auto;padding:6px 0;font-size:11.5px}
 .l{display:grid;grid-template-columns:70px 120px 1fr;gap:10px;padding:1px 14px;white-space:nowrap}
 .l:hover{background:rgba(255,255,255,.03)}
-.l .tm{color:var(--faint)}
+.l .tm{color:var(--dim)}
 .l .who{overflow:hidden;text-overflow:ellipsis;font-weight:700;letter-spacing:.08em}
 .l .tx{overflow:hidden;text-overflow:ellipsis;color:var(--tx)}
 .l.k-task .tx{color:var(--amber)} .l.k-mission .tx{color:var(--hi);font-weight:700} .l.k-prompt .tx{color:var(--hi)}
@@ -152,21 +166,22 @@ text{font-family:var(--mono)}
 #tip .files{margin-top:8px;border-top:1px solid var(--line2);padding-top:6px}
 #tip .files div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tip .files .ed{color:var(--amber)}
-#tip td:first-child{color:var(--faint);letter-spacing:.12em;font-size:10px}
+#tip td:first-child{color:var(--dim);letter-spacing:.12em;font-size:11px}
 
 /* hangar */
 #hangar{display:none;padding:24px;gap:14px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));align-content:start;flex:1}
 .card{border:1px solid var(--line2);background:var(--panel);padding:14px;text-decoration:none;color:inherit;display:block}
-.card:hover{border-color:var(--amber)}
-.card .p{display:flex;justify-content:space-between;color:var(--dim);font-size:10.5px;letter-spacing:.1em}
+.card:hover{border-color:var(--ink)}
+.card .p{display:flex;justify-content:space-between;color:var(--dim);font-size:11px;letter-spacing:.1em}
 .card .lb{color:var(--hi);font-size:13px;margin:8px 0 10px;min-height:38px}
 .bar{height:4px;background:var(--line);display:flex;margin-bottom:8px}
 .bar i{display:block;height:100%}
 
-#demo,#notice{position:fixed;right:14px;bottom:14px;z-index:70;background:var(--cyanbg);border:1px solid var(--cyan);color:var(--cyan);padding:7px 10px;display:none;gap:10px;align-items:center;letter-spacing:.12em;font-size:10.5px}
+#demo{display:none;margin-left:auto;gap:10px;align-items:center;color:var(--cyan);letter-spacing:.12em}
+#notice{position:fixed;right:14px;bottom:14px;z-index:70;background:var(--cyanbg);border:1px solid var(--cyan);color:var(--cyan);padding:7px 10px;display:none;gap:10px;align-items:center;letter-spacing:.12em;font-size:11px}
 #demo button,#notice .btn{border-color:var(--cyan);color:var(--cyan)}
-#foot{flex-shrink:0;padding:5px 14px;border-top:1px solid var(--line);color:var(--dim);font-size:10px;letter-spacing:.2em}
-#foot a{color:var(--cyan);text-decoration:none} #foot a:hover{color:var(--amber)}
+#foot{flex-shrink:0;display:flex;align-items:center;gap:6px;min-height:34px;padding:5px 14px;border-top:1px solid var(--line);color:var(--dim);font-size:11px;letter-spacing:.2em}
+#foot a{color:var(--cyan);text-decoration:none} #foot a:hover{color:var(--hi)}
 
 /* launch board (1.3.0): boot checklist and mission liftoff */
 #launch{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .5s cubic-bezier(.7,0,.3,1)}
@@ -174,7 +189,7 @@ text{font-family:var(--mono)}
 #launch .board{border:1px solid var(--line2);background:var(--panel);padding:22px 28px;min-width:340px;box-shadow:0 0 40px var(--shadow)}
 #launch h1{margin:0 0 4px;font-size:13px;letter-spacing:.3em;color:var(--hi)}
 #launch h1 b{color:var(--amber)}
-#launch .sub{color:var(--dim);font-size:10px;letter-spacing:.2em;margin-bottom:14px}
+#launch .sub{color:var(--dim);font-size:11px;letter-spacing:.2em;margin-bottom:14px}
 #launch .row{display:flex;align-items:center;gap:12px;padding:6px 0;border-top:1px dashed var(--line);letter-spacing:.16em}
 #launch .row span{flex:1}
 #launch .row em{font-style:normal;font-weight:700;color:var(--amber)}
@@ -183,7 +198,7 @@ text{font-family:var(--mono)}
 #launch .row.go .lamp{background:var(--green);box-shadow:0 0 10px var(--green)}
 #launch .all{margin-top:14px;text-align:center;font-weight:700;letter-spacing:.4em;color:var(--green);opacity:0;transition:opacity .2s}
 #launch .all.on{opacity:1;text-shadow:0 0 12px var(--green)}
-#launch .skip{margin-top:10px;text-align:center;color:var(--faint);font-size:9.5px;letter-spacing:.18em}
+#launch .skip{margin-top:10px;text-align:center;color:var(--dim);font-size:11px;letter-spacing:.18em}
 body.powerup #top,body.powerup #kpis,body.powerup main>.panel,body.powerup #hangar{animation:powerup .5s ease-out both}
 body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-delay:.16s} body.powerup #agents-panel{animation-delay:.24s} body.powerup #log-panel{animation-delay:.32s}
 @keyframes powerup{0%{opacity:0;filter:brightness(2.2) saturate(0)}40%{opacity:.7}55%{opacity:.3}100%{opacity:1;filter:none}}
@@ -197,48 +212,64 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
 @media (prefers-reduced-motion:reduce){
   #launch,#liftoff,#progress.ignite:after{display:none!important}
   body.powerup #top,body.powerup #kpis,body.powerup main>.panel,body.powerup #hangar{animation:none!important}
+  .pulse,#status.waiting{animation:none!important}
 }
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 
+/* The session picker and its buttons leave the mission name too little room below 1500 px:
+   the mission gets the header's first row, so a 40-character project name is never cut (D14). */
+@media (max-width:1500px){
+  #top{flex-wrap:wrap} #top .mission{flex-basis:100%;order:-1;border-right:0!important;border-bottom:1px solid var(--line)}
+  #top #picker-cell{flex:1 1 0;min-width:0;justify-content:flex-end}
+}
 @media (max-width:1050px){
-  main{grid-template-columns:1fr;grid-template-rows:minmax(320px,auto) auto 260px}
+  #top .mission{flex:1 1 300px} #top #picker-cell{order:-1;flex:none;border-bottom:1px solid var(--line)}
+  main{grid-template-columns:1fr;grid-template-rows:minmax(320px,auto) auto 260px;overflow-y:auto} /* stacked panels scroll, the footer stays clear (D17) */
   #agents-panel{grid-column:1;grid-row:2;border-right:1px solid var(--line)} #agents{max-height:320px}
   #log-panel{grid-row:3}
-  #kpis,#kpis.nobudget{grid-template-columns:repeat(4,1fr)}
-  #top{flex-wrap:wrap} .hide-sm{display:none!important}
+  #kpis{max-height:60px;overflow-x:auto;overflow-y:hidden}
+  .kgroup,.kgroup.attention,.kgroup.crew,.kgroup.spend{flex:none} .kgroup .kpi{flex:none;min-width:92px;padding:6px 12px} .kpi .num{font-size:18px} .kpi.sm .num{font-size:14px}
+  #top{flex-wrap:wrap}
 }
 </style>
 </head>
 <body>
 <header id="top">
   <div class="brand"><span id="link" class="lamp"></span>CC<b>//</b>COCKPIT</div>
-  <div class="mission"><div class="lbl">Mission</div><div id="mission-name">Awaiting flight plan…</div></div>
-  <div class="hide-sm"><div class="lbl">Project</div><div class="val" id="project">—</div></div>
-  <div class="hide-sm"><div class="lbl">Branch</div><div class="val" id="branch">—</div></div>
+  <div class="mission"><div class="lbl">Mission</div><div id="mission-name">Awaiting flight plan…</div><div class="pb"><span id="project" title="Project">—</span><span class="at"> @ </span><span id="branch" title="Branch">—</span></div></div>
   <div><div class="lbl">Mission clock</div><div id="clock">T+00:00</div></div>
-  <div title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><div class="lbl">ETA (est.)</div><div id="eta">—</div></div>
-  <div style="flex-direction:row;align-items:center;gap:10px"><div><div class="lbl">Status</div><div id="status">—</div></div><button class="btn" id="theme-btn" title="Light / dark theme">☀</button></div>
+  <div title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><div class="lbl" id="eta-lbl">ETA (est.)</div><div id="eta">—</div></div>
+  <div style="flex-direction:row;align-items:center;gap:10px"><div><div class="lbl">Status</div><div id="status">—</div></div><button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button></div>
   <div id="picker-cell"><select id="picker" title="Switch session"></select><a class="btn" id="hangar-btn" href="/">ALL SESSIONS</a><button class="btn" id="replay-btn" title="Play this session back from the start">REPLAY</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">COPY SUMMARY</button></div>
 </header>
 <nav id="missions"></nav>
 <section id="kpis">
-  <div class="kpi"><div class="lbl">Tasks</div><div class="num" id="k-total">0</div></div>
-  <div class="kpi g"><div class="lbl">Complete</div><div class="num" id="k-done">0</div></div>
-  <div class="kpi a"><div class="lbl">In flight</div><div class="num" id="k-run">0</div></div>
-  <div class="kpi r"><div class="lbl">Blocked</div><div class="num" id="k-blocked">0</div></div>
-  <div class="kpi a" title="In progress with no activity for 5 minutes"><div class="lbl">Stalled</div><div class="num" id="k-stalled">0</div></div>
-  <div class="kpi"><div class="lbl">Ready</div><div class="num" id="k-queued">0</div></div>
-  <div class="kpi c"><div class="lbl">Agents active</div><div class="num" id="k-agents">0</div></div>
-  <div class="kpi"><div class="lbl">Tool calls</div><div class="num" id="k-tools">0</div></div>
-  <div class="kpi"><div class="lbl">Files changed</div><div class="num" id="k-files">0</div></div>
-  <div class="kpi c" id="k-usage-cell" title="Tokens this mission (input + output + cache), and the cost at API list prices. Updated each time Claude stops."><div class="lbl">Tokens · cost</div><div class="num" id="k-usage">—</div></div>
-  <div class="kpi" id="k-budget-cell"><div class="lbl">Budget</div><div id="k-budget">—</div></div>
+  <div class="kgroup progress">
+    <div class="kpi"><div class="lbl">Tasks</div><div class="num" id="k-total">0</div></div>
+    <div class="kpi g"><div class="lbl">Complete</div><div class="num" id="k-done">0</div></div>
+    <div class="kpi a"><div class="lbl">In flight</div><div class="num" id="k-run">0</div></div>
+    <div class="kpi"><div class="lbl">Ready</div><div class="num" id="k-queued">0</div></div>
+  </div>
+  <div class="kgroup attention">
+    <div class="kpi r"><div class="lbl">Blocked</div><div class="num" id="k-blocked">0</div></div>
+    <div class="kpi a" title="In progress with no activity for 5 minutes"><div class="lbl">Stalled</div><div class="num" id="k-stalled">0</div></div>
+  </div>
+  <div class="kgroup crew">
+    <div class="kpi c" title="Sub-agents running now"><div class="lbl">Agents</div><div class="num" id="k-agents">0</div></div>
+    <div class="kpi sm"><div class="lbl">Tool calls</div><div class="num" id="k-tools">0</div></div>
+    <div class="kpi sm" title="Files changed"><div class="lbl">Files</div><div class="num" id="k-files">0</div></div>
+  </div>
+  <div class="kgroup spend">
+    <div class="kpi c" id="k-usage-cell" title="Cost at API list prices, and tokens this mission (input + output + cache). Updated each time Claude stops."><div class="lbl">Cost</div><div class="num" id="k-usage">—</div></div>
+    <div class="kpi" id="k-budget-cell"><div class="lbl">Budget</div><div id="k-budget">—</div></div>
+  </div>
 </section>
 <div id="progress"></div>
 <div id="waiting" role="alert"></div>
 <main id="cockpit">
   <section class="panel" id="gantt-panel">
-    <h2>FLIGHT PLAN <span>// tasks · dependencies · timeline</span>
-      <span class="legend"><span><i style="background:var(--green)"></i>done</span><span><i style="background:var(--amber)"></i>in flight</span><span><i style="background:transparent;border:1px solid var(--red)"></i>blocked</span><span><i style="background:transparent;border:1px dashed var(--dim)"></i>forecast</span><span><i style="background:transparent;border:2px solid var(--cyan)"></i>critical path</span><span><i style="background:var(--red)"></i>failure</span><span><i style="background:var(--amber);border-radius:50%"></i>looping</span><span><i style="background:transparent;border:2px solid var(--amber)"></i>budget</span><span><i style="background:var(--violet)"></i>compacted</span></span>
+    <h2>FLIGHT PLAN <span class="vsw" role="group" aria-label="Flight plan view"><button class="btn" data-view="tasks">TASKS</button><button class="btn" data-view="agents">AGENTS</button></span>
+      <span class="legend" id="legend"></span>
     </h2>
     <div id="gantt-wrap"><svg id="gantt"></svg></div>
   </section>
@@ -246,9 +277,8 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   <section class="panel" id="log-panel"><h2>COMMS <span>// live activity</span></h2><div id="log"></div></section>
 </main>
 <section id="hangar"></section>
-<footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a></footer>
+<footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><div id="demo">DEMO FEED · SIMULATED SESSION <button class="btn" id="replay">REPLAY</button></div></footer>
 <div id="tip"></div>
-<div id="demo">DEMO FEED · SIMULATED SESSION <button class="btn" id="replay">REPLAY</button></div>
 <div id="notice" role="status"></div>
 
 <script src="core.js"></script>
@@ -258,12 +288,14 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
 var Core = window.CockpitCore;
 var $ = function (id) { return document.getElementById(id); };
 // Light theme: the script writes colors straight into SVG attributes, so swap them on the way out.
-var LIGHT = { '#3ee08f': '#1a7f37', '#ffb347': '#bf6a02', '#ff5d5d': '#cf222e', '#4fd1ff': '#0969da', '#a78bfa': '#8250df',
-  '#7b8a99': '#6e7781', '#46525e': '#8c959f', '#e6edf3': '#1f2933', '#8fa0b0': '#6e7781', '#2b3743': '#c4cdd5',
+var LIGHT = { '#3ee08f': '#1a7f37', '#ffb347': '#a35a00', '#ff5d5d': '#cf222e', '#4fd1ff': '#0969da', '#a78bfa': '#8250df',
+  '#7b8a99': '#57606a', '#46525e': '#8c959f', '#e6edf3': '#1f2933', '#8fa0b0': '#57606a', '#2b3743': '#c4cdd5',
   '#2c6e4f': '#8fd3a8', '#141c25': '#eef1f4', '#0a0f14': '#f0f3f6', '#1b2530': '#d8dee4', '#03121a': '#ffffff',
-  '#fff': '#0d1117', '#ffffff': '#0d1117', '#ff6bd6': '#bf3989', '#b6f35a': '#4d7c0f', '#ffa94d': '#bc4c00',
-  '#5eead4': '#0f766e', '#f87171': '#b91c1c', '#facc15': '#9a6700' };
+  '#fff': '#0d1117', '#ffffff': '#0d1117', '#ff6bd6': '#bf3989', '#b6f35a': '#456f0c', '#ffa94d': '#bc4c00',
+  '#5eead4': '#0f766e', '#f87171': '#b91c1c', '#facc15': '#8a5c00' };
 var theme = 'dark';
+var SUN = '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3"/></svg>';
+var MOON = '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7z"/></svg>';
 // Light theme: swap colours only inside the attributes that carry them. Walking attributes in
 // order keeps a title tooltip whole, and esc() leaves no quotes in user text, so '#fff' in a task name stays as typed.
 function th(html) {
@@ -272,7 +304,7 @@ function th(html) {
     return /^(fill|stroke|style)$/.test(name) ? name + '="' + val.replace(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi, function (m) { return LIGHT[m.toLowerCase()] || m; }) + '"' : a;
   });
 }
-function setTheme(t) { theme = t; document.documentElement.setAttribute('data-theme', t); $('theme-btn').textContent = t === 'light' ? '☾' : '☀'; dirty = true; }
+function setTheme(t) { theme = t; document.documentElement.setAttribute('data-theme', t); var tb = $('theme-btn'); tb.innerHTML = t === 'light' ? MOON : SUN; tb.setAttribute('aria-label', 'Switch to ' + (t === 'light' ? 'dark' : 'light') + ' theme'); dirty = true; }
 var PALETTE = ['#4fd1ff', '#ff6bd6', '#b6f35a', '#ffa94d', '#a78bfa', '#5eead4', '#f87171', '#facc15'];
 var st = Core.createState();
 var sel = null;              // selected mission, null = follow latest
@@ -341,7 +373,11 @@ function renderTop() {
   $('k-total').textContent = k.total; $('k-done').textContent = k.done; $('k-run').textContent = k.running;
   $('k-blocked').textContent = k.blocked; $('k-queued').textContent = k.queued; $('k-agents').textContent = k.agentsActive;
   $('k-tools').textContent = k.tools; $('k-files').textContent = k.files; $('k-stalled').textContent = k.stalled;
-  $('k-usage').textContent = k.usage ? usageTxt(k.usage).slice(3) : '—';
+  var u = k.usage;
+  put($('k-usage'), !u ? '—' : u.cost != null ? esc(money(u.cost)) + '<span class="sub">' + esc(compact(u.tokens)) + ' tok</span>' : esc(compact(u.tokens)) + '<span class="sub">tok</span>');
+  ['k-total', 'k-done', 'k-run', 'k-queued', 'k-blocked', 'k-stalled', 'k-agents', 'k-tools', 'k-files'].forEach(function (id) {
+    $(id).parentNode.classList.toggle('zero', $(id).textContent === '0');
+  });
   renderBudget();
   var T = Math.max(1, k.total);
   put($('progress'), '<i style="width:' + (k.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (k.running / T * 100) + '%;background:var(--amber)"></i><i style="width:' + (k.blocked / T * 100) + '%;background:var(--red);opacity:.6"></i>');
@@ -408,13 +444,185 @@ $('missions').addEventListener('click', function (e) {
 var TICKS = [5e3, 10e3, 15e3, 30e3, 60e3, 120e3, 300e3, 600e3, 900e3, 1800e3, 3600e3, 7200e3, 14400e3];
 var lastSch = null;
 
+// Only the kinds the current view shows (D10).
+var LEGEND = [['done', 'background:var(--green)', 'done'], ['inflight', 'background:var(--amber)', 'in flight'],
+  ['blocked', 'background:transparent;border:1px solid var(--red)', 'blocked'], ['forecast', 'background:transparent;border:1px dashed var(--dim)', 'forecast'],
+  ['ghost', 'background:transparent;border:1px dashed var(--ink)', 'planned'], ['critical', 'background:var(--cyan);height:2px;vertical-align:2px', 'critical path'],
+  ['busy', 'background:var(--ink)', 'busy'], ['idle', 'background:repeating-linear-gradient(45deg,var(--line2) 0 2px,transparent 2px 4px)', 'idle'],
+  ['err', 'background:var(--red)', 'failure'], ['loop', 'background:var(--amber);border-radius:50%', 'looping'],
+  ['budget', 'background:transparent;border:2px solid var(--amber)', 'budget'], ['compact', 'background:var(--violet)', 'compacted']];
+function renderLegend(kinds) {
+  put($('legend'), LEGEND.filter(function (x) { return kinds[x[0]]; }).map(function (x) { return '<span><i style="' + x[1] + '"></i>' + x[2] + '</span>'; }).join(''));
+}
+// Plan vs. actual for mission m. REPLAY squeezes the gaps between events, so its own times can't be
+// held against forecasts made in real time: it shows the recording's real figures instead, and draws
+// each ghost in proportion to the replayed bar (`shown`), so it matches what the live page showed.
+var truth = null;
+function pvaFor(m) {
+  var p = Core.planVsActual(st, m);
+  if (!p || demo !== 'replay' || !truth) return p;
+  var r = Core.planVsActual(truth, m);
+  if (!r) return p;
+  Object.keys(r.tasks).forEach(function (k) { var tk = st.tasks[k], x = r.tasks[k]; if (tk && tk.done && tk.started && x.ratio > 0) x.shown = (tk.done - tk.started) / x.ratio; });
+  return r;
+}
+function sdur(ms) { return (ms < 0 ? '−' : '+') + dur(Math.abs(ms)); }
+// One event mark: a small glyph at (xm, cy); its full-height line [y1, y2] shows on hover or focus (D11).
+// Failures are a red triangle, an agent looping an amber circle, a budget crossing a hollow square
+// (amber at the heads-up, red over), a context compaction a violet diamond.
+function markGlyph(mk, xm, cy, y1, y2) {
+  var k = mk.kind, c = k === 'err' || mk.level === 'over' ? '#ff5d5d' : k === 'compact' ? '#a78bfa' : '#ffb347'; // only budget marks carry a level
+  var sq = '<rect x="' + (xm - 3.5) + '" y="' + (cy - 3.5) + '" width="7" height="7" ';
+  var shape = k === 'err' ? '<path d="M' + (xm - 4.5) + ',' + (cy - 3) + ' l4.5,7 l4.5,-7 z" fill="' + c + '"/>'
+    : k === 'loop' ? '<circle cx="' + xm + '" cy="' + cy + '" r="4" fill="' + c + '"/>'
+    : k === 'budget' ? sq + 'fill="none" stroke="' + c + '" stroke-width="2"/>'
+    : sq + 'fill="' + c + '" transform="rotate(45 ' + xm + ' ' + cy + ')"/>';
+  var label = hhmmss(mk.t) + '  ' + mk.text;
+  return '<g class="mark" tabindex="0" role="img" aria-label="' + esc(label) + '"><title>' + esc(label) + '</title><line class="mline" x1="' + xm + '" y1="' + y1 + '" x2="' + xm + '" y2="' + y2 +
+    '" stroke="' + c + '" stroke-opacity=".5"' + (k === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' +
+    '<rect x="' + (xm - 7) + '" y="' + (cy - 7) + '" width="14" height="14" fill="transparent"/>' + shape + '</g>';
+}
+var BASIS = { median: 'median of this session\'s tasks', prior: 'history for this project', elapsed: 'half the elapsed time' };
+// The SVG is rebuilt as the clock moves: keep keyboard focus on the same row or lane across it (D4).
+function keepFocus(svg, html) {
+  var a = document.activeElement, fk = a && svg.contains(a) ? a.getAttribute('data-key') : null;
+  put(svg, html);
+  if (fk) { var el = svg.querySelector('[data-key="' + fk.replace(/"/g, '') + '"]'); if (el && el !== document.activeElement) el.focus({ preventScroll: true }); }
+}
+/* ---------- AGENTS view (#14): one lane per agent ---------- */
+var view = 'tasks';
+try { if (localStorage.getItem('cockpit-view') === 'agents') view = 'agents'; } catch (e) {}
+function setView(v) {
+  view = v; try { localStorage.setItem('cockpit-view', v); } catch (e) {}
+  document.querySelectorAll('.vsw .btn').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === v)); });
+  unpin(); hover = null; dirty = true;
+}
+document.querySelectorAll('.vsw .btn').forEach(function (b) {
+  b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === view));
+  b.addEventListener('click', function (e) { e.stopPropagation(); setView(b.getAttribute('data-view')); });
+});
+
+// MAIN, then this mission's sub-agents in launch order: {key, s, e}.
+function lanesOf(m, t) {
+  var ms = st.missions[m - 1], end = st.missions[m] ? st.missions[m].started : t;
+  return [{ key: 'main', s: ms.started, e: end }].concat(Core.missionAgents(st, m).map(function (a) { return { key: a.key, s: a.launched, e: a.stopped || t }; }));
+}
+function laneTip(key, full) {
+  var m = curMission(), t = now(), ln = lanesOf(m, t).filter(function (x) { return x.key === key; })[0];
+  if (!ln) return '';
+  var a = st.agents[key], b = Core.busyStats(st, key, ln.s, ln.e), idleMs = b.idle.reduce(function (n, g) { return n + g[1] - g[0]; }, 0);
+  var u = key === 'main' ? st.mainUsage : a && a.usage, marks = st.marks.filter(function (mk) { return mk.agent === key && mk.t >= ln.s && mk.t <= ln.e; });
+  var rows = [['STATUS', key === 'main' ? String(shownStatus || st.meta.status).toUpperCase() : a.status.toUpperCase()], ['LAUNCHED', hhmmss(ln.s)],
+    ['BUSY', b.pct + '%  (' + dur(b.busyMs) + ' of ' + dur(ln.e - ln.s) + ')'], ['IDLE GAPS', b.idle.length ? b.idle.length + '  (' + dur(idleMs) + ')' : 'none'],
+    ['TOOL CALLS', String(key === 'main' ? Core.summary(st, m).tools - st.agentOrder.reduce(function (n, k) { return n + st.agents[k].tools; }, 0) : a.tools)],
+    ['LAST TOOL', (key === 'main' ? st.mainLast : a.lastTool) || '—'], ['TOKENS', u ? compact(u.tokens) : '—'], ['COST', u && u.cost != null ? money(u.cost) : '—'],
+    ['MARKS', marks.length ? marks.map(function (mk) { return mk.kind; }).join(', ') : 'none']];
+  return '<div class="t1">' + esc(whoName(key)) + '</div><div class="t2">' + esc(key === 'main' ? 'Orchestrator' : a.desc) + '</div>' +
+    '<table>' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
+    (full ? '' : '<div style="color:var(--dim);margin-top:6px">click to pin</div>');
+}
+function tipFor(key, full) {
+  if (key && key.indexOf('lane:') === 0) return laneTip(key.slice(5), full) || null;
+  return key && st.tasks[key] ? taskTip(st.tasks[key], full) : null;
+}
+function renderLanes() {
+  var wrap = $('gantt-wrap'), svg = $('gantt'), m = curMission(), ms = st.missions[m - 1];
+  var em = wrap.querySelector('.empty');
+  if (!ms) {
+    svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, ''); renderLegend({});
+    if (!em) wrap.insertAdjacentHTML('beforeend', '<div class="empty"><b>NO CREW YET</b>Lanes appear once Claude starts the mission…</div>');
+    return;
+  }
+  if (em) em.remove();
+  var t = now(), lanes = lanesOf(m, t), fc = Core.forecast(st, m, t);
+  var W = Math.max(640, wrap.clientWidth - 2), labelW = Math.min(300, Math.max(210, W * 0.26)), rightPad = 40, strip = 34, top = 30 + strip, rowH = 34;
+  var chartW = W - labelW - rightPad, t0 = ms.started, t1 = t0;
+  lanes.forEach(function (ln) { t1 = Math.max(t1, ln.e); });
+  Core.missionTasks(st, m).forEach(function (tk) { if (fc.sch[tk.key]) t1 = Math.max(t1, fc.sch[tk.key].e); });
+  t1 = Math.max(t1, t0 + 30e3);
+  var span = (t1 - t0) * 1.03, H = top + lanes.length * rowH + 14, kinds = { busy: 1 }, idx = {};
+  function X(v) { return labelW + (v - t0) / span * chartW; }
+  lanes.forEach(function (ln, i) { idx[ln.key] = i; });
+  var out = ['<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#7b8a99" stroke-opacity=".35" stroke-width="2"/></pattern></defs>'];
+  var step = TICKS[TICKS.length - 1];
+  for (var i = 0; i < TICKS.length; i++) if (chartW / (span / TICKS[i]) >= 78) { step = TICKS[i]; break; }
+  out.push('<rect x="0" y="0" width="' + W + '" height="24" fill="#0a0f14"/>');
+  for (var v = 0; v <= span; v += step) {
+    var gx = X(t0 + v);
+    out.push('<line x1="' + gx + '" y1="24" x2="' + gx + '" y2="' + H + '" stroke="#141c25"/><text x="' + (gx + 4) + '" y="16" fill="#7b8a99" font-size="11">' + clockStr(v).replace(/^T\+/, '+') + '</text>');
+  }
+  out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">AGENT</text><line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
+  // busy at once (S6): how many agents were making tool calls at each moment
+  var bao = Core.busyAtOnce(st, lanes.map(function (l) { return l.key; }), t0, t1), sy = 30, sh = strip - 10, maxN = Math.max(1, lanes.length);
+  var d = 'M' + X(t0) + ',' + (sy + sh), n = 0;
+  bao.steps.forEach(function (p) { var y = sy + sh - n / maxN * sh; d += ' H' + X(p[0]) + ' V' + (sy + sh - p[1] / maxN * sh); n = p[1]; });
+  d += ' H' + X(t1) + ' V' + (sy + sh) + ' Z';
+  out.push('<text x="12" y="' + (sy + 15) + '" fill="#7b8a99" font-size="11" letter-spacing="1">BUSY AT ONCE</text><path d="' + d + '" fill="#4fd1ff" fill-opacity=".22" stroke="#4fd1ff" stroke-opacity=".6"/>');
+  if (bao.peak.n) out.push('<text x="' + Math.min(X(bao.peak.t) + 4, W - 150) + '" y="' + (sy + 10) + '" fill="#e6edf3" font-size="11">peak ' + bao.peak.n + ' at ' + hhmmss(bao.peak.t) + '</text>');
+  lanes.forEach(function (ln, i) {
+    var y = top + i * rowH, cy = y + rowH / 2, c = color(ln.key), a = st.agents[ln.key];
+    var run = ln.key === 'main' ? Core.missionState(st, m) === 'live' : a.status === 'running';
+    var label = ln.key === 'main' ? 'MAIN' : shortType(a.type), st8 = ln.key === 'main' ? (run ? 'live' : 'idle') : a.status;
+    var g = ['<g class="row lane" data-key="lane:' + esc(ln.key) + '" tabindex="0" role="button" aria-label="' + esc('Agent ' + label + ', ' + st8) + '">'];
+    g.push('<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + rowH + '"/>');
+    g.push('<circle cx="15" cy="' + cy + '" r="4" fill="' + (run ? c : 'none') + '" stroke="' + c + '" stroke-width="1.5"/>');
+    g.push('<text x="28" y="' + (cy + 4) + '" fill="' + c + '" font-size="12" font-weight="700" letter-spacing="1">' + esc(label) + '</text>');
+    g.push('<text x="' + (labelW - 10) + '" y="' + (cy + 4) + '" text-anchor="end" fill="#7b8a99" font-size="11">' + esc(ln.key === 'main' ? 'orchestrator' : Core.trunc(a.desc, Math.floor((labelW - 48 - label.length * 8.5) / 7))) + '</text>');
+    var xs = X(ln.s), xe = Math.max(X(ln.e), xs + 2), b = Core.busyStats(st, ln.key, ln.s, ln.e);
+    g.push('<line x1="' + xs + '" y1="' + cy + '" x2="' + xe + '" y2="' + cy + '" stroke="#2b3743"/>');
+    b.idle.forEach(function (gp) { kinds.idle = 1; g.push('<rect x="' + X(gp[0]) + '" y="' + (cy - 8) + '" width="' + Math.max(1, X(gp[1]) - X(gp[0])) + '" height="16" fill="url(#hatch)"/>'); });
+    // the agent's tasks (S5): green done, amber in flight, dashed forecast
+    Core.missionTasks(st, m).forEach(function (tk) {
+      if ((tk.agentKey || 'main') !== ln.key || !tk.started) return;
+      var sx = X(tk.started), ex = X(tk.done || t);
+      if (tk.status === 'completed') { kinds.done = 1; g.push('<rect x="' + sx + '" y="' + (cy - 6) + '" width="' + Math.max(2, ex - sx) + '" height="9" fill="#3ee08f" opacity=".78"><title>' + esc('#' + tk.id + ' ' + tk.subject) + '</title></rect>'); }
+      else if (tk.status === 'in_progress') {
+        kinds.inflight = 1;
+        g.push('<rect x="' + sx + '" y="' + (cy - 6) + '" width="' + Math.max(2, ex - sx) + '" height="9" fill="#ffb347"><title>' + esc('#' + tk.id + ' ' + tk.subject) + '</title></rect>');
+        var f = fc.sch[tk.key]; if (f && X(f.e) > ex) { kinds.forecast = 1; g.push('<rect x="' + ex + '" y="' + (cy - 6) + '" width="' + (X(f.e) - ex) + '" height="9" fill="none" stroke="#ffb347" stroke-opacity=".6" stroke-dasharray="3 2"/>'); }
+      }
+    });
+    ((st.busy[ln.key] || {}).iv || []).forEach(function (iv) {
+      if (iv[1] < ln.s || iv[0] > ln.e) return;
+      g.push('<rect x="' + X(Math.max(iv[0], ln.s)) + '" y="' + (cy + 5) + '" width="' + Math.max(1.5, X(Math.min(iv[1], ln.e)) - X(Math.max(iv[0], ln.s))) + '" height="3" fill="#e6edf3" opacity=".8"/>');
+    });
+    g.push('<text x="' + Math.min(xe + 6, W - rightPad + 2) + '" y="' + (cy + 4) + '" fill="#7b8a99" font-size="11">' + b.pct + '%</text>');
+    g.push('</g>'); out.push(g.join(''));
+  });
+  st.marks.forEach(function (mk) {
+    if (mk.t < t0 || mk.t > t1) return;
+    kinds[mk.kind] = 1;
+    var li = mk.agent != null ? idx[mk.agent] : null;
+    out.push(markGlyph(mk, X(mk.t), li != null ? top + li * rowH + 6 : 24 - 9, 24, H));
+  });
+  var xn = X(t);
+  out.push('<line x1="' + xn + '" y1="24" x2="' + xn + '" y2="' + H + '" stroke="#4fd1ff" stroke-dasharray="2 3" opacity=".8"/>');
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  keepFocus(svg, th(out.join('')));
+  renderLegend(kinds);
+  if (pinned) { var ph = tipFor(pinned, true); if (ph) tip.innerHTML = ph; }
+  renderEta(fc, pvaFor(m), t);
+}
+// The header's ETA, or once the mission is done its verdict against the ETA at start (P2); both views.
+function renderEta(fc, pva, t) {
+  if (pva) {
+    $('eta-lbl').textContent = 'Plan vs. actual';
+    put($('eta'), esc(dur(pva.actual)) + ' <span style="color:var(--dim)">vs ' + esc(dur(pva.planned)) + ' plan</span> <span style="color:var(--' + (pva.diff > 0 ? 'amber' : 'green') + ')">(' + (pva.pct > 0 ? '+' : pva.pct < 0 ? '−' : '') + Math.abs(pva.pct) + '%)</span>');
+  } else {
+    $('eta-lbl').textContent = 'ETA (est.)';
+    put($('eta'), fc.eta == null ? 'DONE' : esc('≈ ' + hhmmss(fc.eta).slice(0, 5) + ' (in ' + dur(Math.max(0, fc.eta - t)) + ')'));
+  }
+}
+
 function renderGantt() {
+  if (view === 'agents') return renderLanes();
   var wrap = $('gantt-wrap'), svg = $('gantt');
   var m = curMission();
   var tasks = Core.missionTasks(st, m);
   if (!tasks.length) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, '');
-    $('eta').textContent = '—';
+    put($('eta'), '—');
+    renderLegend({});
     if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', '<div class="empty"><b>NO FLIGHT PLAN FILED</b>Waiting for Claude to break the work into tasks…</div>');
     return;
   }
@@ -427,7 +635,8 @@ function renderGantt() {
   var mission = st.missions[m - 1];
   var t0 = Math.min.apply(null, tasks.map(function (x) { return x.created; }).concat([mission ? mission.started : t]));
   var t1 = t0;
-  tasks.forEach(function (x) { t1 = Math.max(t1, sch[x.key].e); });
+  var pva = pvaFor(m); // ghosts only once the mission is done (P2)
+  tasks.forEach(function (x) { t1 = Math.max(t1, sch[x.key].e); if (pva && pva.tasks[x.key]) t1 = Math.max(t1, x.started + x.predicted); });
   t1 = Math.max(t1, t, t0 + 30e3);
   var span = (t1 - t0) * 1.03;
   function X(v) { return labelW + (v - t0) / span * chartW; }
@@ -436,7 +645,7 @@ function renderGantt() {
   function Y(i) { return top + i * rowH + rowH / 2; }
 
   var out = [];
-  out.push('<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,.16)" stroke-width="2"/></pattern>' +
+  out.push('<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#7b8a99" stroke-opacity=".35" stroke-width="2"/></pattern>' +
     '<pattern id="hatchA" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,179,71,.35)" stroke-width="2"/></pattern>' +
     '<marker id="arrA" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#ffb347"/></marker>' +
     '<marker id="arrG" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2c6e4f"/></marker></defs>');
@@ -448,9 +657,9 @@ function renderGantt() {
   for (var v = 0; v <= span; v += step) {
     var x = X(t0 + v);
     out.push('<line x1="' + x + '" y1="' + (top - 6) + '" x2="' + x + '" y2="' + H + '" stroke="#141c25"/>');
-    out.push('<text x="' + (x + 4) + '" y="16" fill="#46525e" font-size="10">' + clockStr(v).replace(/^T\+/, '+') + '</text>');
+    out.push('<text x="' + (x + 4) + '" y="16" fill="#7b8a99" font-size="11">' + clockStr(v).replace(/^T\+/, '+') + '</text>');
   }
-  out.push('<text x="12" y="16" fill="#7b8a99" font-size="10" letter-spacing="1.5">TASK</text>');
+  out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">TASK</text>');
   out.push('<line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
 
   // dependency arrows (under bars)
@@ -473,7 +682,8 @@ function renderGantt() {
     var y = top + i * rowH, cy = y + rowH / 2, s = sch[tk.key];
     var blocked = Core.isBlocked(st, tk);
     var own = ownerOf(tk), oc = own ? color(own.key) : '#7b8a99';
-    var g = ['<g class="row" data-key="' + esc(tk.key) + '">'];
+    var word = tk.status === 'completed' ? 'done' : tk.status === 'in_progress' ? 'in flight' : blocked ? 'blocked' : 'ready';
+    var g = ['<g class="row" data-key="' + esc(tk.key) + '" tabindex="0" role="button" aria-label="' + esc('Task #' + tk.id + ': ' + tk.subject + ', ' + word) + '">'];
     g.push('<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + rowH + '"/>');
     // status glyph
     var gc = tk.status === 'completed' ? '#3ee08f' : tk.status === 'in_progress' ? '#ffb347' : blocked ? '#ff5d5d' : '#7b8a99';
@@ -481,12 +691,14 @@ function renderGantt() {
     else if (tk.status === 'in_progress') g.push('<circle class="pulse" cx="15" cy="' + cy + '" r="4.5" fill="' + gc + '"/>');
     else if (blocked) g.push('<rect x="10.5" y="' + (cy - 4.5) + '" width="9" height="9" fill="none" stroke="' + gc + '" stroke-width="1.5"/><line x1="11" y1="' + (cy + 4) + '" x2="19" y2="' + (cy - 4) + '" stroke="' + gc + '" stroke-width="1.5"/>');
     else g.push('<circle cx="15" cy="' + cy + '" r="4" fill="none" stroke="' + gc + '" stroke-width="1.5"/>');
-    g.push('<text x="28" y="' + (cy + 4) + '" fill="#46525e" font-size="11">#' + esc(tk.id) + '</text>');
+    g.push('<text x="28" y="' + (cy + 4) + '" fill="#7b8a99" font-size="11">#' + esc(tk.id) + '</text>');
     var label = tk.status === 'in_progress' && tk.activeForm ? tk.activeForm : tk.subject;
     g.push('<text x="' + (34 + (String(tk.id).length + 1) * 7) + '" y="' + (cy + 4) + '" fill="' + (tk.status === 'completed' ? '#8fa0b0' : '#e6edf3') + '" font-size="12">' + esc(Core.trunc(label, maxChars - String(tk.id).length)) + '</text>');
 
     // queue wait
     var xs = X(s.s), xe = Math.max(X(s.e), xs + 3), bh = 14, by = cy - bh / 2;
+    var pv = pva && pva.tasks[tk.key], xg = xe;
+    if (pv) { xg = X(tk.started + (pv.shown != null ? pv.shown : pv.predicted)); g.push('<rect x="' + xs + '" y="' + (by - 3) + '" width="' + Math.max(3, xg - xs) + '" height="' + (bh + 6) + '" fill="none" stroke="#e6edf3" stroke-opacity=".7" stroke-dasharray="3 2"/>'); }
     if (tk.started && tk.started - tk.created > 1000) g.push('<line x1="' + X(tk.created) + '" y1="' + cy + '" x2="' + X(tk.started) + '" y2="' + cy + '" stroke="#2b3743" stroke-dasharray="1 3"/>');
     if (tk.status === 'completed') {
       g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="#3ee08f" opacity=".78"/>');
@@ -494,46 +706,52 @@ function renderGantt() {
       var xn = X(t), stalled = Core.isStalled(st, tk, t);
       g.push('<rect x="' + xs + '" y="' + by + '" width="' + Math.max(3, xn - xs) + '" height="' + bh + '" fill="#ffb347"' + (stalled ? ' stroke="#ff5d5d" stroke-width="2" opacity=".55"' : '') + '/>');
       var lp = loopOf(own && own.key); // STALLED wins: nothing is happening, so nothing is going round
-      if (stalled) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ff5d5d" font-size="9" letter-spacing="1">STALLED ' + esc(dur(t - Core.lastActivity(st, tk))) + '</text>');
-      else if (lp) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ffb347" font-size="9" font-weight="700" letter-spacing="1"><title>' + esc(lp.text) + '</title>LOOPING</text>');
+      if (stalled) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ff5d5d" font-size="11" letter-spacing="1">STALLED ' + esc(dur(t - Core.lastActivity(st, tk))) + '</text>');
+      else if (lp) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ffb347" font-size="11" font-weight="700" letter-spacing="1"><title>' + esc(lp.text) + '</title>LOOPING</text>');
       if (xe > xn) g.push('<rect x="' + xn + '" y="' + by + '" width="' + (xe - xn) + '" height="' + bh + '" fill="url(#hatchA)" stroke="#ffb347" stroke-dasharray="3 2" stroke-opacity=".6"/>');
       g.push('<circle class="pulse" cx="' + xn + '" cy="' + cy + '" r="3" fill="#fff"/>');
     } else {
       g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="url(#hatch)" stroke="' + (blocked ? '#ff5d5d' : '#7b8a99') + '" stroke-opacity="' + (blocked ? '.8' : '.5') + '" stroke-dasharray="3 2"/>');
     }
-    if (crit[tk.key]) g.push('<rect class="crit-bar" x="' + (xs - 2) + '" y="' + (by - 2) + '" width="' + (xe - xs + 4) + '" height="' + (bh + 4) + '"/>');
+    if (crit[tk.key]) g.push('<rect class="crit-bar" x="' + xs + '" y="' + (by + bh + 2) + '" width="' + (xe - xs) + '" height="2"/>'); // critical path: an underline (D12)
     if (own) {
       g.push('<rect x="' + xs + '" y="' + by + '" width="3" height="' + bh + '" fill="' + oc + '"/>');
-      g.push('<text x="' + (xe + 6) + '" y="' + (cy + 4) + '" fill="' + oc + '" font-size="10" letter-spacing="1">' + esc(own.name) + '</text>');
+    }
+    if (own || pv) {
+      var diff = pv ? pv.actual - pv.predicted : 0;
+      g.push('<text x="' + (Math.max(xe, xg) + 6) + '" y="' + (cy + 4) + '" font-size="11" letter-spacing="1">' + (own ? '<tspan fill="' + oc + '">' + esc(own.name) + '</tspan>' : '') +
+        (pv ? '<tspan fill="' + (diff > 0 ? '#ffb347' : '#3ee08f') + '"' + (own ? ' dx="8"' : '') + '>' + esc(sdur(diff)) + '</tspan>' : '') + '</text>');
     }
     g.push('</g>');
     out.push(g.join(''));
   });
 
-  // event marks on the time axis: failures (red triangle), an agent looping (amber circle),
-  // a budget crossing (hollow square: amber at the heads-up, red over), context compaction (violet diamond)
+  // event marks: on the row of the task their agent was running, else on the axis strip (S7)
   st.marks.forEach(function (mk) {
     if (mk.t < t0 || mk.t > t1) return;
-    var k = mk.kind, xm = X(mk.t), cy = top - 9.5, sq = '<rect x="' + (xm - 3.5) + '" y="' + (top - 13) + '" width="7" height="7" ';
-    var c = k === 'err' || mk.level === 'over' ? '#ff5d5d' : k === 'compact' ? '#a78bfa' : '#ffb347'; // only budget marks carry a level
-    var shape = k === 'err' ? '<path d="M' + (xm - 4) + ',' + (top - 12) + ' l4,6 l4,-6 z" fill="' + c + '"/>'
-      : k === 'loop' ? '<circle cx="' + xm + '" cy="' + cy + '" r="4" fill="' + c + '"/>'
-      : k === 'budget' ? sq + 'fill="none" stroke="' + c + '" stroke-width="2"/>'
-      : sq + 'fill="' + c + '" transform="rotate(45 ' + xm + ' ' + cy + ')"/>';
-    out.push('<g class="mark"><title>' + esc(hhmmss(mk.t) + '  ' + mk.text) + '</title><line x1="' + xm + '" y1="' + (top - 6) + '" x2="' + xm + '" y2="' + H +
-      '" stroke="' + c + '" stroke-opacity=".35"' + (k === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' + shape + '</g>');
+    var rk = Core.markRow(st, mk), ym = rk != null && idx[rk] != null ? top + idx[rk] * rowH + 5 : top - 9.5;
+    out.push(markGlyph(mk, X(mk.t), ym, top - 6, H));
   });
 
   // now line
   var xn2 = X(t);
   out.push('<line x1="' + xn2 + '" y1="' + (top - 8) + '" x2="' + xn2 + '" y2="' + H + '" stroke="#4fd1ff" stroke-dasharray="2 3" opacity=".8"/>');
-  out.push('<rect x="' + (xn2 - 16) + '" y="' + (top - 16) + '" width="32" height="12" fill="#4fd1ff"/><text x="' + xn2 + '" y="' + (top - 7) + '" text-anchor="middle" fill="#03121a" font-size="9" font-weight="700" letter-spacing="1">NOW</text>');
+  out.push('<rect x="' + (xn2 - 18) + '" y="' + (top - 18) + '" width="36" height="14" fill="#4fd1ff"/><text x="' + xn2 + '" y="' + (top - 7) + '" text-anchor="middle" fill="#03121a" font-size="11" font-weight="700" letter-spacing="1">NOW</text>');
 
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-  put(svg, th(out.join('')));
+  keepFocus(svg, th(out.join('')));
   lastSch = sch;
+  var kinds = {};
+  tasks.forEach(function (x) {
+    kinds[x.status === 'completed' ? 'done' : x.status === 'in_progress' ? 'inflight' : Core.isBlocked(st, x) ? 'blocked' : 'forecast'] = 1;
+    if (sch[x.key].proj) kinds.forecast = 1;
+    if (crit[x.key]) kinds.critical = 1;
+  });
+  st.marks.forEach(function (mk) { if (mk.t >= t0 && mk.t <= t1) kinds[mk.kind] = 1; });
+  renderLegend(kinds);
   if (pinned && st.tasks[pinned]) tip.innerHTML = taskTip(st.tasks[pinned], true); // live while open
-  $('eta').textContent = fc.eta == null ? 'DONE' : '≈ ' + hhmmss(fc.eta).slice(0, 5) + ' (in ' + dur(Math.max(0, fc.eta - t)) + ')';
+  renderEta(fc, pva, t);
+  if (pva) { kinds.ghost = 1; renderLegend(kinds); }
   applyHighlight();
 }
 
@@ -547,7 +765,7 @@ function applyHighlight() {
   var set = null;
   if (hover && hover.type === 'task') set = related(hover.key);
   if (hover && hover.type === 'agent' && st.agents[hover.key]) { set = {}; st.agents[hover.key].tasks.forEach(function (k) { set[k] = 1; }); }
-  svg.querySelectorAll('.row').forEach(function (r) {
+  svg.querySelectorAll('.row:not(.lane)').forEach(function (r) {
     var k = r.getAttribute('data-key');
     r.classList.toggle('dim', !!set && !set[k]);
     r.classList.toggle('hl', !!set && !!set[k] && hover.type === 'task' && k === hover.key);
@@ -564,8 +782,8 @@ function showTip(e, html) { tip.innerHTML = html; tip.style.display = 'block'; v
 function hideTip() { tip.style.display = 'none'; }
 function filesHtml(tk) {
   var f = tk.touched || {}, list = Object.keys(f).sort(function (a, b) { return (f[b].edits > 0) - (f[a].edits > 0) || f[b].last - f[a].last; });
-  if (!list.length) return '<div class="files"><span class="lbl">FILES</span> <span style="color:var(--faint)">none recorded</span></div>';
-  return '<div class="files"><div class="lbl">FILES · ' + list.length + '</div>' + list.slice(0, 30).map(function (p) { var x = f[p]; return '<div class="' + (x.edits ? 'ed' : '') + '" title="' + esc(p) + '">' + (x.edits ? '✎' + x.edits + ' ' : '· ') + esc(p) + (x.reads && x.edits ? ' <span style="color:var(--faint)">+' + x.reads + ' reads</span>' : '') + '</div>'; }).join('') + (list.length > 30 ? '<div style="color:var(--faint)">+' + (list.length - 30) + ' more</div>' : '') + '</div>';
+  if (!list.length) return '<div class="files"><span class="lbl">FILES</span> <span style="color:var(--dim)">none recorded</span></div>';
+  return '<div class="files"><div class="lbl">FILES · ' + list.length + '</div>' + list.slice(0, 30).map(function (p) { var x = f[p]; return '<div class="' + (x.edits ? 'ed' : '') + '" title="' + esc(p) + '">' + (x.edits ? '✎' + x.edits + ' ' : '· ') + esc(p) + (x.reads && x.edits ? ' <span style="color:var(--dim)">+' + x.reads + ' reads</span>' : '') + '</div>'; }).join('') + (list.length > 30 ? '<div style="color:var(--dim)">+' + (list.length - 30) + ' more</div>' : '') + '</div>';
 }
 function taskTip(tk, full) {
   var s = lastSch && lastSch[tk.key];
@@ -574,31 +792,46 @@ function taskTip(tk, full) {
   if (tk.started) rows.push(['STARTED', hhmmss(tk.started)]);
   if (tk.done) rows.push(['DONE', hhmmss(tk.done) + '  (' + dur(tk.done - tk.started) + ')']);
   else if (s && s.proj) rows.push(['FORECAST', 'done ≈ ' + hhmmss(s.e)]);
+  var pv = pvaFor(tk.mission), pt = pv && pv.tasks[tk.key];
+  if (pt) rows.push(['FORECAST', dur(pt.predicted)], ['ACTUAL', dur(pt.actual) + '  (' + sdur(pt.actual - pt.predicted) + ')'], ['RATIO', pt.ratio.toFixed(2) + '×'], ['BASED ON', BASIS[pt.basis] || '—']);
   if (tk.blockedBy.length) rows.push(['WAITS ON', tk.blockedBy.map(function (k) { var b = st.tasks[k]; return '#' + (b ? b.id : k) + (b && b.status === 'completed' ? ' ✓' : ''); }).join('  ')]);
   if (tk.blocks.length) rows.push(['UNBLOCKS', tk.blocks.map(function (k) { return '#' + (st.tasks[k] ? st.tasks[k].id : k); }).join('  ')]);
   return '<div class="t1">#' + esc(tk.id) + ' ' + esc(tk.subject) + '</div>' + (tk.description ? '<div class="t2">' + esc(tk.description) + '</div>' : '') +
     '<table>' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
-    (full ? filesHtml(tk) : '<div style="color:var(--faint);margin-top:6px">click for files</div>');
+    (full ? filesHtml(tk) : '<div style="color:var(--dim);margin-top:6px">click for files</div>');
 }
 var pinned = null;
 function unpin() { pinned = null; tip.classList.remove('pinned'); hideTip(); }
 $('gantt').addEventListener('click', function (e) {
-  var g = e.target.closest('.row'), key = g && g.getAttribute('data-key');
-  if (!key || !st.tasks[key]) return unpin();
+  var g = e.target.closest('.row'), key = g && g.getAttribute('data-key'), html = tipFor(key, true);
+  if (!html) return unpin();
   e.stopPropagation();
-  pinned = key; tip.classList.add('pinned'); showTip(e, taskTip(st.tasks[key], true));
+  pinned = key; tip.classList.add('pinned'); showTip(e, html);
 });
 document.addEventListener('click', function (e) { if (pinned && !tip.contains(e.target)) unpin(); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && pinned) unpin(); });
 $('gantt').addEventListener('mousemove', function (e) {
   if (pinned) return;
   var g = e.target.closest('.row');
-  var key = g && g.getAttribute('data-key');
-  if (!key) { if (hover && hover.type === 'task') { hover = null; applyHighlight(); } hideTip(); return; }
-  if (!hover || hover.key !== key) { hover = { type: 'task', key: key }; applyHighlight(); }
-  showTip(e, taskTip(st.tasks[key]));
+  var key = g && g.getAttribute('data-key'), html = tipFor(key, false);
+  if (!html) { if (hover && hover.type === 'task') { hover = null; applyHighlight(); } hideTip(); return; }
+  if (st.tasks[key] && (!hover || hover.key !== key)) { hover = { type: 'task', key: key }; applyHighlight(); }
+  showTip(e, html);
 });
 $('gantt').addEventListener('mouseleave', function () { hover = null; applyHighlight(); if (!pinned) hideTip(); });
+// Keyboard (D4): a focused row highlights like a hovered one; Enter or Space pins its card, Esc closes it.
+function atEl(el) { var r = el.getBoundingClientRect(); return { clientX: Math.min(r.left + 40, innerWidth - 60), clientY: r.bottom }; }
+$('gantt').addEventListener('focusin', function (e) {
+  var g = e.target.closest('.row'), key = g && g.getAttribute('data-key');
+  if (key && st.tasks[key] && (!hover || hover.key !== key)) { hover = { type: 'task', key: key }; applyHighlight(); }
+});
+$('gantt').addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  var g = e.target.closest('.row'), key = g && g.getAttribute('data-key'), html = tipFor(key, true);
+  if (!html) return;
+  e.preventDefault(); e.stopPropagation();
+  pinned = key; tip.classList.add('pinned'); showTip(atEl(g), html);
+});
 
 /* ---------- agents ---------- */
 function renderAgents() {
@@ -812,7 +1045,8 @@ function hangar() {
 var demoTimers = [];
 function play(script) {
   demoTimers.forEach(clearTimeout); demoTimers = [];
-  st = Core.createState(coreOpts); sel = null; logSig = ''; dirty = true;
+  // Demo and REPLAY compress time, so a 60 s pause would never show as idle (#14).
+  st = Core.createState(Object.assign({}, coreOpts, { idleMs: demo === 'replay' ? REPLAY_GAP_MS : 3000 })); sel = null; logSig = ''; dirty = true;
   var acc = 0;
   script.forEach(function (step) {
     acc += step[0];
@@ -839,6 +1073,7 @@ function replayScript(events) {
   });
 }
 function startReplay() {
+  truth = Core.replay(recorded, coreOpts);
   if (es) { es.close(); es = null; }
   demo = 'replay'; setLink('demo', 'Replaying a recorded session');
   $('demo').innerHTML = 'REPLAY · RECORDED SESSION <button class="btn" id="replay">RESTART</button><a class="btn" href="' + location.pathname + '">BACK TO LIVE</a>';

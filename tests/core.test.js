@@ -712,3 +712,168 @@ test('the demo carries a budget', () => {
   assert.ok(b);
   assert.equal(b.level, 'warn');
 });
+
+// ---- busy intervals (#14) ----
+const B = 1e6; // apply() treats t=0 as "now", so times start here
+function callAt(st, s, id, agent) {
+  Core.apply(st, { kind: 'tool_start', id, agent, t: B + s * 1000 });
+  Core.apply(st, { kind: 'tool', id, name: 'Read', agent, t: B + s * 1000 + 2000 });
+}
+test('busy intervals merge gaps under idleMs and report busy %', () => {
+  const st = Core.createState();
+  [0, 10, 20, 200, 210].forEach((s, i) => callAt(st, s, 'c' + i));
+  assert.deepEqual(st.busy.main.iv, [[B, B + 22000], [B + 200000, B + 212000]]);
+  const b = Core.busyStats(st, 'main', B, B + 300000);
+  assert.equal(b.busyMs, 34000);
+  assert.equal(b.pct, Math.round(34000 / 300000 * 100));
+  assert.deepEqual(b.idle, [[B + 22000, B + 200000], [B + 212000, B + 300000]]);
+});
+test('10,000 tool events leave at most BUSY_CAP intervals, busy time kept', () => {
+  const st = Core.createState();
+  for (let i = 0; i < 10000; i++) Core.apply(st, { kind: 'tool', name: 'Bash', t: B + i * 120000 });
+  assert.ok(st.busy.main.iv.length <= Core.BUSY_CAP);
+});
+test('a long call that started first stretches its interval back to its start', () => {
+  const st = Core.createState();
+  Core.apply(st, { kind: 'tool_start', id: 'long', t: B });
+  callAt(st, 10, 'short');
+  Core.apply(st, { kind: 'tool', id: 'long', name: 'Bash', t: B + 100000 });
+  assert.deepEqual(st.busy.main.iv, [[B, B + 100000]]);
+});
+test('idleMs option sets the merge gap', () => {
+  const st = Core.createState({ idleMs: 3000 });
+  callAt(st, 0, 'a'); callAt(st, 10, 'b');
+  assert.equal(st.busy.main.iv.length, 2);
+});
+test('busy at once: peak count and time', () => {
+  const st = Core.createState();
+  Core.apply(st, { kind: 'agent_launch', type: 'Explore', desc: 'x', t: B });
+  Core.apply(st, { kind: 'agent_start', agent_id: 'x', agent_type: 'Explore', t: B });
+  Core.apply(st, { kind: 'agent_launch', type: 'Plan', desc: 'y', t: B });
+  Core.apply(st, { kind: 'agent_start', agent_id: 'y', agent_type: 'Plan', t: B });
+  const span = (id, agent, s, e) => { Core.apply(st, { kind: 'tool_start', id, agent, t: B + s }); Core.apply(st, { kind: 'tool', id, name: 'Bash', agent, t: B + e }); };
+  span('m', undefined, 1000, 50000); span('a', 'x', 20000, 60000); span('b', 'y', 30000, 40000);
+  const r = Core.busyAtOnce(st, ['main', 'A1', 'A2'], B, B + 60000);
+  assert.deepEqual(r.peak, { n: 3, t: B + 30000 });
+  assert.equal(r.steps[r.steps.length - 1][1], 0);
+});
+test("an unpaired sub-agent's calls are not main's busy time", () => {
+  const st = Core.createState();
+  callAt(st, 0, 'g', 'ghost');
+  assert.equal(st.busy.main, undefined);
+});
+
+// ---- marks know their agent (#14) ----
+function crewRun() {
+  return run([
+    task('1', 'Map'), task('2', 'Build'),
+    { kind: 'task_update', id: '1', status: 'in_progress' },
+    { kind: 'agent_launch', type: 'Explore', desc: 'Build it (task #2)' },
+    { kind: 'agent_start', agent_id: 'ag', agent_type: 'Explore' },
+    { kind: 'task_update', id: '2', status: 'in_progress', agent: 'ag' },
+    { kind: 'tool', name: 'Bash', summary: 'npm test', ok: false, error: 'boom', agent: 'ag' },
+    { kind: 'compact', trigger: 'auto' }
+  ]);
+}
+test('marks carry the agent that caused them', () => {
+  const st = crewRun();
+  assert.equal(st.marks.find(m => m.kind === 'err').agent, 'A1');
+  assert.equal(st.marks.find(m => m.kind === 'compact').agent, 'main');
+});
+test('markRow finds the task that agent was running', () => {
+  const st = crewRun();
+  assert.equal(Core.markRow(st, st.marks.find(m => m.kind === 'err')), '1:2');
+  assert.equal(Core.markRow(st, st.marks.find(m => m.kind === 'compact')), '1:1');
+  assert.equal(Core.markRow(st, { t: 5000, kind: 'err', text: 'old' }), null);
+});
+
+// ---- plan vs. actual (#15) ----
+const v152 = require('./fixtures/v152-demo.json');
+test('old log replays unchanged', () => {
+  for (const p of v152.pins) {
+    const st = Core.replay(v152.events.slice(0, p.cut));
+    const f = Core.forecast(st, 1, p.now);
+    assert.deepEqual({ eta: f.eta, sch: f.sch, critical: f.critical }, { eta: p.eta, sch: p.sch, critical: p.critical }, 'cut ' + p.cut);
+  }
+});
+test('forecast is frozen when a task starts; mission ETA when the first starts', () => {
+  const st = run([task('1', 'A'), task('2', 'B'), { kind: 'task_update', id: '2', addBlockedBy: ['1'] }]);
+  Core.apply(st, { kind: 'task_update', id: '1', status: 'in_progress', t: 20000 });
+  const tk = st.tasks['1:1'], ms = st.missions[0];
+  assert.equal(tk.basis, 'elapsed');
+  assert.equal(tk.predicted, Core.estimate(st, 1, 20000, tk));
+  assert.equal(ms.firstStart, 20000);
+  const eta = ms.etaAtStart, pred = tk.predicted;
+  assert.ok(eta > 20000);
+  Core.apply(st, { kind: 'tool', name: 'Read', t: 900000 });
+  Core.apply(st, { kind: 'task_update', id: '2', status: 'in_progress', t: 950000 });
+  assert.equal(tk.predicted, pred);
+  assert.equal(ms.etaAtStart, eta);
+});
+test('with a prior and no finished task, the first ETA uses the prior', () => {
+  const st = run([{ kind: 'prior', durations: { main: 120000, '*': 90000 } }, task('1', 'A'), task('2', 'B')]);
+  Core.apply(st, { kind: 'task_update', id: '1', status: 'in_progress', t: 20000 });
+  assert.equal(st.tasks['1:1'].predicted, 120000);
+  assert.equal(st.tasks['1:1'].basis, 'prior');
+  const f = Core.forecast(st, 1, 20000);
+  assert.equal(f.sch['1:2'].e - f.sch['1:2'].s, 90000); // pending, no agent yet: '*'
+  Core.apply(st, { kind: 'task_update', id: '1', status: 'completed', t: 50000 });
+  assert.equal(Core.estimateInfo(st, 1, 60000, st.tasks['1:2']).basis, 'median');
+});
+test('a prior that is not an object is ignored', () => {
+  const st = run([{ kind: 'prior', durations: 'x' }, task('1', 'A'), { kind: 'task_update', id: '1', status: 'in_progress' }]);
+  assert.equal(st.tasks['1:1'].basis, 'elapsed');
+});
+test('reopened task keeps its forecast and finishes once', () => {
+  const st = run([task('1', 'A'), { kind: 'task_update', id: '1', status: 'in_progress' }]);
+  const pred = st.tasks['1:1'].predicted;
+  Core.apply(st, { kind: 'task_update', id: '1', status: 'completed', t: 90000 });
+  assert.deepEqual(st.finished, [{ agent: 'main', ms: 90000 - st.tasks['1:1'].started }]);
+  Core.apply(st, { kind: 'task_update', id: '1', status: 'pending', t: 91000 });
+  Core.apply(st, { kind: 'task_update', id: '1', status: 'in_progress', t: 92000 });
+  Core.apply(st, { kind: 'task_update', id: '1', status: 'completed', t: 99000 });
+  assert.deepEqual(st.finished, []);
+  assert.equal(st.tasks['1:1'].predicted, pred);
+});
+test('finished records name the agent type', () => {
+  const st = crewRun();
+  Core.apply(st, { kind: 'task_update', id: '2', status: 'completed', agent: 'ag', t: 99000 });
+  assert.equal(st.finished[0].agent, 'Explore');
+});
+test('straight-to-done task has no ghost', () => {
+  const st = run([{ kind: 'todo_write', todos: [{ content: 'A', status: 'in_progress' }, { content: 'B', status: 'completed' }] }]);
+  const b = Core.missionTasks(st, 1).find(x => x.subject === 'B');
+  assert.equal(b.predicted, undefined);
+  assert.deepEqual(st.finished, []);
+  Core.apply(st, { kind: 'todo_write', todos: [{ content: 'A', status: 'completed' }, { content: 'B', status: 'completed' }], t: 80000 });
+  const pva = Core.planVsActual(st, 1);
+  assert.ok(pva);
+  assert.equal(pva.tasks[b.key], undefined);
+});
+test('planVsActual: null while live, verdict once done', () => {
+  const st = run([task('1', 'A'), task('2', 'B')]);
+  Core.apply(st, { kind: 'task_update', id: '1', status: 'in_progress', t: 10000 });
+  const ms = st.missions[0];
+  assert.equal(Core.planVsActual(st, 1), null);
+  Core.apply(st, { kind: 'task_update', id: '1', status: 'completed', t: 40000 });
+  Core.apply(st, { kind: 'task_update', id: '2', status: 'in_progress', t: 41000 });
+  assert.equal(Core.planVsActual(st, 1), null);
+  const end = ms.etaAtStart + 30000;
+  Core.apply(st, { kind: 'task_update', id: '2', status: 'completed', t: end });
+  const p = Core.planVsActual(st, 1), planned = ms.etaAtStart - 10000;
+  assert.equal(p.planned, planned);
+  assert.equal(p.actual, end - 10000);
+  assert.equal(p.diff, 30000);
+  assert.equal(p.pct, Math.round(30000 / planned * 100));
+  assert.deepEqual(Object.keys(p.tasks).sort(), ['1:1', '1:2']);
+  assert.equal(p.tasks['1:1'].actual, 30000);
+  assert.equal(p.tasks['1:1'].ratio, 30000 / p.tasks['1:1'].predicted);
+});
+test('an agent type named like an Object property falls back to the prior for all types', () => {
+  const st = run([{ kind: 'prior', durations: { '*': 90000 } }, task('1', 'A')]);
+  const tk = st.tasks['1:1'];
+  st.agents.z = { type: 'constructor' }; tk.agentKey = 'z'; tk.status = 'in_progress';
+  const e = Core.estimateInfo(st, tk.mission, Date.now(), tk);
+  assert.equal(e.basis, 'prior');
+  assert.equal(e.ms, 90000);
+});

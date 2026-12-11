@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## Unreleased
+## [1.5.1] - 2026-12-11
 
 ### Changed
 - Leaner code, same features: the hook and the CLI share one client, the server takes budget crossings and event kinds from `core.js`, and the page rewrites a panel only when it changes, so hovering the mission tabs or the crew is no longer reset every frame.

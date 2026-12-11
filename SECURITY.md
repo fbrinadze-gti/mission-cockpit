@@ -1,6 +1,21 @@
 # Security policy
 
-Mission Cockpit runs only on your machine: the server binds to `127.0.0.1`, accepts events only with a per-run token from a file only your user can read and a local `Host` (the one exception is a budget change from the cockpit page, which is checked by origin and can only set or clear a budget), proves it holds that token before the hook sends anything, and masks common secrets in shell commands before storing them.
+Mission Cockpit's local cockpit runs on your machine: the server binds to `127.0.0.1`, accepts events only with a per-run token from a file only your user can read and a local `Host` (the one exception is a budget change from the cockpit page, which is checked by origin and can only set or clear a budget), proves it holds that token before the hook sends anything, and masks common secrets in shell commands before storing them.
+
+Nothing leaves the machine unless you turn on a feature that says it will. The one such feature is the opt-in team board. With no `team` setting the cockpit makes no outbound request.
+
+## Team board
+
+When a member sets `team.url`, `team.name` and `team.postToken` in their own `~/.claude/cockpit/config.json`, their cockpit posts an allowlisted summary to a board the team hosts. The facts that matter for threat modelling:
+
+- **Settings source.** Team settings are read only from the user-level `config.json`. A repo's `.claude/settings.json` and environment variables can't turn sharing on; environment variables can only tighten (`COCKPIT_TEAM=off`, `COCKPIT_TEAM_SHARE_LABELS=0`).
+- **What is sent.** An allowlist: project id, branch (only when labels are shared) and a branch hash, status, last activity, the scrubbed mission label, task subjects, statuses, times, dependencies, counts, ETA, tokens and cost, and agent types. Never prompts beyond the label, agent descriptions, tool calls, commands, file paths, the working folder, session ids or the activity log. A scrubber drops any label that looks like a path, URL, email address or secret. The board shows working hours to whoever has the view link.
+- **Signed posts, per-member keys.** Each member has their own key, issued by the host with `team-board add <name>`; `remove <name>` revokes one member. Posts are signed (HMAC-SHA256), checked in constant time, rejected when the timestamp is more than 120 seconds off, and replays are refused. The key itself is never sent. `config.json` holds the member's key, and `board.json` holds the board's secrets: keep both private. `board.json` is written with mode 0600 and the board refuses to start if others can read it (on POSIX); on Windows the user-profile ACL protects it.
+- **TLS.** The cockpit refuses to publish to `http://` unless the host is a literal loopback address, verifies the board's certificate (a private CA is trusted only through `team.caFile`), refuses to start if `NODE_TLS_REJECT_UNAUTHORIZED=0` is set, and has no setting that turns verification off. It never follows redirects and never reads the board's response body. The board refuses to bind a non-loopback address without a certificate; a TLS tunnel or proxy in front of a loopback-bound board is the alternative.
+- **Viewers.** The view token is in the share link's URL fragment, so servers, proxies and logs never see it. The page sends it in a request header, never in a query string. The view token can't post and a post key can't read. `team-board rotate view` revokes every old link.
+- **The board page** is served with a strict Content-Security-Policy (`default-src 'none'`), `nosniff` and `no-referrer`, and no CORS headers. Every value from a snapshot is escaped before it is rendered, and the board rebuilds each snapshot from a schema rather than trusting it.
+- **Limits.** Snapshot size caps, per-IP and per-member rate limits, server timeouts and a member cap protect the board.
+- **Tokens in output.** `team-board init`, `add` and `show` print tokens to the host's terminal by design. Tokens are not written to logs or sent in URLs.
 
 ## Reporting a vulnerability
 

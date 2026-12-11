@@ -13,7 +13,7 @@
 ![Node 18+](https://img.shields.io/badge/node-%E2%89%A518-4fd1ff.svg)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-a78bfa.svg)
 
-[**Live demo**](https://fbrinadze-gti.github.io/mission-cockpit/) · [Install](#install) · [How it works](#how-it-works) · [Settings](#settings) · [FAQ](#faq)
+[**Live demo**](https://fbrinadze-gti.github.io/mission-cockpit/) · [Install](#install) · [How it works](#how-it-works) · [Team board](#team-board-opt-in) · [Settings](#settings) · [FAQ](#faq)
 
 <img src="docs/media/demo.gif" alt="Mission Cockpit playing a build session: tasks turn green on a Gantt chart while sub-agents pick up work in parallel" width="100%">
 
@@ -74,6 +74,9 @@ Follows your system setting. The ☀/☾ button in the header overrides it and r
 ### ⏪ Replay
 Press **REPLAY** on any session to play it back from the start, with quiet stretches squeezed.
 
+### 👥 Team board (opt-in)
+Off by default. Turn it on and your cockpit shares a short summary of your missions with a board your team hosts, so project managers, product owners, executives and QA can see who is working on which project, and you can catch two people on the same project before their work collides. See [Team board](#team-board-opt-in).
+
 ### 📋 PR summary
 Press **COPY SUMMARY** to copy the mission as Markdown for a pull request: tasks, agents, files edited, tokens and cost. Files are listed relative to the repository; files outside the project are counted, not named, so no local paths end up in the PR.
 
@@ -100,7 +103,7 @@ Give a mission a budget in dollars, tokens or both: press **✎** in the **Budge
 
 **It opens by itself.** No command to remember. When Claude files the first task or launches the first agent of a feature, your browser opens on that session's cockpit. If it's already open, it switches to the new mission instead of opening another tab. Start a new session and an open cockpit page is reused rather than joined by another window: a page whose session has ended moves to the new one, and a page on a session that's still going offers a **FOLLOW IT →** link. When a session ends, its page says so. It never opens when nothing is happening: only while a sub-agent is running or the current feature still has open tasks, with activity in the last 10 minutes.
 
-**Zero setup, zero dependencies.** It's plain Node, which Claude Code already needs, and everything runs on your machine.
+**Zero setup, zero dependencies.** It's plain Node, which Claude Code already needs, and everything runs on your machine. The one thing that can leave it is the opt-in [team board](#team-board-opt-in).
 
 ## Install
 
@@ -120,6 +123,7 @@ Restart Claude Code, then ask it to build something with a few steps. That's it.
 git clone https://github.com/fbrinadze-gti/mission-cockpit
 cd mission-cockpit
 npm run demo        # plays a scripted build session in your browser
+npm run demo -- --team   # also starts a local team board with two simulated members
 claude --plugin-dir ./mission-cockpit   # one-off session with the plugin loaded
 ```
 
@@ -134,14 +138,21 @@ flowchart LR
   S -- "live stream (SSE)" --> P["Cockpit page"]
   S -. "opens the browser on<br/>the first task of a feature" .-> P
   S --> D[("~/.claude/cockpit<br/>session history")]
+  S -. "opt-in: allowlisted summary,<br/>signed, over HTTPS" .-> B["Team board<br/>(you host it)"]
 ```
 
 | Part | What it does |
 |---|---|
 | `hooks/hooks.json` | Listens to `SessionStart`, `UserPromptSubmit`, `Pre/PostToolUse` (TaskCreate, TaskUpdate, TodoWrite, Agent), `SubagentStart/Stop`, `Stop` and `SessionEnd`. Every other tool call (its start and its end), `PostToolUseFailure`, `Notification` (blocking prompts only) and `PreCompact` go through **async** hooks, so Claude never waits for them. On `Stop` the hook adds up token usage from the session transcript. |
 | `scripts/hook.js` | Turns each hook payload into a small event, masks secrets and posts it. Starts the server if it isn't running. Always exits 0, so it can never block or break Claude. |
-| `scripts/server.js` | Keeps one event log per session, saves it to disk, streams it to open pages and opens the browser. |
-| `web/core.js` | One reducer that turns events into state. The server and the page both run it, so they always agree. |
+| `scripts/server.js` | HTTP, authentication and routing for the local cockpit: streams events to open pages and opens the browser. |
+| `scripts/sessions.js` | Keeps one event log per session, saves it to disk and applies the retention rules. |
+| `scripts/gitremote.js` | Reads the repository's git remote from its git config (no `git` needed) to give each session a project id. |
+| `scripts/team.js` | The opt-in publisher: builds the allowlisted summary, signs it and posts it to your team's board. Does nothing unless the `team` setting is present. |
+| `scripts/board.js` | The team board server, started with `cli.js team-board serve`. |
+| `web/core.js` | One reducer that turns events into state, plus the function that builds the team summary. The server and the page both run it, so they always agree. |
+| `web/gantt.js` | The Flight Plan renderer (TASKS and AGENTS views), shared by the cockpit page and the team board page. |
+| `web/board.html`, `board.css`, `board-page.js` | The team board page. |
 | `skills/cockpit` | Teaches Claude to plan in tasks, wire dependencies, keep status honest and tag sub-agents with task numbers. It also adds `/cockpit` (open, status, demo, stop). |
 
 ## Get the most out of it
@@ -177,6 +188,30 @@ In `config.json`, the same defaults go under `budget`, with the warning line and
 
 `warnAt` is a fraction between 0 and 1. The loop counts must be whole numbers of 2 or more; anything else falls back to the default. Budgets must be numbers too: `"5"` in quotes is ignored. A budget set on the page replaces the default for that mission.
 
+**Team board** (opt-in, in `config.json` only). Nothing is sent unless `url`, `name` and `postToken` are all set:
+
+```json
+{
+  "team": {
+    "url": "https://board.example.com",
+    "name": "alex",
+    "postToken": "<from team-board add>",
+    "shareLabels": true,
+    "caFile": "optional path to a PEM"
+  }
+}
+```
+
+| Setting | Default | What it does |
+|---|---|---|
+| `team.url` | none | The board's address. Must be `https://`, or `http://` to `localhost` or another loopback address. |
+| `team.name` | none | Your name on the board. |
+| `team.postToken` | none | Your own key, printed by the board host's `team-board add <name>`. Keep `config.json` private. |
+| `team.shareLabels` | `true` | `false` replaces mission labels and task subjects with "Mission N" and "Task #N" and drops the branch name. |
+| `team.caFile` | none | A PEM file that lets you trust a board served with your company's own certificate. |
+
+These come only from your user-level `config.json`, never from environment variables or a repo's `.claude/settings.json`, so a repo can't turn sharing on. Environment variables can only tighten: `COCKPIT_TEAM=off` stops publishing, and `COCKPIT_TEAM_SHARE_LABELS=0` stops sharing labels. There is no setting that turns certificate checking off.
+
 Settings are read when the cockpit server starts. After changing them, run `cli.js stop`; the next event starts it again. To drop a default from `config.json`, remove it there: `COCKPIT_BUDGET_COST=0` doesn't override it.
 
 **About budgets.**
@@ -185,11 +220,33 @@ Settings are read when the cockpit server starts. After changing them, run `cli.
 - A model with no known price has no cost, so only a token budget applies to it.
 - The token count includes cache reads, which are most of the tokens on a long session but cost little. To cap spending, a cost budget is the better measure.
 
-Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop | summary`. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway. `summary [sessionId] [--mission N]` prints a mission as Markdown for a PR body (default: the newest session in the current folder, its current mission), the same text as the **COPY SUMMARY** button.
+Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop | summary | team-board`. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway. `summary [sessionId] [--mission N]` prints a mission as Markdown for a PR body (default: the newest session in the current folder, its current mission), the same text as the **COPY SUMMARY** button. `team-board` is for the person who hosts a team board; see [docs/team-board.md](docs/team-board.md).
+
+## Team board (opt-in)
+
+By default Mission Cockpit is for you alone. The team board is the one feature that sends anything off your machine, and it is off until you set `team` in `config.json` (see [Settings](#settings)).
+
+**What it is.** One teammate runs a small board server anywhere the whole team can reach: a cloud VM, an internal server, or a laptop behind Cloudflare Tunnel or Tailscale Funnel. Each member's cockpit posts a short summary to it. Project managers, product owners, executives and QA open the board from a share link, read-only, with nothing to install. The board shows projects first: one card per project with who is on it, their missions, progress and ETA. When 2 or more people are active on the same project it shows an amber callout, and a red one when they are on the same branch too. Click a person to see their mission's Flight Plan, read-only. It keeps the current state in memory only: no history, no accounts.
+
+**What is shared**
+- Per session: the project id (the normalized git remote, or the folder name when there is no remote), the branch name (only when labels are shared) plus a branch hash used to spot the same branch, the status and the last activity time.
+- Per mission: the mission label (the first 80 characters of the prompt that started it, scrubbed), task subjects, statuses, start and finish times, dependencies, counts, the ETA, tokens and cost, and the agent types.
+
+**What is never shared:** agent descriptions, tool calls, shell commands, file paths, your working folder, session ids and the activity log.
+
+- With `shareLabels: false`, labels and subjects become "Mission N" and "Task #N", and the branch name is dropped. The same-branch callout still works.
+- A scrubber drops any label, subject, branch or project name that looks like a path, URL, email address or secret.
+- **Working hours are visible.** Anyone with the view link can see when each member is active and what state they are in. Share the link only with people who should know that.
+- Your cockpit footer shows **Sharing with** and the board's host name, and the result of the last post (sent, retrying or refused) for as long as sharing is on.
+
+**Try it:** `npm run demo -- --team` starts a local board with two simulated members on the same project and branch, so you can see the callout. The live demo also has a [static board preview](https://fbrinadze-gti.github.io/mission-cockpit/board.html#demo).
+
+**Host one:** [docs/team-board.md](docs/team-board.md) has the setup for a VM with a certificate, Cloudflare Tunnel and Tailscale Funnel, how to add and remove members, and how to rotate the share link.
 
 ## Privacy and safety
 
-- **Local only.** The server binds to `127.0.0.1` and nothing leaves your machine.
+- **Nothing leaves the machine unless you turn on a feature that says it will.** The one such feature is the [team board](#team-board-opt-in), which is off by default. With no `team` setting the cockpit makes no outbound request. The local server binds to `127.0.0.1`.
+- **The team board shares an allowlist, and only when you turn it on.** The list is under [Team board](#team-board-opt-in). Posts are signed with a key that is yours alone, travel over HTTPS (plain HTTP only to a loopback address), and never follow redirects. Your cockpit always shows when it is sharing.
 - **Only the plugin can post events.** Each event carries a random token that the server writes to `~/.claude/cockpit/token`, a file only your user can read. A web page can't send it, or any custom header, to another site. Requests addressed to any host other than `127.0.0.1` or `localhost` are refused, which blocks DNS-rebinding pages, and events of unknown kinds are dropped.
 - **One exception: the page's budget form.** The page can't read the token, so the server takes a budget change without it, but only as JSON with checked values and only from the cockpit page's own origin. Browsers won't let another site send that, though a program on your machine could. It can set or clear a budget and nothing else.
 - **Nothing goes to a stranger on the port.** Before sending, the hook sends the server a random challenge, and the server must answer it with an HMAC computed from the token. A program that holds the port without the token gets nothing, even if it claims to be Mission Cockpit.
@@ -216,6 +273,12 @@ It needs Claude Code's hooks, `node` and your browser on the same machine.
 
 **What if my sessions use TodoWrite instead of the Task tools?**
 Todos show up as tasks too. They just don't have dependency arrows.
+
+**Does anything leave my machine?**
+Not unless you set up the team board. With no `team` setting, nothing is sent anywhere. With it, only the allowlist under [Team board](#team-board-opt-in) is sent to the board your team hosts, never to us: there is no hosted service.
+
+**Can my manager see what I'm working on?**
+Only if your team runs a board and you set `team` in your `config.json`. Anyone with the board's view link then sees which project you're on, your mission and task names (unless `shareLabels` is `false`), your progress, and when you're active. You can switch it off any time with `COCKPIT_TEAM=off` or by removing `team` from `config.json`.
 
 **Can I watch several sessions at once?**
 Yes. Each session has its own page, and `http://127.0.0.1:47777/` lists them all.

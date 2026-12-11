@@ -58,6 +58,16 @@ function hookAt(port, payload) {
 const PROMPT = { session_id: 's', hook_event_name: 'UserPromptSubmit', prompt: 'secret plan' };
 test.after(() => { server && server.kill(); fs.rmSync(DIR, { recursive: true, force: true }); });
 
+// The server saves a session up to a second after its last change; under a loaded test run that
+// second can stretch, so wait for the file (up to 5 s) instead of sleeping a fixed time.
+async function until(fn, ms = 5000) {
+  let last;
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
+    try { const v = fn(); if (v) return v; last = new Error('condition not met'); } catch (e) { last = e; }
+  }
+  throw last;
+}
+
 test('health and page are served', async () => {
   const h = JSON.parse((await req('GET', '/api/health')).body);
   assert.equal(h.app, 'mission-cockpit');
@@ -179,8 +189,7 @@ test('a hook with bad input never fails Claude', async () => {
 });
 
 test('sessions are saved to disk', async () => {
-  await sleep(1300);
-  assert.ok(fs.readdirSync(path.join(DIR, 'sessions')).some(f => f.startsWith('e2e-')));
+  assert.ok(await until(() => fs.readdirSync(path.join(DIR, 'sessions')).some(f => f.startsWith('e2e-'))));
 });
 
 // ---- open ----
@@ -369,8 +378,7 @@ test('the page sets a mission budget and it is streamed and saved (#16)', async 
   assert.deepEqual([b[0].mission, b[0].cost, b[0].tokens, b[0].source], [1, 5, null, 'page']);
   assert.equal(init.opts.warnAt, 0.8);
   assert.equal(typeof init.opts.loop, 'object');
-  await sleep(1300);
-  assert.match(fs.readFileSync(path.join(DIR, 'sessions', 'b1.json'), 'utf8'), /"kind":"budget"/);
+  assert.match(await until(() => /"kind":"budget"/.test(fs.readFileSync(path.join(DIR, 'sessions', 'b1.json'), 'utf8')) && fs.readFileSync(path.join(DIR, 'sessions', 'b1.json'), 'utf8')), /"kind":"budget"/);
 });
 
 test('budget requests from anywhere else are refused, and change nothing', async () => {
@@ -432,8 +440,7 @@ test('a default budget is stamped on each new mission', async () => {
       catch (_) { await sleep(100); }
     }
     await req('POST', '/api/event', { sid: 'd1', kind: 'task_create', id: '1', subject: 'a' }, { 'x-cockpit': token2 }, port2);
-    await sleep(1300);
-    const saved = JSON.parse(fs.readFileSync(path.join(dir2, 'sessions', 'd1.json'), 'utf8'));
+    const saved = await until(() => JSON.parse(fs.readFileSync(path.join(dir2, 'sessions', 'd1.json'), 'utf8')));
     const b = saved.events.filter(e => e.kind === 'budget');
     assert.equal(b.length, 1);
     assert.deepEqual([b[0].mission, b[0].cost, b[0].tokens, b[0].source], [1, 5, null, 'default']);

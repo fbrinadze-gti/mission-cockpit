@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Mission Cockpit - Team board</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand"><span class="lamp"></span>MISSION <b>COCKPIT</b> / TEAM</div>
+  <div class="grow"></div>
+  <span id="status" class="">LOADING</span>
+  <button type="button" id="theme-btn" class="btn" aria-label="Switch theme">LIGHT</button>
+</header>
+<section id="panel" hidden aria-live="polite"></section>
+<main id="app"><div class="empty"><b>LOADING</b>Contacting the board...</div></main>
+<script src="core.js"></script>
+<script src="gantt.js"></script>
+<script src="board-page.js"></script>
+</body>
+</html>

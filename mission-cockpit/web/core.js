@@ -920,8 +920,9 @@
   }
 
   /* ---------- team snapshot (v1.7.0, #11) ---------- */
-  // What a member's cockpit sends to the team board: an allowlist, field by field. Never the prompt
-  // (a mission's label is its prompt), descriptions, tool calls, paths, cwd or the session id.
+  // What a member's cockpit sends to the team board: an allowlist, field by field. Never descriptions,
+  // tool calls, paths, cwd or the session id. A mission's label is the start of its prompt: shared only
+  // with shareLabels on, scrubbed and cut to 80 characters (the user's decision, 11 Dec 2026).
   var SNAP = { sessions: 20, missions: 10, tasks: 200, bytes: 64 * 1024, text: 80 };
   var SECRET = /(^|[^A-Za-z0-9])(sk-|ghp_|gho_|github_pat_|xox|AKIA|eyJ)/;
   // Free text bound for the board, or null when it might be a path, URL, email address or secret.
@@ -941,7 +942,7 @@
     });
     var pre = n + ':';
     return {
-      n: n, label: 'Mission ' + n, started: ms.started,
+      n: n, label: (o.shareLabels && scrub(ms.label)) || 'Mission ' + n, started: ms.started,
       done: missionState(st, n) === 'done' ? ts.reduce(function (a, tk) { return Math.max(a, tk.done || 0); }, 0) : null,
       eta: fc.eta == null ? null : fc.eta,
       counts: { tasks: sum.total, done: sum.done, run: sum.running, blocked: sum.blocked, stalled: sum.stalled },

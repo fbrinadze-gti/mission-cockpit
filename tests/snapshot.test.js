@@ -28,7 +28,7 @@ const marked = () => state([
 
 test('snapshot redacts every field', () => {
   const json = JSON.stringify(snap(marked()));
-  for (const m of ['MKSID', 'MKCWD', 'MKPROMPT', 'MKDESC', 'MKACTIVE', 'MKOWNER', 'MKAGENTDESC', 'MKAGENTPROMPT', 'MKTOOL', 'MKPATH', 'MKWAIT']) assert.equal(json.includes(m), false, m);
+  for (const m of ['MKSID', 'MKCWD', 'MKDESC', 'MKACTIVE', 'MKOWNER', 'MKAGENTDESC', 'MKAGENTPROMPT', 'MKTOOL', 'MKPATH', 'MKWAIT']) assert.equal(json.includes(m), false, m);
   const s = JSON.parse(json);
   assert.deepEqual(Object.keys(s).sort(), ['member', 'sessions', 't', 'v', 'version']);
   assert.deepEqual(Object.keys(s.sessions[0]).sort(), ['branch', 'branchHash', 'id', 'last', 'missions', 'project', 'projectName', 'status']);
@@ -36,7 +36,7 @@ test('snapshot redacts every field', () => {
   assert.equal(s.sessions[0].projectName, 'portal');
   assert.equal(s.sessions[0].branch, 'feat/passkeys');
   const ms = s.sessions[0].missions[0];
-  assert.equal(ms.label, 'Mission 1', 'the mission label is the prompt, so it never leaves the machine');
+  assert.equal(ms.label, 'MKPROMPT do the thing', 'the mission label (the prompt) is shared with labels on');
   assert.deepEqual(ms.tasks.map(t => [t.n, t.subject, t.status, t.deps]), [['1', 'Map the auth flow', 'in_progress', []], ['2', 'Build endpoints', 'pending', ['1']]]);
   assert.deepEqual(ms.agents, [{ id: 'a1', type: 'Explore', status: 'running' }]);
   assert.equal(ms.tasks[0].agent, 'a1');
@@ -60,6 +60,8 @@ test('shareLabels false gives placeholders and no branch', () => {
   assert.equal('branch' in s, false);
   assert.equal(s.branchHash, '0123456789abcdef');
   assert.deepEqual(s.missions[0].tasks.map(t => t.subject), ['Task #1', 'Task #2']);
+  assert.equal(s.missions[0].label, 'Mission 1');
+  assert.equal(JSON.stringify(s).includes('MKPROMPT'), false);
 });
 
 test('a subject that fails the scrubber becomes its placeholder; a bad branch is dropped', () => {

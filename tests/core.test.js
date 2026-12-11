@@ -755,3 +755,27 @@ test("an unpaired sub-agent's calls are not main's busy time", () => {
   callAt(st, 0, 'g', 'ghost');
   assert.equal(st.busy.main, undefined);
 });
+
+// ---- marks know their agent (#14) ----
+function crewRun() {
+  return run([
+    task('1', 'Map'), task('2', 'Build'),
+    { kind: 'task_update', id: '1', status: 'in_progress' },
+    { kind: 'agent_launch', type: 'Explore', desc: 'Build it (task #2)' },
+    { kind: 'agent_start', agent_id: 'ag', agent_type: 'Explore' },
+    { kind: 'task_update', id: '2', status: 'in_progress', agent: 'ag' },
+    { kind: 'tool', name: 'Bash', summary: 'npm test', ok: false, error: 'boom', agent: 'ag' },
+    { kind: 'compact', trigger: 'auto' }
+  ]);
+}
+test('marks carry the agent that caused them', () => {
+  const st = crewRun();
+  assert.equal(st.marks.find(m => m.kind === 'err').agent, 'A1');
+  assert.equal(st.marks.find(m => m.kind === 'compact').agent, 'main');
+});
+test('markRow finds the task that agent was running', () => {
+  const st = crewRun();
+  assert.equal(Core.markRow(st, st.marks.find(m => m.kind === 'err')), '1:2');
+  assert.equal(Core.markRow(st, st.marks.find(m => m.kind === 'compact')), '1:1');
+  assert.equal(Core.markRow(st, { t: 5000, kind: 'err', text: 'old' }), null);
+});

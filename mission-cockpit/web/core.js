@@ -88,9 +88,11 @@
   }
 
   var MARK_CAP = 300;
-  function pushMark(st, t, kind, text, level) {
+  // agent: 'main' or the key of the agent that caused it (#14); marks from older logs have none.
+  function pushMark(st, t, kind, text, level, agent) {
     var m = { t: t, kind: kind, text: text };
     if (level) m.level = level;
+    if (agent) m.agent = agent;
     st.marks.push(m);
     if (st.marks.length > MARK_CAP) st.marks.splice(0, st.marks.length - MARK_CAP);
   }
@@ -138,7 +140,7 @@
     if (r && (!cur || cur.kind !== r.kind)) {
       st.loops[who] = { kind: r.kind, text: r.text, since: t };
       pushLog(st, t, who, 'warn', 'LOOPING — ' + r.text);
-      pushMark(st, t, 'loop', (who === 'main' ? '' : st.agents[who].type + ': ') + 'looping — ' + r.text);
+      pushMark(st, t, 'loop', (who === 'main' ? '' : st.agents[who].type + ': ') + 'looping — ' + r.text, null, who);
     } else if (r) cur.text = r.text;
     else if (cur) loopReset(st, t, who, true);
   }
@@ -244,7 +246,7 @@
     ag.status = failed ? 'failed' : 'done'; ag.stopped = t;
     if (!failed) return pushLog(st, t, ag.key, 'agent', 'RETURN ' + ag.type.toUpperCase() + ' — ' + trunc(ag.desc, 80));
     pushLog(st, t, ag.key, 'err', 'FAILED ' + ag.type.toUpperCase() + ' — ' + trunc(error || ag.desc, 100));
-    pushMark(st, t, 'err', ag.type + ' failed: ' + trunc(error || ag.desc, 100));
+    pushMark(st, t, 'err', ag.type + ' failed: ' + trunc(error || ag.desc, 100), null, ag.key);
   }
 
   // The folder's name, except that <repo>/.claude/worktrees/<name>[/...] (a worktree session or a
@@ -432,7 +434,7 @@
         else { st.mainLast = ev.name + ' ' + (ev.summary || ''); st.mainLastAt = t; }
         var failText = (ev.name || 'tool') + ' failed' + (ev.error ? ': ' + trunc(ev.error, 120) : '');
         pushLog(st, t, who, ev.ok === false ? 'err' : 'tool', ev.ok === false ? failText : (ev.name || 'tool') + '  ' + trunc(ev.summary || '', 140));
-        if (ev.ok === false) pushMark(st, t, 'err', failText);
+        if (ev.ok === false) pushMark(st, t, 'err', failText, null, who);
         loopTrack(st, t, ev, who);
         break;
       }
@@ -443,7 +445,7 @@
         break;
       }
       case 'compact': {
-        pushMark(st, t, 'compact', 'Context compacted (' + (ev.trigger || 'auto') + ')');
+        pushMark(st, t, 'compact', 'Context compacted (' + (ev.trigger || 'auto') + ')', null, 'main');
         pushLog(st, t, 'main', 'sys', 'CONTEXT COMPACTED (' + (ev.trigger || 'auto') + ') — earlier detail summarised');
         break;
       }
@@ -492,6 +494,20 @@
       }
     }
     return st;
+  }
+
+  // The task a mark's agent was running when the mark was made (latest started wins), or null:
+  // no agent (an older log) or nothing running. 'main' matches tasks no sub-agent took.
+  function markRow(st, mk) {
+    if (!mk.agent) return null;
+    var best = null;
+    st.order.forEach(function (k) {
+      var tk = st.tasks[k];
+      if (tk.deleted || !tk.started || tk.started > mk.t || (tk.done != null && tk.done < mk.t)) return;
+      if ((tk.agentKey || 'main') !== mk.agent) return;
+      if (!best || tk.started >= best.started) best = tk;
+    });
+    return best ? best.key : null;
   }
 
   function isBlocked(st, tk) {
@@ -649,7 +665,7 @@
     if (lv && LEVEL_RANK[lv] > LEVEL_RANK[ms.budgetLevel || 'ok']) {
       var note = budgetNote(st, n);
       pushLog(st, t, 'main', 'warn', (lv === 'over' ? 'OVER BUDGET — ' : 'BUDGET WARNING — ') + note);
-      pushMark(st, t, 'budget', note, lv);
+      pushMark(st, t, 'budget', note, lv, 'main');
       st.rise = { mission: n, level: lv };
     }
     ms.budgetLevel = lv;
@@ -849,5 +865,5 @@
   }
 
   return { createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, busyStats: busyStats, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
+    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

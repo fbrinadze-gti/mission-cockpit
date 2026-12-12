@@ -289,8 +289,7 @@ async function main() {
 function notice(res, usageRes) {
   const open = res.opened ? 'Cockpit opened: ' + res.url
     : res.reused === 'switched' ? 'Cockpit: the open page switched to this session (' + res.url + ')'
-    : res.reused === 'offered' ? 'Cockpit: the open page offers a link to this session (' + res.url + ')'
-    : res.reused === 'editor' ? 'Cockpit: shown in the editor panel' : null;
+    : res.reused === 'offered' ? 'Cockpit: the open page offers a link to this session (' + res.url + ')' : null;
   const budget = usageRes && usageRes.budget && usageRes.budget.text;
   return [open, budget].filter(Boolean).join(' · ') || null;
 }

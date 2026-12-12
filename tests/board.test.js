@@ -252,6 +252,23 @@ test('publish then read over HTTP: summaries on /api/board, full snapshot on /ap
   } finally { t.stop(); }
 });
 
+test('CLI: --url sets the address members post to and viewers open', () => {
+  const { execFileSync } = require('child_process');
+  const dir = tmp(), file = path.join(dir, 'board.json');
+  const run = (...a) => execFileSync(process.execPath, [path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'cli.js'), 'team-board', ...a, '--file', file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const init = run('init', '--url', 'https://board.example.com:8443/');
+    const s = Board.loadSecrets(file);
+    assert.ok(init.includes('https://board.example.com:8443/#k=' + s.view), init);
+    const add = run('add', 'alex', '--url', 'https://board.example.com:8443');
+    const cfg = JSON.parse(add.slice(add.indexOf('{'), add.lastIndexOf('}') + 1));
+    assert.equal(cfg.team.url, 'https://board.example.com:8443');
+    assert.ok(run('show', '--url', 'https://board.example.com:8443').includes('https://board.example.com:8443/#k=' + s.view));
+    for (const bad of ['http://board.example.com', 'https://u:p@board.example.com', 'https://board.example.com/x', 'https://board.example.com/?a=1', 'nonsense'])
+      assert.throws(() => run('show', '--url', bad), /--url/, bad);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('CLI: init, add, show, rotate, remove', () => {
   const { execFileSync } = require('child_process');
   const dir = tmp(), file = path.join(dir, 'board.json');

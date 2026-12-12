@@ -38,10 +38,10 @@ You need Node 18 or later on the host and nothing else. There are no npm package
 On the host:
 
 ```bash
-node mission-cockpit/scripts/cli.js team-board init
+node mission-cockpit/scripts/cli.js team-board init --url https://board.example.com
 ```
 
-This writes `board.json` (by default in `~/.claude/cockpit/`) with a master secret and a view token, then prints what you need next. Run `team-board show` any time to print it again.
+This writes `board.json` (by default in `~/.claude/cockpit/`) with a master secret and a view token, then prints what you need next. `--url` is the address members and viewers will use (from the recipe you picked, with `:port` if it isn't 443). Pass it to `init`, `add`, `show` and `rotate` so the links and settings they print use it; without it they print `http://127.0.0.1:47780`, which only works on the host.
 
 Keep `board.json` private. On Linux and macOS it is written with mode 0600 and the board refuses to start if others can read it. On Windows the file relies on your user profile's permissions, so don't move it somewhere shared. `init`, `add` and `show` print tokens to your terminal on purpose; don't paste that output into a chat or a ticket.
 
@@ -111,7 +111,7 @@ Whichever recipe you use, other `serve` options are `--port` (default 47780), `-
 ## Step 3: add the members
 
 ```bash
-node mission-cockpit/scripts/cli.js team-board add alex
+node mission-cockpit/scripts/cli.js team-board add alex --url https://board.example.com
 ```
 
 This prints the settings block for that member, with their own `postToken`. Send it to them privately. Do it once per person. Each member has their own key, so nobody can post as someone else.
@@ -146,7 +146,7 @@ While sharing is on, the cockpit footer shows **Sharing with** the board's host 
 
 ## Step 4: share the view link
 
-`team-board show` prints the share link:
+`team-board show --url https://board.example.com` prints the share link:
 
 ```
 https://board.example.com/#k=<view token>

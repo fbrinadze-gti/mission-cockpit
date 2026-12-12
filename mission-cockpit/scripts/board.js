@@ -379,11 +379,17 @@ function cli(argv) {
     if (eq > 0) f[a.slice(2, eq)] = a.slice(eq + 1); else f[a.slice(2)] = argv[++i];
   }
   const file = f.file || DEFAULT_FILE, [cmd, arg] = pos;
-  const url = f['public-host'] ? 'https://' + f['public-host'] : (f.cert ? 'https' : 'http') + '://' + (f.host || '127.0.0.1') + ':' + (f.port || 47780);
+  let url = f['public-host'] ? 'https://' + f['public-host'] : (f.cert ? 'https' : 'http') + '://' + (f.host || '127.0.0.1') + ':' + (f.port || 47780);
+  if (f.url !== undefined) {
+    // The address members post to and viewers open: same rules as the publisher, and the board at the root.
+    const u = require('./team.js').parseUrl(f.url);
+    if (!u || u.pathname !== '/') throw new Error('--url must be https://host[:port] (or http to a loopback address), with no path, query or credentials');
+    url = u.origin;
+  }
   const key = (s, n) => hmacHex(s.master, 'member\n' + n);
   const link = s => 'Share link (give it to viewers): ' + url + '/#k=' + s.view;
   const snippet = (s, n) => 'Put this in ~/.claude/cockpit/config.json on ' + n + "'s machine:\n" + JSON.stringify({ team: { url, name: n, postToken: key(s, n) } }, null, 2);
-  const usage = 'Usage: node cli.js team-board <init | add <name> | remove <name> | rotate view|master | show | serve [--port 47780] [--host 127.0.0.1] [--cert f --key f] [--trust-proxy N] [--public-host name] [--file path]>';
+  const usage = 'Usage: node cli.js team-board <init | add <name> | remove <name> | rotate view|master | show | serve [--port 47780] [--host 127.0.0.1] [--cert f --key f] [--trust-proxy N] [--public-host name] [--url https://host[:port]] [--file path]>';
   const say = console.log;
   if (cmd === 'serve') {
     const srv = serve({ port: f.port === undefined ? 47780 : Number(f.port), host: f.host, cert: f.cert, key: f.key, trustProxy: f['trust-proxy'], publicHost: f['public-host'], file });

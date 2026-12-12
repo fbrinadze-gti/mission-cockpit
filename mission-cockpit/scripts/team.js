@@ -113,6 +113,7 @@ function start({ cfg, sessions, Core, gitremote, log = () => {}, request, timers
       const m = s.state.meta;
       let projectId = projectOf(m.cwd);
       // Labels off: a local folder name is a label too, so send a stable hash of it (same on every machine and for every member).
+      // The hash is unsalted on purpose (every member must compute the same id), so a short, guessable folder name can be recovered by guessing.
       if (t.shareLabels === false && projectId && projectId.startsWith('local:')) projectId = 'local:' + sha256('cockpit-local\n' + projectId.slice(6)).slice(0, 16);
       return { state: s.state, projectId, branchHash: projectId && m.branch ? hmac(projectId, m.branch).slice(0, 16) : null, runId: runId(s.id) };
     });

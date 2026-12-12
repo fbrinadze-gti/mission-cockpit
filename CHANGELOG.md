@@ -12,13 +12,14 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 - A cockpit server whose own web files have been deleted (for example one started from a since-removed git worktree) shuts itself down, so the next event starts a fresh one.
 
 ### Security
-- **Reads need a key (#50).** `/api/sessions`, `/api/stream` and `/api/s/:id/stream` refuse requests without one. The page gets a read-only page key in the `#k=` part of the link the cockpit opens or prints, keeps it in the browser, and shows "This tab has no key for the cockpit. Open it from Claude Code with /cockpit." without one. The page key can't post events or pass the hooks' proof, and the token is never put in a link. The token now survives server restarts so open tabs keep working, and `/api/health` answers only hex nonces. The key can show in the browser-open command line, the Claude Code transcript and browser history, and doesn't expire; to rotate it, delete `~/.claude/cockpit/token` and run `cli.js stop`. See `SECURITY.md`.
+- **Reads need a key (#50).** `/api/sessions`, `/api/stream` and `/api/s/:id/stream` refuse requests without one. The page gets a read-only page key in the `#k=` part of the link the cockpit opens or prints, keeps it in the browser, and shows "This tab has no key for the cockpit. Open it from Claude Code with /cockpit." without one. The page key can't post events or pass the hooks' proof, and the token is never put in a link. The token now survives server restarts so open tabs keep working, and `/api/health` answers only hex nonces. The key can show in the browser-open command line, the Claude Code transcript and browser history, and doesn't expire; to rotate it, run `cli.js stop` (or `/cockpit stop`) first, then delete `~/.claude/cockpit/token`; the next event starts a server with a new token, and open tabs need the new link from `/cockpit`. See `SECURITY.md`.
+- **Upgrading from 1.7.0 (#50):** after updating, open the cockpit once with `/cockpit`. A tab left open from 1.7.0 shows "Reconnecting…" and a bookmark or typed address shows the no-key notice until then. `cli.js url` and `cli.js status` now print links with the key.
 - **More secrets masked in hook events (#44):** Basic auth, `curl -u user:pass`, passwords in URLs, `--password`, AWS access keys and JWTs. Masking stays linear on long input.
 - **Saved sessions are replayed through the same allowlist as live events (#45)**, keyed by file name; the server's own forecast history records are kept.
 - **PR summaries escape task ids and file paths (#46).**
-- **With `shareLabels` off, a repo with no remote sends `local:<hash>` instead of the folder name (#48).** Every member gets the same hash, so overlap callouts still work.
+- **With `shareLabels` off, a repo with no remote sends `local:<hash>` instead of the folder name (#48).** Every member gets the same hash, so overlap callouts still work. Members still on 1.7.0 send the folder name, so local projects group only once everyone has updated.
 - **`board.json` is written through a random temp file opened with `wx` (#49).**
-- **The GitHub Pages copy of the board never offers Remember and never reads or writes a token in localStorage (#47).**
+- **The GitHub Pages copy of the board never offers Remember, never remembers a token, and clears one left in localStorage from before 1.7.1 (#47).**
 
 ## [1.7.0] - 2026-12-11
 

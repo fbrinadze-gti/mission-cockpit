@@ -239,6 +239,7 @@ test('on Pages a saved localStorage token is ignored, nothing is remembered, no 
   assert.match(env.el('app').innerHTML, /type="password"/);
   assert.ok(!/id="rem"/.test(env.el('app').innerHTML));
   assert.ok(!writes.includes('cockpit-board-token'));
+  assert.equal(env.localStorage.getItem('cockpit-board-token'), null);
 });
 
 test('on Pages a pasted link still works for the tab but is not written to localStorage', async () => {

@@ -108,7 +108,7 @@ test('redact leaves ordinary command text alone', () => {
 });
 
 test('redact stays fast on long inputs', () => {
-  for (const s of ['a'.repeat(100000), 'eyJ-'.repeat(25000), 'x:'.repeat(50000), ' -u a'.repeat(20000), 'a://'.repeat(25000)]) {
+  for (const s of ['a'.repeat(100000), 'eyJ-'.repeat(25000), 'x:'.repeat(50000), ' -u a'.repeat(20000), 'a://'.repeat(25000), 'token'.repeat(20000), 'api_key'.repeat(15000)]) {
     const t0 = Date.now();
     const o = redact(s);
     assert.ok(Date.now() - t0 < 200, 'redact too slow');

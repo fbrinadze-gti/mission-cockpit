@@ -237,6 +237,7 @@
       if (hash.length > 1) env.history.replaceState(null, '', env.location.pathname + (env.location.search || ''));
       if (validToken(k)) { S.token = k; lsSet(env.sessionStorage, TOKEN_KEY, k); }
       else S.token = lsGet(env.sessionStorage, TOKEN_KEY) || (pages ? null : lsGet(env.localStorage, TOKEN_KEY));
+      if (pages) lsDel(env.localStorage, TOKEN_KEY); // a token remembered here before 1.7.1
       if (!validToken(S.token)) S.token = null;
     } else S.demoData = demoData(env.now());
 

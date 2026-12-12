@@ -29,7 +29,7 @@ function redact(s) {
     .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '***')
     .replace(/(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '***')
     .replace(/(bearer\s+)[\w.\-~+/]+=*/gi, '$1***')
-    .replace(/((?:api[_-]?key|token|secret|password|passwd|pwd|auth)[\w-]*\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1***')
+    .replace(/((?:api[_-]?key|token|secret|password|passwd|pwd|auth)[\w-]{0,64}\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1***')
     .replace(/\b(sk|pk|ghp|gho|xox[abp])[-_][\w-]{12,}/g, '***');
 }
 

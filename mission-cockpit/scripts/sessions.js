@@ -57,12 +57,12 @@ function create({ cfg, Core, History }) {
   // Returns the session, or undefined when there's none to load.
   function loadFile(p, cutoff = Date.now() - cfg.retentionDays * 864e5) {
     try {
-      if (fs.statSync(p).mtimeMs < cutoff) { fs.unlinkSync(p); return; }
-      const data = JSON.parse(fs.readFileSync(p, 'utf8'));
       // The file name is the id (a file can't claim another session's id), and each event is filtered
       // like a live one (#45).
       const id = path.basename(p, '.json');
       if (sessions.has(id)) return sessions.get(id);
+      if (fs.statSync(p).mtimeMs < cutoff) { fs.unlinkSync(p); return; }
+      const data = JSON.parse(fs.readFileSync(p, 'utf8'));
       const s = newSession(id);
       for (const raw of data.events) {
         const ev = raw && raw.kind === 'prior' ? savedPrior(raw) : clean(raw);

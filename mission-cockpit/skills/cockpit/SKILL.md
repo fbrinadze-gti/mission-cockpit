@@ -44,7 +44,7 @@ Environment variables, or `~/.claude/cockpit/config.json` with the same keys in 
 - `COCKPIT_OPEN` = `first-task` (default), `session` (open on every session start) or `never`
 - `COCKPIT_PORT` = port number (default 47777)
 - `COCKPIT_NO_BROWSER=1` never launches a browser; the page still works at the URL
-- The server accepts events only with its token (kept in `~/.claude/cockpit/token`, and it survives restarts so open tabs keep working) and serves reads only to a page holding the read-only page key from the `#k=` link. To rotate both, delete that file and stop the cockpit.
+- The server accepts events only with its token (kept in `~/.claude/cockpit/token`, and it survives restarts so open tabs keep working) and serves reads only to a page holding the read-only page key from the `#k=` link. To rotate both, stop the cockpit first (`cli.js stop` or `/cockpit stop`), then delete that file; the next event starts a server with a new token, and open tabs need the new link from `/cockpit`.
 - `COCKPIT_DISABLE=1` turns the hooks off for one session
 - `COCKPIT_SUMMARY_FOOTER=0` drops the "Tracked with Mission Cockpit" line from PR summaries
 - `COCKPIT_BUDGET_COST` / `COCKPIT_BUDGET_TOKENS` = a default budget (dollars / tokens) for every new mission. `config.json` also takes `budget.warnAt` (default 0.8) and the `loop` thresholds; see `<base>/../../README.md`.

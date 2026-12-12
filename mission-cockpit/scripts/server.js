@@ -173,7 +173,6 @@ function serveFile(res, file, type) {
   });
 }
 
-const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port);
 // Scripts the page loads, served by basename from this fixed list so nothing else reaches the disk (v1.7.0).
 const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8']]);
 
@@ -182,7 +181,7 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
   // DNS rebinding guard: a hostile site whose domain now resolves to 127.0.0.1 is same-origin
   // and could send x-cockpit or read the streams, but its requests still carry its own Host.
-  if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(421); return res.end('wrong host'); }
+  if (!cfg.isLoopbackHost(req.headers.host)) { res.writeHead(421); return res.end('wrong host'); }
   try {
     const pb = req.method === 'POST' && /^\/api\/s\/([^/]+)\/budget$/.exec(p);
     if (pb) { const [code, body] = await pageBudget(req, decodeURIComponent(pb[1])); return json(res, code, body); }

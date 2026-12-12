@@ -31,10 +31,23 @@ function sameSecret(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-// Host headers the server answers. Clients omit the port when it's 80.
-function allowedHosts(p) {
-  const names = ['127.0.0.1', 'localhost', '[::1]'];
-  return new Set(names.map(n => `${n}:${p}`).concat(p === 80 ? names : []));
+// Host headers the server answers: a loopback name on any port, or none. The DNS rebinding guard needs
+// only the name (a hostile site sends its own); a forwarded port (Remote-SSH, WSL, VS Code) differs (#20).
+function isLoopbackHost(h) {
+  return /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/.test(String(h || '').toLowerCase());
+}
+
+// Same folder on this machine; Windows paths compare without case. A folder that's gone compares by name.
+function samePath(a, b) { return !!a && !!b && norm(a) === norm(b); }
+function norm(p) {
+  try { p = fs.realpathSync(p); } catch (_) { p = path.resolve(p); }
+  return process.platform === 'win32' ? p.toLowerCase() : p;
+}
+// The folder itself or anything under it (a subfolder, a worktree in it).
+function inside(child, parent) {
+  if (!child || !parent) return false;
+  const r = path.relative(norm(parent), norm(child));
+  return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
 }
 
 // This plugin's version, from its manifest (always shipped with the plugin). A running server
@@ -115,7 +128,7 @@ module.exports = {
   coreOpts: { loop: loopSettings(file), warnAt: budget.warnAt },
   version, isOlder,
   host, port, pageUrl, call, identify, startServer,
-  tokenFile, readToken, proof, sameSecret, allowedHosts,
+  tokenFile, readToken, proof, sameSecret, isLoopbackHost, samePath, inside,
   // first-task: open when Claude starts building (first task or agent of a feature)
   // session:    open as soon as a Claude Code session starts
   // never:      don't open; visit the URL yourself or run /cockpit

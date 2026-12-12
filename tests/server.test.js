@@ -171,10 +171,38 @@ test('a restarted server keeps its token, so an open page reconnects (#50)', asy
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('port 80 accepts a Host without a port', () => {
-  const { allowedHosts } = require('../mission-cockpit/scripts/config');
-  assert.ok(allowedHosts(80).has('127.0.0.1') && allowedHosts(80).has('localhost:80'));
-  assert.ok(!allowedHosts(47777).has('localhost') && allowedHosts(47777).has('localhost:47777'));
+// A forwarded port (Remote-SSH, WSL, the VS Code panel) arrives as localhost:<other port> (#20).
+// The rebinding guard only needs a loopback name; the port adds nothing.
+test('a loopback Host is accepted on any port, any other name is not', () => {
+  const { isLoopbackHost } = require('../mission-cockpit/scripts/config');
+  for (const h of ['127.0.0.1', 'localhost:80', 'localhost:51234', '[::1]:47777', '[::1]', 'LOCALHOST:1']) assert.ok(isLoopbackHost(h), h);
+  for (const h of ['evil.example', 'evil.example:47777', '127.0.0.1.evil.test', 'localhost.evil:1', 'localhost:', 'localhost:x', '', undefined]) assert.ok(!isLoopbackHost(h), String(h));
+});
+
+test('inside: a folder, or anything under it', () => {
+  const { inside } = require('../mission-cockpit/scripts/config');
+  const root = path.join(DIR, 'ws', 'b');
+  assert.ok(inside(path.join(root, '.claude', 'worktrees', 'x'), root));
+  assert.ok(inside(root, root));
+  assert.ok(!inside(path.join(DIR, 'ws', 'bc'), root));
+  assert.ok(!inside('', root) && !inside(root, ''));
+});
+
+test('a forwarded port reaches the server', async () => {
+  assert.equal((await req('GET', '/api/health', null, { host: 'localhost:' + (PORT + 1) })).status, 200);
+});
+
+test('the session list carries the working folder and the ETA', async () => {
+  const sid = 'cwd' + Date.now();
+  await hook({ session_id: sid, cwd: '/tmp/proj', hook_event_name: 'SessionStart' });
+  const get = async () => JSON.parse((await req('GET', '/api/sessions', null, { 'x-cockpit': TOKEN })).body).find(s => s.id === sid);
+  const s = await get();
+  assert.equal(s.cwd, '/tmp/proj');
+  assert.equal(s.eta, null, 'no tasks, no ETA');
+  const post = ev => req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN });
+  await post({ kind: 'task_create', id: '1', subject: 'One' });
+  await post({ kind: 'task_update', id: '1', status: 'in_progress' });
+  assert.equal(typeof (await get()).eta, 'number');
 });
 
 test('requests for another Host are refused (DNS rebinding)', async () => {

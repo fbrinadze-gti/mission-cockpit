@@ -93,3 +93,11 @@ test('on a phone the picker row wraps its buttons instead of running off the scr
   assert.match(narrow, /#top #picker-cell\{[^}]*flex-wrap:wrap/);
   assert.doesNotMatch(narrow, /#top #picker-cell\{[^}]*flex:none/);
 });
+
+test('cockpit and board style their scrollbars with the theme variables (#43)', () => {
+  const board = fs.readFileSync(path.join(WEB, 'board.css'), 'utf8');
+  for (const [name, text] of [['index.html', css], ['board.css', board]]) {
+    assert.match(text, /scrollbar-color:/, name);
+    assert.match(text, /::-webkit-scrollbar-thumb/, name);
+  }
+});

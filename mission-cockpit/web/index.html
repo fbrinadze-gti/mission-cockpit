@@ -24,6 +24,11 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:12px/1.45 var(--mono);letter-spacing:.01em}
+*{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line2);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:var(--faint)}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
 body{display:flex;flex-direction:column;min-height:100vh;overflow-x:hidden}
 body:after{content:"";pointer-events:none;position:fixed;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.012) 0 1px,transparent 1px 3px);z-index:50}
 button,select{font:inherit;color:inherit}

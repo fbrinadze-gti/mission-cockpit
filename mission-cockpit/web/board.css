@@ -14,6 +14,12 @@
   --hi:#0d1117; --hdr1:#ffffff; --hdr2:#f0f3f6; --onaccent:#ffffff; --warnbg:#fff4e0; --redbg:#ffebe9; --cyanbg:#e7f1fd;
   --okline:#8fd3a8; --amberline:#f0c27a; --tx:#3d4751; --dep:#8a5a00;
 }
+/* Thin themed scrollbars (#43). */
+*{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line2);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:var(--faint)}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
 /* Before the script runs (or with it off) follow the system theme; the script then sets data-theme. */
 @media (prefers-color-scheme: light){
   :root:not([data-theme]){

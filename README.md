@@ -237,7 +237,7 @@ By default Mission Cockpit is for you alone. The team board is the one feature t
 - With `shareLabels: false`, labels and subjects become "Mission N" and "Task #N", and the branch name is dropped. The same-branch callout still works.
 - A scrubber drops any label, subject, branch or project name that looks like a path, URL, email address or secret.
 - **Working hours are visible.** Anyone with the view link can see when each member is active and what state they are in. Share the link only with people who should know that.
-- Your cockpit footer shows **Sharing with** and the board's host name, and the result of the last post (sent, retrying or refused) for as long as sharing is on.
+- Your cockpit footer shows **Sharing with** and the board's host name, and the result of the last post (sent, retrying, refused, clock or tls) for as long as sharing is on.
 
 **Try it:** `npm run demo -- --team` starts a local board with two simulated members on the same project and branch, so you can see the callout. The live demo also has a [static board preview](https://fbrinadze-gti.github.io/mission-cockpit/board.html#demo).
 

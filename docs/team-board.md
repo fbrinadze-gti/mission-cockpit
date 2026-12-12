@@ -185,11 +185,11 @@ The member's cockpit footer shows **Sharing with** the host name and the last re
 | sent | The last post was accepted. | Nothing. |
 | retrying | The board is down, slow or unreachable. The cockpit retries with growing gaps of up to 5 minutes, and your local cockpit and Claude are not affected. | Check the board is running and the URL is right. |
 | refused | The board answered 401: the `postToken` or `name` is wrong, or the member was removed. | Run `team-board add <name>` again and paste the settings. |
-| refused: clock | The member's clock is more than 2 minutes off the board's. | Sync the clock on the member's machine or the host. |
-| refused: tls | The certificate can't be verified, or `NODE_TLS_REJECT_UNAUTHORIZED=0` is set. | Fix the certificate. For a private authority, set `caFile`. Unset `NODE_TLS_REJECT_UNAUTHORIZED`: the cockpit won't publish while it is set. |
+| clock | The member's clock is more than 2 minutes off the board's. | Sync the clock on the member's machine or the host. |
+| tls | The board's certificate can't be verified (self-signed, expired, wrong host name). The cockpit retries like any failure. | Fix the certificate. For a private authority, set `caFile`. |
 
 More checks:
-- **Nothing appears in the footer.** Sharing is off. Check that `url`, `name` and `postToken` are all set in `config.json`, that `COCKPIT_TEAM` isn't `off`, and that you ran `cli.js stop` after editing.
+- **Nothing appears in the footer.** Sharing is off. If `NODE_TLS_REJECT_UNAUTHORIZED=0` is set in the cockpit's environment, it refuses to publish at all and says so once in `server.log`; unset it. Otherwise check that `url`, `name` and `postToken` are all set in `config.json`, that `COCKPIT_TEAM` isn't `off`, and that you ran `cli.js stop` after editing.
 - **A member is missing from the board.** They post within a minute of any activity. Check their footer. A member with no active session in the last 24 hours isn't shown.
 - **The share link shows "paste your share link".** The link is missing the part after `#`, or the view token was rotated. Send the current link from `team-board show`.
 - **The board won't start on `0.0.0.0`.** A non-loopback address needs `--cert` and `--key`. Behind a tunnel, leave `--host` at its default.

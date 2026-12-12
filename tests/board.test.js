@@ -273,3 +273,21 @@ test('CLI: init, add, show, rotate, remove', () => {
     assert.equal(Board.loadSecrets(file).members.size, 0);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('demo --team: a local board with two members on one project and branch, and a share link', { timeout: 20e3 }, async () => {
+  const d = await Board.demoTeam({ port: 0, log: () => {} });
+  try {
+    assert.match(d.link, /^http:\/\/127\.0\.0\.1:\d+\/#k=[A-Za-z0-9_-]{20,}$/);
+    const view = d.link.split('#k=')[1];
+    const res = await new Promise((resolve, reject) => http.get(d.link.split('#')[0] + 'api/board', { headers: { 'x-team-view': view } }, r => {
+      let b = ''; r.on('data', c => (b += c)); r.on('end', () => resolve({ status: r.statusCode, body: b }));
+    }).on('error', reject));
+    assert.equal(res.status, 200);
+    const ms = JSON.parse(res.body).members;
+    assert.deepEqual(ms.map(m => m.member).sort(), ['alex', 'sam']);
+    const [a, s] = ms.map(m => m.sessions[0]);
+    assert.equal(a.project, s.project);
+    assert.equal(a.branchHash, s.branchHash);
+    assert.ok(a.missions[0].counts.tasks > 0);
+  } finally { await d.stop(); }
+});

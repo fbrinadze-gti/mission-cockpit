@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cockpit control:  node cli.js <open [sessionId] [--force] | status | stop | demo | url | summary [sessionId] [--mission N]>
+// Cockpit control:  node cli.js <open [sessionId] [--force] | status | stop | demo [--team] | url | summary [sessionId] [--mission N]>
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -116,6 +116,14 @@ async function main() {
     return;
   }
   if (cmd === 'demo') {
+    if (process.argv.includes('--team')) {
+      const d = await require('./board.js').demoTeam({ unref: false });
+      console.log('Team board demo, two members on one project and branch. Open:');
+      console.log(d.link);
+      console.log('Press Ctrl+C to stop; the demo board and its secrets are removed.');
+      process.on('SIGINT', () => d.stop().then(() => process.exit(0)));
+      return;
+    }
     const sid = 'demo-' + Date.now().toString(36);
     console.log('Playing a demo session: ' + cfg.pageUrl(sid));
     await call('POST', '/api/open/' + sid + '?force=1'); // no events yet, so the session is idle
@@ -126,7 +134,7 @@ async function main() {
     console.log('Demo finished.');
     return;
   }
-  console.log('Usage: node cli.js <open [sessionId] [--force] | status | stop | demo | url [sessionId] | summary [sessionId] [--mission N] | team-board <init | add | remove | rotate | show | serve>>');
+  console.log('Usage: node cli.js <open [sessionId] [--force] | status | stop | demo [--team] | url [sessionId] | summary [sessionId] [--mission N] | team-board <init | add | remove | rotate | show | serve>>');
 }
 
 main().catch(e => { console.error('Cockpit: ' + e.message); process.exit(1); });

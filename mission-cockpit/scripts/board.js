@@ -416,4 +416,44 @@ function cli(argv) {
   } else say(usage);
 }
 
-module.exports = { createStore, serve, cli, loadSecrets, writeSecrets, clientIp, baseHeaders, DEFAULT_FILE };
+// `node cli.js demo --team`: a throwaway board on 127.0.0.1 with two simulated members (alex and sam) on
+// the same project and branch, so the red "same branch" callout shows. Snapshots go through the real
+// signed /api/publish path every 20 s. Secrets live in a temp folder that stop() removes.
+async function demoTeam(o = {}) {
+  const Core = require('../web/core.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-team-demo-'));
+  const file = path.join(dir, 'board.json');
+  const sec = { master: crypto.randomBytes(32).toString('hex'), view: crypto.randomBytes(32).toString('hex'), members: new Set(['alex', 'sam']) };
+  writeSecrets(file, sec);
+  const srv = serve({ port: o.port === undefined ? 47780 : o.port, host: '127.0.0.1', file, log: o.log || (() => {}) });
+  await new Promise((resolve, reject) => { if (srv.listening) resolve(); else { srv.once('listening', resolve); srv.once('error', reject); } });
+  const port = srv.address().port;
+  const project = 'github.com/acme/portal', branchHash = hmacHex(project, 'feat/passkeys').slice(0, 16);
+  const script = Core.demoScript();
+  function stateFor(share) {
+    const st = Core.createState({}), evs = script.slice(0, Math.max(1, Math.floor(script.length * share)));
+    let t = Date.now() - evs.reduce((n, e) => n + e[0], 0);
+    for (const [delay, ev] of evs) { t += delay; Core.apply(st, Object.assign({ sid: 'demo', t }, ev)); }
+    return st;
+  }
+  const members = [['alex', stateFor(1)], ['sam', stateFor(0.6)]];
+  function post(name, st) {
+    const body = JSON.stringify(Core.teamSnapshot([{ state: st, projectId: project, branchHash, runId: 'r-' + name }], { member: name, version: 'demo', shareLabels: true, now: Date.now() }));
+    const ts = String(Date.now());
+    const sig = hmacHex(hmacHex(sec.master, 'member\n' + name), 'cockpit-team-v1\nPOST /api/publish\n' + ts + '\n' + sha(body).toString('hex'));
+    return new Promise(resolve => {
+      const r = http.request({ host: '127.0.0.1', port, path: '/api/publish', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-team-ts': ts, 'x-team-sig': sig } }, res => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+      r.on('error', () => resolve(0)); r.end(body);
+    });
+  }
+  const tick = () => Promise.all(members.map(([n, st]) => post(n, st)));
+  const codes = await tick();
+  if (codes.some(c => c !== 204)) throw new Error('the demo board refused a snapshot (' + codes.join(', ') + ')');
+  const timer = setInterval(tick, 20e3); if (timer.unref && o.unref !== false) timer.unref();
+  return {
+    link: 'http://127.0.0.1:' + port + '/#k=' + sec.view,
+    stop: () => new Promise(r => { clearInterval(timer); if (srv.closeAllConnections) srv.closeAllConnections(); srv.close(() => { fs.rmSync(dir, { recursive: true, force: true }); r(); }); })
+  };
+}
+
+module.exports = { demoTeam, createStore, serve, cli, loadSecrets, writeSecrets, clientIp, baseHeaders, DEFAULT_FILE };

@@ -16,7 +16,8 @@ const port = Number(process.env.COCKPIT_PORT || file.port || 47777);
 const sessionsDir = path.join(dir, 'sessions');
 function sessionFile(id) { return path.join(sessionsDir, String(id).replace(/[^\w.-]/g, '_') + '.json'); }
 
-// Shared secret: the running server writes a fresh token here (readable by this user only).
+// Shared secret: the running server writes its token here (readable by this user only), and a
+// restarted server reuses it (#50).
 // The hook and CLI check the server knows it before sending anything, then use it to post.
 const tokenFile = path.join(dir, 'token');
 function readToken() {
@@ -48,7 +49,8 @@ function isOlder(a, b) {
 
 // Talking to the local server, for hook.js and cli.js.
 const host = '127.0.0.1';
-function pageUrl(id) { return `http://${host}:${port}/` + (id ? 's/' + encodeURIComponent(id) : ''); }
+// With a page key, the link carries it in the fragment (#k=), which the page saves and never sends to the server (#50). The key is read-only; the master token is never put in a link.
+function pageUrl(id, token) { return `http://${host}:${port}/` + (id ? 's/' + encodeURIComponent(id) : '') + (token ? '#k=' + token : ''); }
 // A JSON request; {} when the reply isn't JSON. Connection errors reject.
 function call(method, p, body, key = '', timeout = 2000) {
   return new Promise((resolve, reject) => {

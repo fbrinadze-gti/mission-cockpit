@@ -45,15 +45,29 @@ function create({ cfg, Core, History }) {
     }, 1000);
   }
 
+  // The server's own 'prior' event (#15) is not in clean()'s allowlist, so a hook can't post one; a saved one
+  // is kept on reload with only its finite-number durations, or the history forecast is lost on restart.
+  function savedPrior(ev) {
+    const d = ev.durations;
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+    return { sid: ev.sid, kind: 'prior', t: ev.t, durations: Object.fromEntries(Object.entries(d).filter(([, v]) => typeof v === 'number' && isFinite(v))) };
+  }
+
   // Replay one saved session into memory; a file past the retention window is deleted instead.
   // Returns the session, or undefined when there's none to load.
   function loadFile(p, cutoff = Date.now() - cfg.retentionDays * 864e5) {
     try {
+      // The file name is the id (a file can't claim another session's id), and each event is filtered
+      // like a live one (#45).
+      const id = path.basename(p, '.json');
+      if (sessions.has(id)) return sessions.get(id);
       if (fs.statSync(p).mtimeMs < cutoff) { fs.unlinkSync(p); return; }
       const data = JSON.parse(fs.readFileSync(p, 'utf8'));
-      if (sessions.has(data.id)) return sessions.get(data.id);
-      const s = newSession(data.id);
-      for (const ev of data.events) { s.events.push(ev); Core.apply(s.state, ev); }
+      const s = newSession(id);
+      for (const raw of data.events) {
+        const ev = raw && raw.kind === 'prior' ? savedPrior(raw) : clean(raw);
+        if (ev) { ev.sid = id; s.events.push(ev); Core.apply(s.state, ev); }
+      }
       return s;
     } catch (e) {
       if (e.code !== 'ENOENT') console.error(new Date().toISOString(), 'skipped unreadable session file', p, e.message);

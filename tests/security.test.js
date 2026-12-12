@@ -313,7 +313,7 @@ test(`local cockpit /api/event: 500 seeded random events with the right token (s
       if (res.body.includes(token)) failures.push(`#${i}: the cockpit token is in a response`);
     }
     assert.equal(child.exitCode, null, 'the cockpit process exited');
-    const list = await httpReq(port, { path: '/api/sessions' });
+    const list = await httpReq(port, { path: '/api/sessions', headers: { 'x-cockpit': token } });
     assert.equal(list.code, 200);
     assert.ok(Array.isArray(JSON.parse(list.body)));
     assert.deepEqual(protoState(), before);

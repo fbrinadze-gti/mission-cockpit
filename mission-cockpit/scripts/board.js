@@ -213,9 +213,11 @@ function loadSecrets(file) {
 }
 function writeSecrets(file, s) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = file + '.' + process.pid + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify({ master: s.master, view: s.view, members: Array.from(s.members) }, null, 2) + '\n', { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  const tmp = file + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
+  try {
+    fs.writeFileSync(tmp, JSON.stringify({ master: s.master, view: s.view, members: Array.from(s.members) }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    fs.renameSync(tmp, file);
+  } catch (e) { try { fs.unlinkSync(tmp); } catch (_) {} throw e; }
 }
 
 /* ---------- the server ---------- */

@@ -32,6 +32,17 @@ function saveSession(id, events, mtimeMs) {
 const prompt = text => ({ kind: 'prompt', text });
 const start = cwd => ({ kind: 'session_start', cwd });
 
+test('cli url carries the page key from the token file, never the token (#50)', () => {
+  const token = 'c'.repeat(64);
+  assert.doesNotMatch(cli(['url', 'abc']).out, /#k=/, 'no token file, no key');
+  fs.writeFileSync(path.join(DIR, 'token'), token);
+  try {
+    const out = cli(['url', 'abc']).out.trim();
+    assert.equal(out, 'http://127.0.0.1:' + env.COCKPIT_PORT + '/s/abc#k=' + require('../mission-cockpit/scripts/config').proof(token, 'page'));
+    assert.ok(!out.includes(token));
+  } finally { fs.rmSync(path.join(DIR, 'token')); }
+});
+
 test('cli summary prints the mission for a session id', () => {
   saveSession('one', [start('/elsewhere'), prompt('Ship CSV export'), task('1', 'Build it')]);
   const r = cli(['summary', 'one']);

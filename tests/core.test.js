@@ -893,3 +893,16 @@ test('busy time dropped past BUSY_CAP only counts in windows that cover it', () 
   const tiny = Core.busyStats(st, 'main', from, from + 1000);
   assert.ok(tiny.pct <= 100);
 });
+
+test('task ids and file paths are escaped in the PR summary (#46)', () => {
+  const md = Core.missionReport(run([task('1`|x', 'One'), status('1`|x', 'in_progress'), { kind: 'tool', name: 'Edit', file: 'a`b|c.js' }]));
+  const row = md.split('\n').find(l => l.startsWith('| 1'));
+  assert.equal(row.split(/(?<!\\)\|/).length, 7, row); // leading + 5 cells + trailing
+  assert.ok(row.startsWith('| 1`\\|x |'), row);
+  assert.ok(md.includes('- `a\'b\\|c.js`'), md);
+});
+
+test('versionLink builds a release link only for plain semver (#42)', () => {
+  assert.deepEqual(Core.versionLink('1.7.1'), { text: 'v1.7.1', href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v1.7.1' });
+  for (const bad of ['1.7', '1.7.1"><x', null, 'demo', undefined, 171]) assert.equal(Core.versionLink(bad), null);
+});

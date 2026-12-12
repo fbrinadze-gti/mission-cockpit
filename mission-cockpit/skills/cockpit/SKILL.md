@@ -9,7 +9,7 @@ A local web page that shows what Claude Code is doing: every task on a live Gant
 
 ## How it opens (you do not need to do anything)
 
-The plugin's hooks send session, task, agent and tool events to a server on `http://127.0.0.1:47777`. When Claude starts building (the first task or agent of a new feature, with activity in the last 10 minutes), the server opens that session's page, `/s/<session-id>`, or reuses a cockpit page that's already open. `http://127.0.0.1:47777/` lists every session. **Do not run `cli.js open` just because this skill loaded.** Run it only when the user asks for the cockpit.
+The plugin's hooks send session, task, agent and tool events to a server on `http://127.0.0.1:47777`. When Claude starts building (the first task or agent of a new feature, with activity in the last 10 minutes), the server opens that session's page, `/s/<session-id>`, or reuses a cockpit page that's already open. `http://127.0.0.1:47777/` lists every session. Reads need the page key carried in the `#k=` part of the link the cockpit opens or prints; open it from the link, not by typing the address. **Do not run `cli.js open` just because this skill loaded.** Run it only when the user asks for the cockpit.
 
 ## Plan so the cockpit is useful
 
@@ -44,6 +44,7 @@ Environment variables, or `~/.claude/cockpit/config.json` with the same keys in 
 - `COCKPIT_OPEN` = `first-task` (default), `session` (open on every session start) or `never`
 - `COCKPIT_PORT` = port number (default 47777)
 - `COCKPIT_NO_BROWSER=1` never launches a browser; the page still works at the URL
+- The server accepts events only with its token (kept in `~/.claude/cockpit/token`, and it survives restarts so open tabs keep working) and serves reads only to a page holding the read-only page key from the `#k=` link. To rotate both, stop the cockpit first (`cli.js stop` or `/cockpit stop`), then delete that file; the next event starts a server with a new token, and open tabs need the new link from `/cockpit`.
 - `COCKPIT_DISABLE=1` turns the hooks off for one session
 - `COCKPIT_SUMMARY_FOOTER=0` drops the "Tracked with Mission Cockpit" line from PR summaries
 - `COCKPIT_BUDGET_COST` / `COCKPIT_BUDGET_TOKENS` = a default budget (dollars / tokens) for every new mission. `config.json` also takes `budget.warnAt` (default 0.8) and the `loop` thresholds; see `<base>/../../README.md`.

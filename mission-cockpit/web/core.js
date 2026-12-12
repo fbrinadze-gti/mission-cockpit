@@ -740,6 +740,8 @@
   /* ---------- mission summary as Markdown, for a pull request (#18) ---------- */
   var REPO_URL = 'https://github.com/fbrinadze-gti/mission-cockpit';
   function mdCell(s, n) { return trunc(s, n).replace(/\|/g, '\\|'); }
+  // Inline code span safe for any text: a backtick can't close the span, a pipe can't split a table cell.
+  function mdCode(s, n) { return '`' + mdCell(s, n).replace(/`/g, "'") + '`'; }
   // Formatting shared with the page, so the cockpit and the PR text agree.
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   // Shared by the cockpit page, the team board and gantt.js (v1.7.0).
@@ -790,7 +792,7 @@
       if (tk.status === 'completed') { done++; if (tk.done > last) last = tk.done; }
       Object.keys(tk.touched || {}).forEach(function (f) { if (tk.touched[f].edits > 0) { var p = repoPath(f); if (p) files[p] = 1; else outside[f] = 1; } });
       var time = tk.started ? dur((tk.done || now) - tk.started) : '—';
-      return '| ' + tk.id + ' | ' + mdCell(tk.subject, 80) + ' | ' + statusWord(st, tk) + ' | ' + mdCell(agentName(st, tk), 24) + ' | ' + time + ' |';
+      return '| ' + mdCell(tk.id, 40) + ' | ' + mdCell(tk.subject, 80) + ' | ' + statusWord(st, tk) + ' | ' + mdCell(agentName(st, tk), 24) + ' | ' + time + ' |';
     });
     var complete = ts.length > 0 && done === ts.length;
     var out = [
@@ -807,7 +809,7 @@
       });
     }
     var fl = Object.keys(files).sort(), nOut = Object.keys(outside).length;
-    if (fl.length || nOut) { out.push('', '### Files edited', ''); fl.forEach(function (f) { out.push('- `' + f + '`'); }); }
+    if (fl.length || nOut) { out.push('', '### Files edited', ''); fl.forEach(function (f) { out.push('- ' + mdCode(f, 200)); }); }
     if (nOut) out.push('- ' + (fl.length ? 'plus ' : '') + nOut + ' file' + (nOut > 1 ? 's' : '') + ' outside the project');
     var errs = 0, comps = 0;
     st.marks.forEach(function (k) { if (k.t >= ms.started && k.t < end) { if (k.kind === 'err') errs++; else if (k.kind === 'compact') comps++; } });
@@ -1025,6 +1027,9 @@
     return st;
   }
 
-  return { scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  function versionLink(v) {
+    return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
+  }
+  return { versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

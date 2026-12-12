@@ -34,3 +34,39 @@ test('all() lists sessions from the last 24 h', () => {
   assert.deepEqual(S.all(now).map(s => s.id), ['new']);
   assert.deepEqual(S.list().map(x => x.id).sort(), ['new', 'old']);
 });
+
+function storeWithFile(name, data) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-sess-'));
+  fs.writeFileSync(path.join(dir, name + '.json'), JSON.stringify(data));
+  const cfg = { sessionsDir: dir, sessionFile: id => path.join(dir, id + '.json'), coreOpts: {}, retentionDays: 14,
+    history: false, historyFile: path.join(dir, 'history.json'), historyDays: 90, budget: {} };
+  return Sessions.create({ cfg, Core, History });
+}
+
+test('a saved session is keyed by its file name, not the id inside it (#45)', () => {
+  const S = storeWithFile('abc', { id: 'other', events: [{ sid: 'other', kind: 'session_start', t: B }] });
+  const s = S.find('abc');
+  assert.equal(s.id, 'abc');
+  assert.equal(S.find('other'), undefined);
+  assert.equal(S.size(), 1);
+});
+
+test('saved events replay through the same filter as live ones (#45)', () => {
+  const S = storeWithFile('abc', { id: 'abc', events: [
+    { sid: 'abc', kind: 'session_start', t: B, evil: { x: 1 }, ok: 1 },
+    { sid: 'abc', kind: 'bogus', t: B + 1 },
+    { sid: 'abc', kind: 'prompt', text: 'hi', t: B + 2 }] });
+  const s = S.find('abc');
+  assert.deepEqual(s.events.map(e => e.kind), ['session_start', 'prompt']);
+  assert.equal(s.events[0].evil, undefined);
+  assert.equal(s.events[0].ok, 1);
+});
+
+test('a saved prior event survives a reload; a hook cannot post one (#45)', () => {
+  const S = storeWithFile('abc', { id: 'abc', events: [
+    { sid: 'abc', kind: 'prior', t: B, durations: { '*': 5000, general: 7000, bad: 'x' } },
+    { sid: 'abc', kind: 'session_start', t: B + 1 }] });
+  const s = S.find('abc');
+  assert.deepEqual(s.state.prior, { '*': 5000, general: 7000 });
+  assert.equal(S.handle({ sid: 'zzz', kind: 'prior', durations: { '*': 1 } }), null);
+});

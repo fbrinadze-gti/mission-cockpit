@@ -24,6 +24,11 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:12px/1.45 var(--mono);letter-spacing:.01em}
+*{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line2);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:var(--faint)}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
 body{display:flex;flex-direction:column;min-height:100vh;overflow-x:hidden}
 body:after{content:"";pointer-events:none;position:fixed;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.012) 0 1px,transparent 1px 3px);z-index:50}
 button,select{font:inherit;color:inherit}
@@ -279,7 +284,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   <section class="panel" id="log-panel"><h2>COMMS <span>// live activity</span></h2><div id="log"></div></section>
 </main>
 <section id="hangar"></section>
-<footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><span id="team"></span><div id="demo">DEMO FEED · SIMULATED SESSION <button class="btn" id="replay">REPLAY</button></div></footer>
+<footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><span id="ver"></span><span id="team"></span><div id="demo">DEMO FEED · SIMULATED SESSION <button class="btn" id="replay">REPLAY</button></div></footer>
 <div id="tip"></div>
 <div id="notice" role="status"></div>
 
@@ -716,10 +721,11 @@ var Launch = (function () {
 /* ---------- notice: a newer session to follow, or this one has ended (#24) ---------- */
 // The server sends 'next' instead of opening another window. Only a page left on an ended
 // session gets auto: true and moves; the others (and the hangar) are offered a link.
-var openMode = 'first-task', offer = null;
+var openMode = 'first-task', offer = null, noKeyShown = false;
 function renderNotice() {
   var html = '';
-  if (offer) html = 'NEW SESSION · ' + esc((offer.project || 'SESSION').toUpperCase() + ' — ' + Core.trunc(offer.label || offer.id, 50)) +
+  if (noKeyShown) html = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit.';
+  else if (offer) html = 'NEW SESSION · ' + esc((offer.project || 'SESSION').toUpperCase() + ' — ' + Core.trunc(offer.label || offer.id, 50)) +
     ' <a class="btn" href="/s/' + encodeURIComponent(offer.id) + '">FOLLOW IT →</a><button class="btn" id="notice-x" title="Dismiss">✕</button>';
   else if (!demo && !hangarMode && st.meta.status === 'ended') html = 'SESSION ENDED · ' + (openMode === 'never' ? 'You can close this window.' : 'This window switches to your next session.');
   var n = $('notice'); put(n, html); n.style.display = html ? 'flex' : 'none';
@@ -738,6 +744,25 @@ window.addEventListener('pagehide', function () { if (es) es.close(); if (hangar
 window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
 
 /* ---------- live mode ---------- */
+/* page-key:start */
+// The key for the read routes (#50): the #k= of the link the cockpit opens, saved for later visits
+// (a bookmark, a hangar card) and dropped from the address bar. null when this browser never got one.
+function pageKey() {
+  var m = /^#k=([0-9a-f]{64})$/.exec(location.hash), k = null;
+  try { if (m) localStorage.setItem('cockpit-key', m[1]); k = localStorage.getItem('cockpit-key'); } catch (e) {}
+  if (m) { k = m[1]; history.replaceState(null, '', location.pathname + location.search); }
+  return /^[0-9a-f]{64}$/.test(k || '') ? k : null;
+}
+/* page-key:end */
+var key = null;
+// No key, or a key the server refuses: say how to get one and open no stream.
+function noKey() {
+  if (es) { es.close(); es = null; }
+  if (hangarSrc) { hangarSrc.close(); hangarSrc = null; }
+  noKeyShown = true; setLink('warn', 'No key'); renderNotice();
+}
+// A stream the server refused stays closed (EventSource never retries a 403): ask why.
+function checkKey(src) { if (src.readyState === 2) fetch('/api/sessions?k=' + key).then(function (r) { if (r.status === 403) noKey(); }).catch(function () {}); }
 /* team-footer:start */
 // Team board status (opt-in): nothing when publishing is off. textContent only; host and result come from config and the board.
 function showTeam(t) {
@@ -748,7 +773,7 @@ function setLink(cls, title) { var l = $('link'); l.className = 'lamp ' + cls; l
 function connectSession(id) {
   sessionId = id;
   if (es) es.close();
-  es = new EventSource('/api/s/' + encodeURIComponent(id) + '/stream');
+  es = new EventSource('/api/s/' + encodeURIComponent(id) + '/stream?k=' + key);
   es.addEventListener('init', function (m) {
     var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false; openMode = d.open || openMode;
     coreOpts = d.opts; showTeam(d.team);
@@ -759,7 +784,7 @@ function connectSession(id) {
   es.addEventListener('team', function (m) { showTeam(JSON.parse(m.data)); });
   es.addEventListener('focus', function () { sel = null; dirty = true; });
   es.addEventListener('next', function (m) { onNext(m, true); });
-  es.onerror = function () { setLink('warn pulse', 'Reconnecting…'); };
+  es.onerror = function () { setLink('warn pulse', 'Reconnecting…'); checkKey(this); };
   es.onopen = function () { setLink('ok', 'Live link to Claude Code'); };
 }
 function fillPicker(list) {
@@ -793,9 +818,9 @@ function hangar() {
   $('picker-cell').style.display = 'none';
   $('mission-name').textContent = 'Hangar — all Claude Code sessions';
   var h = $('hangar'); h.style.display = 'grid';
-  var src = hangarSrc = new EventSource('/api/stream');
+  var src = hangarSrc = new EventSource('/api/stream?k=' + key);
   src.onopen = function () { setLink('ok', 'Live'); };
-  src.onerror = function () { setLink('warn pulse', 'Reconnecting…'); };
+  src.onerror = function () { setLink('warn pulse', 'Reconnecting…'); checkKey(src); };
   src.addEventListener('next', function (m) { onNext(m, false); });
   src.addEventListener('team', function (m) { showTeam(JSON.parse(m.data)); });
   src.addEventListener('sessions', function (m) {
@@ -860,17 +885,26 @@ function startReplay() {
 function boot() {
   Launch.boot();
   if (/[?&]demo\b/.test(location.search) || !/^https?:$/.test(location.protocol) || !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) return startDemo();
+  key = pageKey();
   var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   var to = setTimeout(function () { if (ctl) ctl.abort(); }, 1500);
   fetch('/api/health', ctl ? { signal: ctl.signal } : {}).then(function (r) { return r.json(); }).then(function (h) {
     clearTimeout(to);
     if (!h || h.app !== 'mission-cockpit') throw new Error('not cockpit');
-    var m = /^\/s\/([^/]+)/.exec(location.pathname);
-    if (!m) return hangar();
-    connectSession(decodeURIComponent(m[1]));
-    function loadPicker() { fetch('/api/sessions').then(function (r) { return r.json(); }).then(fillPicker).catch(function () {}); }
-    loadPicker(); setInterval(function () { if (!document.hidden) loadPicker(); }, 15000);
-  }).catch(function () { clearTimeout(to); startDemo(); });
+    var vl = Core.versionLink(h.version), ve = document.getElementById('ver');
+    if (vl && ve) { var va = document.createElement('a'); va.textContent = vl.text; va.href = vl.href; va.target = '_blank'; va.rel = 'noopener'; ve.textContent = ' · '; ve.appendChild(va); }
+    if (!key) return noKey();
+    // The session list first: a key the server refuses shows the notice before any stream opens.
+    function loadPicker() { return fetch('/api/sessions?k=' + key).then(function (r) { if (r.status === 403) { noKey(); return null; } return r.json(); }); }
+    return loadPicker().then(function (list) {
+      if (!list) return;
+      var m = /^\/s\/([^/]+)/.exec(location.pathname);
+      if (!m) return hangar();
+      connectSession(decodeURIComponent(m[1]));
+      fillPicker(list);
+      var poll = setInterval(function () { if (noKeyShown) return clearInterval(poll); if (!document.hidden) loadPicker().then(function (l) { if (l) fillPicker(l); }).catch(function () {}); }, 15000);
+    });
+  }).catch(function () { clearTimeout(to); if (!es && !hangarSrc && !noKeyShown) startDemo(); });
 }
 boot();
 requestAnimationFrame(frame);

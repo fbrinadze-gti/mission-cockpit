@@ -2,6 +2,31 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.7.0] - 2026-12-11
+
+### Added
+- **Team board (#11), opt-in.** A cockpit can share an allowlisted summary of its missions with a board your team hosts, so project managers, product owners, executives and QA can see who is working on which project and catch two people on the same one. It is off until `team.url`, `team.name` and `team.postToken` are set in `~/.claude/cockpit/config.json`. The board shows projects first, with an amber callout when 2 or more people are active on one project and a red one when they are on the same branch too (a folder-name match never goes red). Clicking a person opens their mission's Flight Plan, read-only. The cockpit footer shows **Sharing with** the board's host and the last result while sharing is on. Setup guide: `docs/team-board.md` (a VM with a certificate, Cloudflare Tunnel, Tailscale Funnel).
+- **`cli.js team-board`** to run a board: `init`, `add <name>`, `remove <name>`, `rotate view`, `rotate master`, `show` and `serve` (`--port`, `--host`, `--cert`, `--key`, `--trust-proxy`, `--public-host`, `--file`).
+- **Per-member keys.** The host issues each member their own `postToken` with `team-board add <name>`; `remove <name>` revokes one member without affecting the others, and nobody can post as someone else.
+- **Share link.** Viewers open `https://<board>/#k=<view token>`. The token is in the URL fragment, so servers, proxies and logs never see it; rotating the view token revokes every old link.
+- **`web/gantt.js`**, one Flight Plan renderer (TASKS and AGENTS views) shared by the cockpit page and the board page.
+- **`npm run demo -- --team`** starts a local board with two simulated members on the same project and branch, so the overlap callout shows.
+- **Board preview** on the live demo site at `board.html#demo`, with sample data and no network.
+- `shareLabels: false` replaces mission labels and task subjects with "Mission N" and "Task #N" and drops the branch name; the same-branch callout still works through a branch hash.
+
+### Changed
+- **Re-architecture, no change for local users.** The server is split by job: `scripts/sessions.js` (session state, saving and retention), `scripts/gitremote.js` (project id from the git remote), `scripts/team.js` (the publisher) and `scripts/board.js` (the board server). The Flight Plan renderer moved out of `index.html` into `web/gantt.js`. The cockpit page, REPLAY and saved sessions from 1.6.x behave as before.
+- The local server serves its static files (`core.js`, `gantt.js`, `index.html`) by basename from a fixed list.
+- The privacy rule now reads: "Nothing leaves the machine unless you turn on a feature that says it will." With no `team` setting the cockpit makes no outbound request.
+
+### Security
+- Team settings come only from the user-level `config.json`, never from environment variables or a repo's `.claude/settings.json`; environment variables can only tighten (`COCKPIT_TEAM=off`, `COCKPIT_TEAM_SHARE_LABELS=0`).
+- Posts are signed with each member's key (HMAC-SHA256 over the method, path, timestamp and body hash) and rejected if the clock is more than 120 seconds off or the signature was already used. The token itself is never sent.
+- The cockpit refuses to publish to `http://` unless the host is a literal loopback address, verifies certificates, has no setting to turn verification off, refuses to start with `NODE_TLS_REJECT_UNAUTHORIZED=0`, never follows redirects and never reads the board's response body. The board refuses to bind a non-loopback address without a certificate.
+- A scrubber drops any label, subject, branch or project name that looks like a path, URL, email address or secret, and cuts text at 80 characters.
+- The board page is served with a strict Content-Security-Policy, `nosniff` and `no-referrer`; every value is escaped before it is shown. The view token travels in a request header, never in a query string, and the view and post tokens can't stand in for each other.
+- Request-size caps, per-IP and per-member rate limits, and server timeouts on the board.
+
 ## [1.6.1] - 2026-12-11
 
 ### Fixed

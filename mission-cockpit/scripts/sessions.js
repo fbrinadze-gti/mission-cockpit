@@ -1,0 +1,158 @@
+// The cockpit's session store: intake, the saved logs, the duration history (moved out of server.js in
+// v1.7.0). The server owns HTTP and the pages; the team publisher subscribes with onChange.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+function create({ cfg, Core, History }) {
+  const sessions = new Map(); // id -> {id, events, state, clients:Set, openedAt}
+  const listeners = [];
+
+  function newSession(id) {
+    const s = { id, events: [], state: Core.createState(cfg.coreOpts), clients: new Set(), openedAt: 0, saveTimer: null };
+    sessions.set(id, s);
+    return s;
+  }
+
+  // History loads after the port opens (#36), so a session asked for early is loaded from its file
+  // first. Otherwise a new event would start an empty log that replaces the saved one on the next save.
+  function find(id) { return sessions.get(id) || loadFile(cfg.sessionFile(id)); }
+  function get(id) { return find(id) || newSession(id); }
+
+  function info(s) {
+    const st = s.state;
+    const sum = Core.summary(st);
+    const mission = st.missions[st.missions.length - 1];
+    return { id: s.id, label: (mission && mission.label) || st.meta.label, project: st.meta.project, branch: st.meta.branch,
+      started: st.meta.started, last: st.meta.last, status: Core.statusAt(st, Date.now()), mission: st.mission, watching: s.clients.size, ...sum };
+  }
+
+  function list() {
+    return [...sessions.values()].filter(s => s.events.length).map(info).sort((a, b) => (b.last || 0) - (a.last || 0));
+  }
+  // Sessions with activity in the last 24 hours: what the team publisher shares.
+  function all(now = Date.now()) {
+    return [...sessions.values()].filter(s => s.events.length && (s.state.meta.last || 0) >= now - 864e5);
+  }
+
+  // Written at most a second after a change, so a session that never goes quiet is still saved.
+  function save(s) {
+    if (s.saveTimer) return;
+    s.saveTimer = setTimeout(() => {
+      s.saveTimer = null;
+      fs.writeFile(cfg.sessionFile(s.id), JSON.stringify({ id: s.id, events: s.events }), () => {});
+    }, 1000);
+  }
+
+  // Replay one saved session into memory; a file past the retention window is deleted instead.
+  // Returns the session, or undefined when there's none to load.
+  function loadFile(p, cutoff = Date.now() - cfg.retentionDays * 864e5) {
+    try {
+      if (fs.statSync(p).mtimeMs < cutoff) { fs.unlinkSync(p); return; }
+      const data = JSON.parse(fs.readFileSync(p, 'utf8'));
+      if (sessions.has(data.id)) return sessions.get(data.id);
+      const s = newSession(data.id);
+      for (const ev of data.events) { s.events.push(ev); Core.apply(s.state, ev); }
+      return s;
+    } catch (e) {
+      if (e.code !== 'ENOENT') console.error(new Date().toISOString(), 'skipped unreadable session file', p, e.message);
+    }
+  }
+
+  // Once the port is open, load the rest of the saved sessions one file per turn of the event loop,
+  // so the event that started the server and any open page are served meanwhile (#36).
+  function loadAll(done) {
+    const cutoff = Date.now() - cfg.retentionDays * 864e5;
+    const files = fs.readdirSync(cfg.sessionsDir).filter(f => f.endsWith('.json'));
+    (function next() {
+      const f = files.shift();
+      if (!f) return done && done();
+      if (!sessions.has(f.slice(0, -5))) loadFile(path.join(cfg.sessionsDir, f), cutoff); // skip one loaded on demand
+      setImmediate(next);
+    })();
+  }
+
+  const KINDS = new Set(Core.KINDS);
+  const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks', 'agents']);
+
+  // Keep scalar fields; keep arrays only where an event carries a list (items are flat objects of strings/numbers).
+  function clean(ev) {
+    if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return null;
+    if (typeof ev.sid !== 'string' || !KINDS.has(ev.kind)) return null;
+    const out = {};
+    for (const [k, v] of Object.entries(ev)) {
+      if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) out[k] = v;
+      else if (LISTS.has(k) && Array.isArray(v)) {
+        out[k] = v.filter(x => typeof x === 'string' || (x && typeof x === 'object' && !Array.isArray(x)))
+          .map(x => typeof x === 'string' ? x : Object.fromEntries(Object.entries(x).filter(([, y]) => y === null || typeof y === 'string' || (typeof y === 'number' && isFinite(y)))));
+      }
+    }
+    return out;
+  }
+
+  // Store an event, apply it, tell the listeners (the pages' streams, the publisher) and save the log.
+  function record(s, ev) {
+    ev.t = ev.t || Date.now();
+    s.events.push(ev);
+    Core.apply(s.state, ev);
+    if (s.events.length > 20000) {
+      // Keep every task/agent event; thin out the oldest tool events.
+      let drop = 5000;
+      s.events = s.events.filter(e => !((e.kind === 'tool' || e.kind === 'tool_start') && drop-- > 0));
+    }
+    for (const fn of listeners) fn(s, ev);
+    save(s);
+  }
+
+  // The history's project: the folder name plus a short hash of its full path, so two repos that
+  // share a folder name keep separate histories, and the path itself is never stored.
+  function historyProject(st) {
+    if (!st.meta.project) return null;
+    return st.meta.cwd ? st.meta.project + '#' + crypto.createHash('sha256').update(st.meta.cwd).digest('hex').slice(0, 8) : st.meta.project;
+  }
+
+  // Completed tasks go to the duration history (#15): durations only.
+  function remember(s, finished, t) {
+    const project = historyProject(s.state);
+    if (!cfg.history || !finished.length || !project) return;
+    let hist = History.load(cfg.historyFile);
+    if (!hist) { console.error('cockpit: history.json could not be read; not overwriting it'); return; }
+    for (const f of finished) hist = History.add(hist, { t, project, agent: f.agent, ms: f.ms }, Date.now(), cfg.historyDays);
+    try { History.save(cfg.historyFile, hist); } catch (e) { console.error('cockpit: history not saved: ' + e.message); }
+  }
+
+  // One hook event: clean it, record it with the history prior and the default budget around it.
+  // Returns null for a malformed event, else { s, before (the mission before it), budget (a crossing to report) }.
+  function handle(raw) {
+    const ev = clean(raw);
+    if (!ev) return null;
+    const s = get(ev.sid);
+    const before = s.state.mission;
+    // The session's first mission forecasts from this project's history (#15). Recorded just before
+    // the event that can start it, so even a todo list that starts a task at once uses it, and in the
+    // session's log, so a replay forecasts as the live page did.
+    if (before === 0 && (ev.kind === 'task_create' || ev.kind === 'todo_write') && cfg.history && historyProject(s.state) && !s.state.prior) {
+      const hist = History.load(cfg.historyFile);
+      const durations = hist && History.prior(hist, historyProject(s.state));
+      if (durations) record(s, { sid: s.id, kind: 'prior', durations, t: ev.t });
+    }
+    record(s, ev);
+    remember(s, s.state.finished, ev.t);
+    // A turn's usage that pushes the mission past the heads-up or the limit: the Stop hook prints
+    // this in Claude Code, so it says so once per crossing. A budget lowered from the page doesn't.
+    const rise = ev.kind === 'usage' && s.state.rise;
+    const budget = rise ? { ...rise, text: 'Cockpit: ' + Core.budgetNote(s.state, rise.mission) + '.' } : undefined;
+    // A new mission starts with the default budget from the settings, if there is one (#16).
+    const { missionCost, missionTokens } = cfg.budget;
+    if (s.state.mission > before && (missionCost || missionTokens)) {
+      record(s, { sid: s.id, kind: 'budget', mission: s.state.mission, cost: missionCost, tokens: missionTokens, source: 'default', t: ev.t });
+    }
+    return { s, before, budget };
+  }
+
+  return { get, find, info, list, all, record, handle, loadAll, size: () => sessions.size, values: () => sessions.values(),
+    onChange: fn => { listeners.push(fn); } };
+}
+
+module.exports = { create };

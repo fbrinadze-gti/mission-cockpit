@@ -1,0 +1,36 @@
+'use strict';
+// The session store split out of server.js (v1.7.0): the publisher subscribes to it with onChange.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Core = require('../mission-cockpit/web/core.js');
+const History = require('../mission-cockpit/scripts/history.js');
+const Sessions = require('../mission-cockpit/scripts/sessions.js');
+
+const B = 1e6;
+function store() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-sess-'));
+  const cfg = { sessionsDir: dir, sessionFile: id => path.join(dir, id + '.json'), coreOpts: {}, retentionDays: 14,
+    history: false, historyFile: path.join(dir, 'history.json'), historyDays: 90, budget: {} };
+  return Sessions.create({ cfg, Core, History });
+}
+
+test('onChange fires once per recorded event, with the session', () => {
+  const S = store(), seen = [];
+  S.onChange((s, ev) => seen.push([s.id, ev.kind]));
+  S.handle({ sid: 'a', kind: 'session_start', cwd: '/w/p', t: B });
+  S.handle({ sid: 'a', kind: 'prompt', text: 'hi', t: B + 1 });
+  assert.equal(S.handle({ sid: 'a', kind: 'nope' }), null);
+  assert.deepEqual(seen, [['a', 'session_start'], ['a', 'prompt']]);
+  assert.equal(S.get('a').events.length, 2);
+});
+
+test('all() lists sessions from the last 24 h', () => {
+  const S = store(), now = Date.now();
+  S.handle({ sid: 'old', kind: 'session_start', t: now - 25 * 3600e3 });
+  S.handle({ sid: 'new', kind: 'session_start', t: now - 3600e3 });
+  assert.deepEqual(S.all(now).map(s => s.id), ['new']);
+  assert.deepEqual(S.list().map(x => x.id).sort(), ['new', 'old']);
+});

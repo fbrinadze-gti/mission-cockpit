@@ -526,3 +526,21 @@ test('footer: "Sharing with <host>" and the last result, by textContent; nothing
   for (const off of [{ on: false }, { on: false, last: 'tls', host: 'h' }, undefined, null]) { el.textContent = 'x'; ctx.showTeam(off); assert.equal(el.textContent, ''); }
   assert.match(html, /d\.team/); assert.match(html, /addEventListener\('team'/);
 });
+
+test('#48: shareLabels off hashes a local folder name; labels on keeps it', async () => {
+  const localGit = { projectFor: () => 'local:secret-client' };
+  const sendOnce = async (member, shareLabels) => {
+    const sent = [], clock = clockFake();
+    const h = Team.start({ cfg: cfgOf({ ...good, name: member, shareLabels }), sessions: fakeSessions([session()]), Core, gitremote: localGit, timers: clock,
+      request: async (u, o) => { sent.push(o.body); return { status: 200 }; } });
+    await clock.advance(10e3); h.stop();
+    assert.equal(sent.length >= 1, true);
+    return sent[0];
+  };
+  const a = await sendOnce('Ana', false), b = await sendOnce('Bob', false);
+  assert.ok(!a.includes('secret-client'));
+  const pa = JSON.parse(a).sessions[0].project, pb = JSON.parse(b).sessions[0].project;
+  assert.match(pa, /^local:[0-9a-f]{16}$/);
+  assert.equal(pa, pb);
+  assert.ok(JSON.parse(await sendOnce('Ana', true)).sessions[0].project === 'local:secret-client');
+});

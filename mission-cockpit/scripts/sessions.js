@@ -45,6 +45,14 @@ function create({ cfg, Core, History }) {
     }, 1000);
   }
 
+  // The server's own 'prior' event (#15) is not in clean()'s allowlist, so a hook can't post one; a saved one
+  // is kept on reload with only its finite-number durations, or the history forecast is lost on restart.
+  function savedPrior(ev) {
+    const d = ev.durations;
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+    return { sid: ev.sid, kind: 'prior', t: ev.t, durations: Object.fromEntries(Object.entries(d).filter(([, v]) => typeof v === 'number' && isFinite(v))) };
+  }
+
   // Replay one saved session into memory; a file past the retention window is deleted instead.
   // Returns the session, or undefined when there's none to load.
   function loadFile(p, cutoff = Date.now() - cfg.retentionDays * 864e5) {
@@ -57,7 +65,7 @@ function create({ cfg, Core, History }) {
       if (sessions.has(id)) return sessions.get(id);
       const s = newSession(id);
       for (const raw of data.events) {
-        const ev = clean(raw);
+        const ev = raw && raw.kind === 'prior' ? savedPrior(raw) : clean(raw);
         if (ev) { ev.sid = id; s.events.push(ev); Core.apply(s.state, ev); }
       }
       return s;

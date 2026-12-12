@@ -61,3 +61,12 @@ test('saved events replay through the same filter as live ones (#45)', () => {
   assert.equal(s.events[0].evil, undefined);
   assert.equal(s.events[0].ok, 1);
 });
+
+test('a saved prior event survives a reload; a hook cannot post one (#45)', () => {
+  const S = storeWithFile('abc', { id: 'abc', events: [
+    { sid: 'abc', kind: 'prior', t: B, durations: { '*': 5000, general: 7000, bad: 'x' } },
+    { sid: 'abc', kind: 'session_start', t: B + 1 }] });
+  const s = S.find('abc');
+  assert.deepEqual(s.state.prior, { '*': 5000, general: 7000 });
+  assert.equal(S.handle({ sid: 'zzz', kind: 'prior', durations: { '*': 1 } }), null);
+});

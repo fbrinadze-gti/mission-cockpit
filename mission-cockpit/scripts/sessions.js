@@ -21,13 +21,11 @@ function create({ cfg, Core, History }) {
   function get(id) { return find(id) || newSession(id); }
 
   function info(s) {
-    const st = s.state, now = Date.now();
-    const sum = Core.summary(st, null, now);
+    const st = s.state;
+    const sum = Core.summary(st);
     const mission = st.missions[st.missions.length - 1];
-    // cwd and eta let the VS Code panel find its workspace's session and show the ETA (#20).
-    return { id: s.id, label: (mission && mission.label) || st.meta.label, project: st.meta.project, cwd: st.meta.cwd, branch: st.meta.branch,
-      started: st.meta.started, last: st.meta.last, status: Core.statusAt(st, now), mission: st.mission, watching: s.clients.size,
-      eta: Core.forecast(st, st.mission, now).eta, ...sum };
+    return { id: s.id, label: (mission && mission.label) || st.meta.label, project: st.meta.project, branch: st.meta.branch,
+      started: st.meta.started, last: st.meta.last, status: Core.statusAt(st, Date.now()), mission: st.mission, watching: s.clients.size, ...sum };
   }
 
   function list() {

@@ -136,10 +136,6 @@ claude --plugin-dir ./mission-cockpit   # one-off session with the plugin loaded
 
 </details>
 
-### In VS Code
-
-Run Claude Code inside VS Code? The **Mission Cockpit** extension (in [`vscode/`](vscode/README.md)) shows the cockpit in an editor panel beside your code instead of a browser tab, and puts running agents and the ETA in the status bar. It follows the session started in the open workspace, and also works in WSL and over Remote-SSH. The plugin above is still what records the work.
-
 ## How it works
 
 ```mermaid

@@ -39,7 +39,13 @@ async function ensureServer() {
 function readEvents(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')).events; } catch (_) { return null; }
 }
-const { samePath } = cfg;
+function samePath(a, b) {
+  const norm = p => {
+    try { p = fs.realpathSync(p); } catch (_) { p = path.resolve(p); } // a folder that's gone still compares by name
+    return process.platform === 'win32' ? p.toLowerCase() : p;
+  };
+  return !!a && norm(a) === norm(b);
+}
 
 // Print a mission as Markdown for a PR body. Reads saved sessions from disk, so no server is needed.
 // With no id: the newest session started in this folder, else the newest session.

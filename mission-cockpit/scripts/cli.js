@@ -93,10 +93,10 @@ async function main() {
   const h = await ensureServer();
   if (cmd === 'status') {
     const list = await call('GET', '/api/sessions');
-    console.log(`Cockpit v${h.version} running at ${cfg.pageUrl()}  (auto-open: ${h.open})`);
+    console.log(`Cockpit v${h.version} running at ${cfg.pageUrl(null, auth)}  (auto-open: ${h.open})`);
     if (!list.length) console.log('No sessions yet.');
     for (const s of list.slice(0, 10)) {
-      console.log(`- ${s.status.padEnd(6)} ${s.project || '?'}  ${s.done}/${s.total} tasks, ${s.agentsActive} agents active  ${cfg.pageUrl(s.id)}\n    ${s.label || ''}`);
+      console.log(`- ${s.status.padEnd(6)} ${s.project || '?'}  ${s.done}/${s.total} tasks, ${s.agentsActive} agents active  ${cfg.pageUrl(s.id, auth)}\n    ${s.label || ''}`);
     }
     return;
   }
@@ -125,7 +125,7 @@ async function main() {
       return;
     }
     const sid = 'demo-' + Date.now().toString(36);
-    console.log('Playing a demo session: ' + cfg.pageUrl(sid));
+    console.log('Playing a demo session: ' + cfg.pageUrl(sid, auth));
     await call('POST', '/api/open/' + sid + '?force=1'); // no events yet, so the session is idle
     for (const [delay, ev] of Core.demoScript()) {
       await sleep(delay);

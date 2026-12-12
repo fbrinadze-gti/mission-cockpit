@@ -101,3 +101,42 @@ test('cockpit and board style their scrollbars with the theme variables (#43)', 
     assert.match(text, /::-webkit-scrollbar-thumb/, name);
   }
 });
+
+// ---- the key for the read routes (#50) ----
+function keyPage(hash, stored) {
+  const src = (/\/\* page-key:start \*\/([\s\S]*?)\/\* page-key:end \*\//.exec(html) || [])[1];
+  assert.ok(src, 'page-key block');
+  const store = stored === undefined ? {} : { 'cockpit-key': stored }, urls = [];
+  const ctx = {
+    location: { hash, pathname: '/s/abc', search: '?x=1' },
+    localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+    history: { replaceState: (s, t, u) => urls.push(u) }
+  };
+  require('vm').createContext(ctx); require('vm').runInContext(src, ctx);
+  return { key: ctx.pageKey(), store, urls };
+}
+const K1 = 'a'.repeat(64), K2 = 'b'.repeat(64);
+
+test('the page takes its key from #k=, saves it and drops the fragment (#50)', () => {
+  const r = keyPage('#k=' + K1, K2);
+  assert.equal(r.key, K1);
+  assert.equal(r.store['cockpit-key'], K1);
+  assert.deepEqual(r.urls, ['/s/abc?x=1']);
+});
+
+test('without #k= the page uses the saved key, and only a 64-hex one (#50)', () => {
+  assert.deepEqual([keyPage('', K2).key, keyPage('', K2).urls.length], [K2, 0]);
+  assert.equal(keyPage('').key, null);
+  assert.equal(keyPage('', 'nope').key, null);
+  const bad = keyPage('#k=abc');
+  assert.deepEqual([bad.key, bad.store['cockpit-key'], bad.urls.length], [null, undefined, 0]);
+});
+
+test('the page sends the key on every read and shows the notice without one (#50)', () => {
+  assert.match(html, /new EventSource\('\/api\/s\/' \+ encodeURIComponent\(id\) \+ '\/stream\?k=' \+ key\)/);
+  assert.match(html, /new EventSource\('\/api\/stream\?k=' \+ key\)/);
+  assert.equal((html.match(/fetch\('\/api\/sessions\?k=' \+ key\)/g) || []).length, (html.match(/fetch\('\/api\/sessions/g) || []).length);
+  assert.ok(html.includes('This tab has no key for the cockpit. Open it from Claude Code with /cockpit.'));
+  // The Pages demo returns before any of this: no key is read or needed there.
+  assert.match(html, /\|\| !\/\^\(127[^\n]*return startDemo\(\);\r?\n  key = pageKey\(\);/, 'demo path first');
+});

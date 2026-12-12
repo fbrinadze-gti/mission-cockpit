@@ -99,6 +99,65 @@ test('health answers a nonce with HMAC(token, nonce)', async () => {
   assert.equal(JSON.parse((await req('GET', '/api/health')).body).proof, undefined);
 });
 
+// ---- the read routes need the token (#50) ----
+// The status of a GET, without waiting for the body (the streams never end).
+function statusOf(p, headers = {}, port = PORT) {
+  return new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: p, headers }, res => { resolve(res.statusCode); res.destroy(); }).on('error', reject);
+  });
+}
+// Starts a server on dir, waits for its token file, and returns { port, token, stop }.
+async function serverOn(dir) {
+  const port = 48900 + Math.floor(Math.random() * 90);
+  const srv = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(port), COCKPIT_DIR: dir }, stdio: 'ignore' });
+  for (let i = 0; i < 60; i++) {
+    try { await req('GET', '/api/health', null, {}, port); break; } catch (_) { await sleep(100); }
+  }
+  return { port, token: fs.readFileSync(path.join(dir, 'token'), 'utf8'), async stop() {
+    srv.kill(); await new Promise(r => srv.exitCode !== null ? r() : srv.on('exit', r));
+  } };
+}
+
+test('the read routes refuse a request without the token (#50)', async () => {
+  for (const p of ['/api/sessions', '/api/stream', '/api/s/k/stream']) {
+    const r = await req('GET', p);
+    assert.equal(r.status, 403, p);
+    assert.deepEqual(JSON.parse(r.body), { ok: false }, p);
+    assert.equal(await statusOf(p + '?k=' + 'f'.repeat(64)), 403, p + ' with a wrong key');
+    assert.equal(await statusOf(p, { 'x-cockpit': '1' }), 403, p + ' with a wrong header');
+    assert.equal(await statusOf(p + '?k=' + TOKEN), 200, p + ' with ?k=');
+    assert.equal(await statusOf(p, { 'x-cockpit': TOKEN }), 200, p + ' with the header');
+  }
+  assert.equal(await statusOf('/api/health'), 200, 'health stays open');
+  assert.equal(await statusOf('/'), 200, 'the page stays open');
+});
+
+test('the page link a hook gets carries the key (#50)', async () => {
+  const r = JSON.parse((await req('POST', '/api/event', { sid: 'kurl', kind: 'prompt', text: 'hi' }, { 'x-cockpit': TOKEN })).body);
+  assert.ok(r.url.endsWith('/s/kurl#k=' + TOKEN), r.url);
+});
+
+test('a restarted server keeps its token, so an open page reconnects (#50)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-tok-'));
+  try {
+    const a = await serverOn(dir);
+    assert.match(a.token, /^[0-9a-f]{64}$/);
+    await a.stop();
+    const b = await serverOn(dir);
+    try {
+      assert.equal(b.token, a.token, 'same token after a restart');
+      assert.equal(await statusOf('/api/sessions?k=' + a.token, {}, b.port), 200, 'the old key still works');
+    } finally { await b.stop(); }
+    // A token file that is not a 64-hex token is never reused.
+    fs.writeFileSync(path.join(dir, 'token'), 'short');
+    const c = await serverOn(dir);
+    try {
+      assert.match(c.token, /^[0-9a-f]{64}$/);
+      assert.equal(await statusOf('/api/sessions?k=short', {}, c.port), 403);
+    } finally { await c.stop(); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('port 80 accepts a Host without a port', () => {
   const { allowedHosts } = require('../mission-cockpit/scripts/config');
   assert.ok(allowedHosts(80).has('127.0.0.1') && allowedHosts(80).has('localhost:80'));
@@ -116,7 +175,7 @@ test('unknown event kinds are refused and nested fields dropped', async () => {
   assert.equal(JSON.parse((await req('POST', '/api/event', { sid: 'k', kind: 'evil', text: 'x' }, h)).body).ok, false);
   assert.equal(JSON.parse((await req('POST', '/api/event', { sid: 'k', kind: 'prompt', text: 'ok', extra: { a: 1 } }, h)).body).ok, true);
   const s = await new Promise(resolve => {
-    http.get({ host: '127.0.0.1', port: PORT, path: '/api/s/k/stream' }, res => {
+    http.get({ host: '127.0.0.1', port: PORT, path: '/api/s/k/stream?k=' + TOKEN }, res => {
       let d = ''; res.on('data', c => { d += c; const m = /event: init\ndata: (.*)\n/.exec(d); if (m) { res.destroy(); resolve(JSON.parse(m[1])); } });
     });
   });
@@ -136,7 +195,7 @@ test('per-agent usage keeps numbers and nulls in list items, still flat', async 
   const agents = [{ id: 'a1', desc: 'Backend', tokens: 5000, cost: 0.12 }, { id: 'a2', desc: '', tokens: 7, cost: null, nested: { x: 1 } }];
   assert.equal(JSON.parse((await req('POST', '/api/event', { sid: 'k120', kind: 'usage', input: 1, output: 1, cost: 0.2, agents }, h)).body).ok, true);
   const s = await new Promise(resolve => {
-    http.get({ host: '127.0.0.1', port: PORT, path: '/api/s/k120/stream' }, res => {
+    http.get({ host: '127.0.0.1', port: PORT, path: '/api/s/k120/stream?k=' + TOKEN }, res => {
       let d = ''; res.on('data', c => { d += c; const m = /event: init\ndata: (.*)\n/.exec(d); if (m) { res.destroy(); resolve(JSON.parse(m[1])); } });
     });
   });
@@ -173,7 +232,7 @@ test('hooks feed a session end to end and report the page opening once', async (
   // COCKPIT_NO_BROWSER means "opened" stays false; the hook must still exit cleanly and quietly.
   assert.equal(first.code, 0); assert.equal(second.out, '');
   await hook({ session_id: sid, cwd: '/tmp/proj', hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: '/tmp/proj/a.js' } }, '--activity');
-  const list = JSON.parse((await req('GET', '/api/sessions')).body);
+  const list = JSON.parse((await req('GET', '/api/sessions', null, { 'x-cockpit': TOKEN })).body);
   const s = list.find(x => x.id === sid);
   assert.ok(s, 'session listed');
   assert.equal(s.total, 2);
@@ -200,7 +259,7 @@ test('open refuses an idle session', async () => {
   const r = await openRes('/api/open/idle1');
   assert.equal(r.idle, true);
   assert.equal(r.opened, false);
-  assert.match(r.url, /\/s\/idle1$/);
+  assert.equal(r.url, 'http://127.0.0.1:' + PORT + '/s/idle1#k=' + TOKEN);
 });
 
 test('open accepts a session with work', async () => {
@@ -216,9 +275,9 @@ test('open with an unknown id is idle', async () => {
 
 // ---- reusing an open page (#24) ----
 // Holds a stream open the way a page does and collects its events by name.
-function watch(p, port = PORT) {
+function watch(p, port = PORT, key = TOKEN) {
   let raw = '', res;
-  const ready = new Promise(resolve => http.get({ host: '127.0.0.1', port, path: p }, r => {
+  const ready = new Promise(resolve => http.get({ host: '127.0.0.1', port, path: p + '?k=' + key }, r => {
     res = r; r.setEncoding('utf8');
     r.on('data', c => { raw += c; if (/event: (init|sessions)\n/.test(raw)) resolve(); });
   }));
@@ -228,7 +287,7 @@ function watch(p, port = PORT) {
 }
 async function nobodyWatching() {
   for (let i = 0; i < 40; i++) {
-    if (!JSON.parse((await req('GET', '/api/sessions')).body).some(s => s.watching)) return;
+    if (!JSON.parse((await req('GET', '/api/sessions', null, { 'x-cockpit': TOKEN })).body).some(s => s.watching)) return;
     await sleep(50);
   }
 }
@@ -473,14 +532,14 @@ test('the server listens before it loads history; an early event keeps its saved
     const token = fs.readFileSync(path.join(dir, 'token'), 'utf8');
     const r = await req('POST', '/api/event', { sid: 'x', kind: 'task_create', id: '2', subject: 'New' }, { 'x-cockpit': token }, port);
     assert.equal(r.status, 200);
-    const w = watch('/api/s/x/stream', port);
+    const w = watch('/api/s/x/stream', port, token);
     const init = (await w.until('init'))[0];
     w.close();
     assert.equal(init.events.length, 3004, 'saved history kept');
     assert.equal(init.events[0].kind, 'prompt', 'saved events first');
     assert.equal(init.events[3003].subject, 'New', 'the new event last');
     let list = [];
-    for (let i = 0; i < 100 && list.length < N; i++) { list = JSON.parse((await req('GET', '/api/sessions', null, {}, port)).body); if (list.length < N) await sleep(50); }
+    for (let i = 0; i < 100 && list.length < N; i++) { list = JSON.parse((await req('GET', '/api/sessions', null, { 'x-cockpit': token }, port)).body); if (list.length < N) await sleep(50); }
     assert.equal(list.length, N, 'every saved session loads in the background');
     assert.equal(list.find(s => s.id === 'h1').status, 'idle', 'a turn silent for an hour lists idle (#35)');
     assert.equal(list.find(s => s.id === 'x').status, 'active', 'the new event makes x active');
@@ -494,7 +553,7 @@ test('the server listens before it loads history; an early event keeps its saved
 // ---- duration history and the prior (#15) ----
 function initOf(sid, port = PORT) {
   return new Promise(resolve => {
-    http.get({ host: '127.0.0.1', port, path: '/api/s/' + sid + '/stream' }, res => {
+    http.get({ host: '127.0.0.1', port, path: '/api/s/' + sid + '/stream?k=' + TOKEN }, res => {
       let d = ''; res.on('data', c => { d += c; const m = /event: init\ndata: (.*)\n/.exec(d); if (m) { res.destroy(); resolve(JSON.parse(m[1])); } });
     });
   });

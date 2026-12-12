@@ -75,6 +75,38 @@ test('secrets are masked', () => {
   assert.equal(redact('npm test'), 'npm test');
 });
 
+test('redact masks Basic auth', () => {
+  const o = redact('Authorization: Basic dXNlcjpwYXNz');
+  assert.ok(!o.includes('dXNlcjpwYXNz') && o.includes('***'));
+});
+test('redact masks curl -u and --user passwords', () => {
+  for (const f of ['-u', '--user']) {
+    const o = redact('curl ' + f + ' alice:s3cr3t https://x');
+    assert.ok(!o.includes('s3cr3t') && o.includes('***'));
+  }
+});
+test('redact masks URL passwords but keeps the host', () => {
+  const o = redact('git clone https://bob:hunter2@example.com/r.git');
+  assert.ok(!o.includes('hunter2') && o.includes('***') && o.includes('example.com'));
+});
+test('redact masks --password in both forms', () => {
+  for (const c of ['mysql --password hunter2', 'mysql --password=hunter2']) {
+    const o = redact(c);
+    assert.ok(!o.includes('hunter2') && o.includes('***'));
+  }
+});
+test('redact masks AWS access key ids', () => {
+  const o = redact('AKIAIOSFODNN7EXAMPLE');
+  assert.ok(!o.includes('AKIAIOSFODNN7EXAMPLE') && o.includes('***'));
+});
+test('redact masks JWTs', () => {
+  const o = redact('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig_abc-123');
+  assert.ok(!o.includes('eyJ') && o.includes('***'));
+});
+test('redact leaves ordinary command text alone', () => {
+  for (const c of ['npm test -- --grep basic', 'ls -u', 'git log -u file.txt']) assert.equal(redact(c), c);
+});
+
 // ---- Claude Code events and usage ----
 test('the hook turns the new Claude Code events into cockpit events', () => {
   const perm = normalize({ ...base, hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' }, 'tasks');

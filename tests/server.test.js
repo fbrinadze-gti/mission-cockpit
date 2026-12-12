@@ -644,3 +644,22 @@ test('history: false writes no file', async () => {
     assert.equal(fs.existsSync(path.join(dir2, 'history.json')), false);
   } finally { s2.kill(); await sleep(100); fs.rmSync(dir2, { recursive: true, force: true }); }
 });
+
+test('a server whose web files are deleted exits cleanly (#11)', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-gone-'));
+  const home = path.join(root, 'home'); fs.mkdirSync(home);
+  fs.cpSync(path.join(__dirname, '..', 'mission-cockpit'), path.join(root, 'mission-cockpit'), { recursive: true });
+  const port = 47900 + Math.floor(Math.random() * 90);
+  const child = spawn(process.execPath, [path.join(root, 'mission-cockpit', 'scripts', 'server.js')], {
+    env: { ...process.env, HOME: home, USERPROFILE: home, COCKPIT_DIR: path.join(home, 'c'), COCKPIT_PORT: String(port), COCKPIT_NO_BROWSER: '1' }, stdio: 'ignore' });
+  try {
+    const exited = new Promise(r => child.on('exit', r));
+    let up = false;
+    for (let i = 0; i < 40 && !up; i++) { try { await req('GET', '/api/health', null, {}, port); up = true; } catch (_) { await sleep(100); } }
+    assert.ok(up, 'copied server did not start');
+    fs.rmSync(path.join(root, 'mission-cockpit', 'web'), { recursive: true, force: true });
+    req('GET', '/', null, {}, port).catch(() => {});
+    const code = await Promise.race([exited, sleep(5000).then(() => 'timeout')]);
+    assert.equal(code, 0);
+  } finally { child.kill(); fs.rmSync(root, { recursive: true, force: true }); }
+});

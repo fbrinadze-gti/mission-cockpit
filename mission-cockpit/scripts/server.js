@@ -157,9 +157,17 @@ function json(res, code, obj) {
   res.end(JSON.stringify(obj));
 }
 
+// A server whose own files are deleted (say, started from a removed worktree) can only 404; exit so the next hook event starts a fresh one.
+function filesGone() {
+  if (fs.existsSync(path.join(WEB, 'index.html'))) return false;
+  console.error(new Date().toISOString(), `web files are gone (${WEB}); shutting down so the next event starts a fresh server`);
+  server.close();
+  process.exit(0);
+}
+
 function serveFile(res, file, type) {
   fs.readFile(path.join(WEB, file), (err, buf) => {
-    if (err) { res.writeHead(404); return res.end('not found'); }
+    if (err) { if (err.code === 'ENOENT') filesGone(); res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' });
     res.end(buf);
   });
@@ -249,7 +257,7 @@ function writeToken() {
   fs.chmodSync(cfg.tokenFile, 0o600); // mode only applies when the file is created; on Windows the profile ACL protects it
 }
 // If the token file is deleted or replaced, hooks can't verify us and would drop every event; put it back.
-setInterval(() => { if (server.listening && cfg.readToken() !== TOKEN) writeToken(); }, 60e3).unref();
+setInterval(() => { filesGone(); if (server.listening && cfg.readToken() !== TOKEN) writeToken(); }, 60e3).unref();
 
 // Shut down after a long quiet spell with no one watching.
 setInterval(() => {

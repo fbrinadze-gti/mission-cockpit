@@ -49,7 +49,7 @@ function isOlder(a, b) {
 
 // Talking to the local server, for hook.js and cli.js.
 const host = '127.0.0.1';
-// With the token, the link carries it in the fragment (#k=), which the page saves and never sends to the server (#50).
+// With a page key, the link carries it in the fragment (#k=), which the page saves and never sends to the server (#50). The key is read-only; the master token is never put in a link.
 function pageUrl(id, token) { return `http://${host}:${port}/` + (id ? 's/' + encodeURIComponent(id) : '') + (token ? '#k=' + token : ''); }
 // A JSON request; {} when the reply isn't JSON. Connection errors reject.
 function call(method, p, body, key = '', timeout = 2000) {

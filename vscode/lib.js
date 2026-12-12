@@ -24,10 +24,15 @@ const pageKey = token => hmac(token, 'page');
 function inFolders(cwd, folders, platform = process.platform) {
   if (!cwd) return false;
   const P = platform === 'win32' ? path.win32 : path.posix;
-  const norm = p => (platform === 'win32' ? P.resolve(p).toLowerCase() : P.resolve(p));
+  // Real paths on this machine (a symlinked or junctioned workspace), as the server compares them.
+  const real = p => {
+    if (platform !== process.platform) return P.resolve(p);
+    try { return fs.realpathSync(p); } catch (e) { return P.resolve(p); } // a folder that's gone compares by name
+  };
+  const norm = p => (platform === 'win32' ? real(p).toLowerCase() : real(p));
   return folders.some(f => {
     const r = P.relative(norm(f), norm(cwd));
-    return r === '' || (!r.startsWith('..') && !P.isAbsolute(r));
+    return r === '' || (r !== '..' && !r.startsWith('..' + P.sep) && !P.isAbsolute(r));
   });
 }
 

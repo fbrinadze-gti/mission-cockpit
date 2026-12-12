@@ -47,7 +47,7 @@ function norm(p) {
 function inside(child, parent) {
   if (!child || !parent) return false;
   const r = path.relative(norm(parent), norm(child));
-  return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
+  return r === '' || (r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r)); // '..foo' is a child
 }
 
 // This plugin's version, from its manifest (always shipped with the plugin). A running server

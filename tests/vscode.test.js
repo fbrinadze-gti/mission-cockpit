@@ -34,6 +34,17 @@ test('inFolders: the folder, a subfolder or worktree; Windows ignores case', () 
   assert.ok(!L.inFolders('/W/Proj', ['/w/proj'], 'linux'));
   assert.ok(L.inFolders('c:\\Users\\me\\Proj\\sub', ['C:\\users\\me\\proj'], 'win32'));
   assert.ok(!L.inFolders(null, ['/w'], 'linux') && !L.inFolders('/w', [], 'linux'));
+  assert.ok(L.inFolders('/w/proj/..foo', ['/w/proj'], 'linux'), 'a child named ..foo');
+  assert.ok(!L.inFolders('/w', ['/w/proj'], 'linux'), 'the parent');
+});
+
+test('inFolders: a symlinked workspace matches the real path the session reports', t => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'vsx-link-'));
+  const realDir = path.join(base, 'real'), link = path.join(base, 'link');
+  fs.mkdirSync(realDir);
+  try { fs.symlinkSync(realDir, link, 'junction'); } catch (e) { fs.rmSync(base, { recursive: true, force: true }); return t.skip('no symlinks here: ' + e.code); }
+  try { assert.ok(L.inFolders(fs.realpathSync(realDir), [link])); }
+  finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
 test('pick: the newest session in the workspace, a live one before an ended one', () => {

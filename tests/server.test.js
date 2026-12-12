@@ -185,6 +185,8 @@ test('inside: a folder, or anything under it', () => {
   assert.ok(inside(path.join(root, '.claude', 'worktrees', 'x'), root));
   assert.ok(inside(root, root));
   assert.ok(!inside(path.join(DIR, 'ws', 'bc'), root));
+  assert.ok(inside(path.join(root, '..foo'), root), 'a child named ..foo');
+  assert.ok(!inside(path.join(DIR, 'ws'), root), 'the parent');
   assert.ok(!inside('', root) && !inside(root, ''));
 });
 

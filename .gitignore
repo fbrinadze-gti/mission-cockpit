@@ -4,3 +4,4 @@ Thumbs.db
 *.log
 _site/
 .claude/
+*.vsix

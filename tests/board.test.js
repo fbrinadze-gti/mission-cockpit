@@ -198,6 +198,27 @@ test('board.json is written 0600 and a world-readable one is refused (POSIX)', {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('writeSecrets leaves no temp file behind and the file reads back', () => {
+  const dir = tmp(), file = path.join(dir, 'board.json');
+  try {
+    Board.writeSecrets(file, secrets());
+    const s = secrets();
+    Board.writeSecrets(file, s);
+    assert.deepEqual(fs.readdirSync(dir).filter(f => f.endsWith('.tmp')), []);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).master, s.master);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('writeSecrets does not follow a planted symlink at the old temp name', { skip: process.platform === 'win32' }, () => {
+  const dir = tmp(), file = path.join(dir, 'board.json'), decoy = path.join(dir, 'decoy.txt');
+  try {
+    fs.writeFileSync(decoy, 'untouched');
+    fs.symlinkSync(decoy, file + '.' + process.pid + '.tmp');
+    Board.writeSecrets(file, secrets());
+    assert.equal(fs.readFileSync(decoy, 'utf8'), 'untouched');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a missing, truncated or empty board.json stops the board with a clear message', () => {
   const dir = tmp(), file = path.join(dir, 'board.json');
   try {

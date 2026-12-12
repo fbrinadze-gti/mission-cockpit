@@ -51,9 +51,15 @@ function create({ cfg, Core, History }) {
     try {
       if (fs.statSync(p).mtimeMs < cutoff) { fs.unlinkSync(p); return; }
       const data = JSON.parse(fs.readFileSync(p, 'utf8'));
-      if (sessions.has(data.id)) return sessions.get(data.id);
-      const s = newSession(data.id);
-      for (const ev of data.events) { s.events.push(ev); Core.apply(s.state, ev); }
+      // The file name is the id (a file can't claim another session's id), and each event is filtered
+      // like a live one (#45).
+      const id = path.basename(p, '.json');
+      if (sessions.has(id)) return sessions.get(id);
+      const s = newSession(id);
+      for (const raw of data.events) {
+        const ev = clean(raw);
+        if (ev) { ev.sid = id; s.events.push(ev); Core.apply(s.state, ev); }
+      }
       return s;
     } catch (e) {
       if (e.code !== 'ENOENT') console.error(new Date().toISOString(), 'skipped unreadable session file', p, e.message);

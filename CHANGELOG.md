@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## [Unreleased]
+## [1.7.0] - 2026-12-11
 
 ### Added
 - **Team board (#11), opt-in.** A cockpit can share an allowlisted summary of its missions with a board your team hosts, so project managers, product owners, executives and QA can see who is working on which project and catch two people on the same one. It is off until `team.url`, `team.name` and `team.postToken` are set in `~/.claude/cockpit/config.json`. The board shows projects first, with an amber callout when 2 or more people are active on one project and a red one when they are on the same branch too (a folder-name match never goes red). Clicking a person opens their mission's Flight Plan, read-only. The cockpit footer shows **Sharing with** the board's host and the last result while sharing is on. Setup guide: `docs/team-board.md` (a VM with a certificate, Cloudflare Tunnel, Tailscale Funnel).

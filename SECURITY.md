@@ -2,6 +2,8 @@
 
 Mission Cockpit's local cockpit runs on your machine: the server binds to `127.0.0.1`, accepts events only with a per-run token from a file only your user can read and a local `Host` (the one exception is a budget change from the cockpit page, which is checked by origin and can only set or clear a budget), proves it holds that token before the hook sends anything, and masks common secrets in shell commands before storing them.
 
+The local cockpit is meant for one person per machine. Its pages are readable by any program running on that machine without the token, so on a computer several people sign into at the same time (a remote-desktop server or a shared build box), other users could read your session pages. Requiring the token for reads is tracked in [#50](https://github.com/fbrinadze-gti/mission-cockpit/issues/50).
+
 Nothing leaves the machine unless you turn on a feature that says it will. The one such feature is the opt-in team board. With no `team` setting the cockpit makes no outbound request.
 
 ## Team board

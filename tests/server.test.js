@@ -397,9 +397,19 @@ test('an editor on another folder does not stop the browser', async () => {
     await ed.ready;
     const post = async ev => JSON.parse((await req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN })).body);
     await post({ kind: 'session_start', cwd: path.join(DIR, 'elsewhere' + t) });
+    await post({ kind: 'prompt', text: 'Elsewhere' });
     const r = await post({ kind: 'task_create', id: '1', subject: 'Elsewhere' });
-    assert.equal(r.reused, undefined, 'went to openBrowser, as with no one watching');
-    await sleep(200);
+    assert.equal(r.reused, undefined, 'went to openBrowser: the editor does not count as a page watching');
+    // With a hangar page open too, the open runs and offers it a link: proof it ran and skipped the editor.
+    const all = watch('/api/stream');
+    try {
+      await all.ready;
+      const sid2 = 'else2' + t, post2 = async ev => JSON.parse((await req('POST', '/api/event', { sid: sid2, ...ev }, { 'x-cockpit': TOKEN })).body);
+      await post2({ kind: 'session_start', cwd: path.join(DIR, 'elsewhere' + t) });
+      await post2({ kind: 'prompt', text: 'Elsewhere 2' });
+      assert.equal((await post2({ kind: 'task_create', id: '1', subject: 'Two' })).reused, 'offered');
+      assert.deepEqual((await all.until('next')).map(n => n.id), [sid2]);
+    } finally { all.close(); }
     assert.deepEqual([ed.events('reveal'), ed.events('next')], [[], []]);
   } finally {
     ed.close();

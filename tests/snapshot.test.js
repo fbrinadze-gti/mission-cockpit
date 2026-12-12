@@ -115,3 +115,9 @@ test('fromSnapshot draws the demo: 7 task rows, STALLED where stalled is true', 
   const lanes = Gantt.lanes(back, back.mission, { now: demo.events[demo.events.length - 1].t + 60e3, width: 1280, theme: 'dark' });
   assert.equal((lanes.svg.match(/class="row lane"/g) || []).length, 6, 'MAIN and five agents');
 });
+
+test('scrub removes zero-width and other invisible format characters (fuzz finding, phase 4)', () => {
+  const inv = [0x200b, 0x200c, 0x200d, 0x2060, 0x180e, 0x00ad, 0x034f, 0x2061, 0x206a, 0x2028, 0x115f, 0x3164];
+  for (const c of inv) assert.equal(Core.scrub('a' + String.fromCharCode(c) + 'b'), 'ab', 'U+' + c.toString(16));
+  assert.equal(Core.scrub('café 中文'), 'café 中文', 'ordinary letters stay');
+});

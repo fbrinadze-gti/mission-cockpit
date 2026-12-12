@@ -26,7 +26,9 @@ const rand = () => crypto.randomBytes(32).toString('hex');
 const SCHEMA = new Error('schema');
 const fail = () => { throw SCHEMA; };
 const isObj = o => o !== null && typeof o === 'object' && !Array.isArray(o);
-const STRIP = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g;
+// Control, bidi, zero-width and other invisible format characters: C0, C1, soft hyphen, joiners, Hangul
+// fillers, word joiner and invisible operators, BOM, specials. The same list as Core.scrub.
+const STRIP = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff0-\ufff8]/g;
 function obj(o, req, opt) {
   if (!isObj(o)) fail();
   for (const k of Object.keys(o)) if (!req.includes(k) && !(opt && opt.includes(k))) fail();

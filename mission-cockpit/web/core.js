@@ -929,7 +929,7 @@
   // A branch keeps its single slashes ("feat/x"); git forbids "\" and ":" in branch names anyway.
   function scrub(s, branch) {
     if (typeof s !== 'string') return null;
-    s = s.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
+    s = s.replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff0-\ufff8]/g, '').trim(); // the same list as board.js STRIP
     if (!s || /\\|:\/\/|@|[A-Za-z]:[\\/]/.test(s) || SECRET.test(s) || /[A-Za-z0-9_+=]{20,}/.test(s)) return null;
     if (branch ? /^\/|\/\/|\/$/.test(s) : s.indexOf('/') >= 0) return null;
     return s.slice(0, SNAP.text);

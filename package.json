@@ -4,7 +4,7 @@
   "license": "MIT",
   "engines": { "node": ">=18" },
   "scripts": {
-    "test": "node --test tests/core.test.js tests/hook.test.js tests/server.test.js tests/cli.test.js tests/history.test.js tests/page.test.js tests/gantt.test.js tests/sessions.test.js tests/gitremote.test.js tests/snapshot.test.js tests/boardstore.test.js tests/board.test.js tests/team.test.js tests/boardpage.test.js tests/e2e-team.test.js",
+    "test": "node --test tests/core.test.js tests/hook.test.js tests/server.test.js tests/cli.test.js tests/history.test.js tests/page.test.js tests/gantt.test.js tests/sessions.test.js tests/gitremote.test.js tests/snapshot.test.js tests/boardstore.test.js tests/board.test.js tests/team.test.js tests/boardpage.test.js tests/e2e-team.test.js tests/security.test.js tests/hidden-chars.test.js",
     "demo": "node mission-cockpit/scripts/cli.js demo",
     "start": "node mission-cockpit/scripts/cli.js open",
     "stop": "node mission-cockpit/scripts/cli.js stop"

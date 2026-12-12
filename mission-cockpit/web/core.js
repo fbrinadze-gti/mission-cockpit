@@ -1027,6 +1027,9 @@
     return st;
   }
 
-  return { scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  function versionLink(v) {
+    return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
+  }
+  return { versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

@@ -901,3 +901,8 @@ test('task ids and file paths are escaped in the PR summary (#46)', () => {
   assert.ok(row.startsWith('| 1`\\|x |'), row);
   assert.ok(md.includes('- `a\'b\\|c.js`'), md);
 });
+
+test('versionLink builds a release link only for plain semver (#42)', () => {
+  assert.deepEqual(Core.versionLink('1.7.1'), { text: 'v1.7.1', href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v1.7.1' });
+  for (const bad of ['1.7', '1.7.1"><x', null, 'demo', undefined, 171]) assert.equal(Core.versionLink(bad), null);
+});

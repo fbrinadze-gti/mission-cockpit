@@ -279,7 +279,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   <section class="panel" id="log-panel"><h2>COMMS <span>// live activity</span></h2><div id="log"></div></section>
 </main>
 <section id="hangar"></section>
-<footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><span id="team"></span><div id="demo">DEMO FEED · SIMULATED SESSION <button class="btn" id="replay">REPLAY</button></div></footer>
+<footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><span id="ver"></span><span id="team"></span><div id="demo">DEMO FEED · SIMULATED SESSION <button class="btn" id="replay">REPLAY</button></div></footer>
 <div id="tip"></div>
 <div id="notice" role="status"></div>
 
@@ -865,6 +865,8 @@ function boot() {
   fetch('/api/health', ctl ? { signal: ctl.signal } : {}).then(function (r) { return r.json(); }).then(function (h) {
     clearTimeout(to);
     if (!h || h.app !== 'mission-cockpit') throw new Error('not cockpit');
+    var vl = Core.versionLink(h.version), ve = document.getElementById('ver');
+    if (vl && ve) { var va = document.createElement('a'); va.textContent = vl.text; va.href = vl.href; va.target = '_blank'; va.rel = 'noopener'; ve.textContent = ' · '; ve.appendChild(va); }
     var m = /^\/s\/([^/]+)/.exec(location.pathname);
     if (!m) return hangar();
     connectSession(decodeURIComponent(m[1]));

@@ -1,5 +1,9 @@
 # Team board: setup guide
 
+![The team board: one card per project, with a red callout where two people work on the same branch](media/team-board.png)
+
+[Try the board demo](https://fbrinadze-gti.github.io/mission-cockpit/board.html#demo), or run it locally with `npm run demo -- --team`.
+
 The team board is an opt-in feature of Mission Cockpit. It shows, on one page, who on your team is working with Claude Code on which project right now, and warns you when two or more people are on the same project before their work collides.
 
 This guide is for the person who hosts the board. Members only need the short settings block in [Members: what goes in config.json](#members-what-goes-in-configjson).

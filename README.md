@@ -33,7 +33,7 @@ Mission Cockpit turns that into one screen you can glance at, like a flight cont
 
 <table>
 <tr>
-<td width="58%"><img src="docs/media/flight-plan.png" alt="Flight plan Gantt chart with dependency arrows"></td>
+<td width="58%"><img src="docs/media/flight-plan.png" alt="Flight plan Gantt chart with dependency arrows, plan-vs-actual ghosts and the verdict in the header"></td>
 <td>
 
 ### 🛰 Flight plan
@@ -48,6 +48,9 @@ A Gantt chart of every task on a live timeline.
 - **AGENTS view:** switch to one lane per agent, with its busy time, idle gaps, tasks and marks, and a strip showing how many agents were busy at once
 
 </td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/media/agents-view.png" alt="The AGENTS view: one lane per agent with busy time, idle gaps and marks, a busy-at-once strip, and the plan vs. actual verdict in the header"></td>
 </tr>
 <tr>
 <td><img src="docs/media/crew.png" alt="Crew panel listing sub-agents and their tasks"></td>
@@ -76,6 +79,10 @@ Press **REPLAY** on any session to play it back from the start, with quiet stret
 
 ### 👥 Team board (opt-in)
 Off by default. Turn it on and your cockpit shares a short summary of your missions with a board your team hosts, so project managers, product owners, executives and QA can see who is working on which project, and you can catch two people on the same project before their work collides. See [Team board](#team-board-opt-in).
+
+[Try the board demo](https://fbrinadze-gti.github.io/mission-cockpit/board.html#demo)
+
+<img src="docs/media/team-board.png" alt="The team board: one card per project, a red callout where two people work on the same branch, and each member's progress, ETA and blocked or waiting state">
 
 ### 📋 PR summary
 Press **COPY SUMMARY** to copy the mission as Markdown for a pull request: tasks, agents, files edited, tokens and cost. Files are listed relative to the repository; files outside the project are counted, not named, so no local paths end up in the PR.

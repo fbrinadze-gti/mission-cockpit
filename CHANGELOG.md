@@ -2,6 +2,15 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [Unreleased]
+
+### Added
+- **VS Code panel (#20).** A separate extension in `vscode/` shows the live cockpit in an editor panel and running agents with the ETA in the status bar. It follows the session started in the open workspace (or a subfolder or worktree of it), and works locally, in WSL and over Remote-SSH. While it watches a workspace, the server shows that workspace's sessions in the panel instead of opening a browser tab. Sessions in other folders open as before. The plugin keeps zero dependencies, and so does the extension.
+- The session list (`/api/sessions`, the hangar stream) carries each session's working folder (`cwd`) and its ETA.
+
+### Changed
+- The DNS-rebinding guard accepts a loopback `Host` (`127.0.0.1`, `localhost`, `[::1]`) on any port, so a forwarded port (Remote-SSH, WSL, VS Code) reaches the server. Any other host name is still refused.
+
 ## [1.7.1] - 2026-12-11
 
 ### Added

@@ -171,10 +171,40 @@ test('a restarted server keeps its token, so an open page reconnects (#50)', asy
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('port 80 accepts a Host without a port', () => {
-  const { allowedHosts } = require('../mission-cockpit/scripts/config');
-  assert.ok(allowedHosts(80).has('127.0.0.1') && allowedHosts(80).has('localhost:80'));
-  assert.ok(!allowedHosts(47777).has('localhost') && allowedHosts(47777).has('localhost:47777'));
+// A forwarded port (Remote-SSH, WSL, the VS Code panel) arrives as localhost:<other port> (#20).
+// The rebinding guard only needs a loopback name; the port adds nothing.
+test('a loopback Host is accepted on any port, any other name is not', () => {
+  const { isLoopbackHost } = require('../mission-cockpit/scripts/config');
+  for (const h of ['127.0.0.1', 'localhost:80', 'localhost:51234', '[::1]:47777', '[::1]', 'LOCALHOST:1']) assert.ok(isLoopbackHost(h), h);
+  for (const h of ['evil.example', 'evil.example:47777', '127.0.0.1.evil.test', 'localhost.evil:1', 'localhost:', 'localhost:x', '', undefined]) assert.ok(!isLoopbackHost(h), String(h));
+});
+
+test('inside: a folder, or anything under it', () => {
+  const { inside } = require('../mission-cockpit/scripts/config');
+  const root = path.join(DIR, 'ws', 'b');
+  assert.ok(inside(path.join(root, '.claude', 'worktrees', 'x'), root));
+  assert.ok(inside(root, root));
+  assert.ok(!inside(path.join(DIR, 'ws', 'bc'), root));
+  assert.ok(inside(path.join(root, '..foo'), root), 'a child named ..foo');
+  assert.ok(!inside(path.join(DIR, 'ws'), root), 'the parent');
+  assert.ok(!inside('', root) && !inside(root, ''));
+});
+
+test('a forwarded port reaches the server', async () => {
+  assert.equal((await req('GET', '/api/health', null, { host: 'localhost:' + (PORT + 1) })).status, 200);
+});
+
+test('the session list carries the working folder and the ETA', async () => {
+  const sid = 'cwd' + Date.now();
+  await hook({ session_id: sid, cwd: '/tmp/proj', hook_event_name: 'SessionStart' });
+  const get = async () => JSON.parse((await req('GET', '/api/sessions', null, { 'x-cockpit': TOKEN })).body).find(s => s.id === sid);
+  const s = await get();
+  assert.equal(s.cwd, '/tmp/proj');
+  assert.equal(s.eta, null, 'no tasks, no ETA');
+  const post = ev => req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN });
+  await post({ kind: 'task_create', id: '1', subject: 'One' });
+  await post({ kind: 'task_update', id: '1', status: 'in_progress' });
+  assert.equal(typeof (await get()).eta, 'number');
 });
 
 test('requests for another Host are refused (DNS rebinding)', async () => {
@@ -290,7 +320,7 @@ test('open with an unknown id is idle', async () => {
 // Holds a stream open the way a page does and collects its events by name.
 function watch(p, port = PORT, key = PK()) {
   let raw = '', res;
-  const ready = new Promise(resolve => http.get({ host: '127.0.0.1', port, path: p + '?k=' + key }, r => {
+  const ready = new Promise(resolve => http.get({ host: '127.0.0.1', port, path: p + (p.includes('?') ? '&' : '?') + 'k=' + key }, r => {
     res = r; r.setEncoding('utf8');
     r.on('data', c => { raw += c; if (/event: (init|sessions)\n/.test(raw)) resolve(); });
   }));
@@ -340,6 +370,51 @@ test('with only live pages open, a new feature opens no window: the pages get a 
     assert.deepEqual((await page.until('next')).map(n => [n.id, n.auto]), [['side' + t, false]]);
   } finally {
     page.close();
+    await nobodyWatching();
+  }
+});
+
+// ---- the VS Code panel (#20): an editor watching folders ----
+test('an editor watching the session\'s folder gets reveal, and no window opens', async () => {
+  const t = Date.now(), sid = 'ed' + t, ws = path.join(DIR, 'edproj' + t);
+  const ed = watch('/api/stream?cwd=' + encodeURIComponent(ws));
+  try {
+    await ed.ready;
+    for (const ev of [{ hook_event_name: 'SessionStart' }, { hook_event_name: 'UserPromptSubmit', prompt: 'Panel feature' }]) await hook({ session_id: sid, cwd: path.join(ws, 'sub'), ...ev });
+    const r = await hook({ session_id: sid, cwd: path.join(ws, 'sub'), hook_event_name: 'PostToolUse', tool_name: 'TaskCreate', tool_input: { subject: 'One' }, tool_response: 'Task #1 created' });
+    assert.match(r.out, /editor panel/);
+    assert.deepEqual((await ed.until('reveal')).map(n => [n.id, n.label]), [[sid, 'Panel feature']]);
+    assert.deepEqual(ed.events('next'), [], 'an editor is not offered links');
+    assert.ok(ed.events('sessions').some(l => l.some(s => s.id === sid)), 'the editor gets the session list');
+  } finally {
+    ed.close();
+    await nobodyWatching();
+  }
+});
+
+test('an editor on another folder does not stop the browser', async () => {
+  const t = Date.now(), sid = 'else' + t;
+  const ed = watch('/api/stream?cwd=' + encodeURIComponent(path.join(DIR, 'other' + t)));
+  try {
+    await ed.ready;
+    const post = async ev => JSON.parse((await req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN })).body);
+    await post({ kind: 'session_start', cwd: path.join(DIR, 'elsewhere' + t) });
+    await post({ kind: 'prompt', text: 'Elsewhere' });
+    const r = await post({ kind: 'task_create', id: '1', subject: 'Elsewhere' });
+    assert.equal(r.reused, undefined, 'went to openBrowser: the editor does not count as a page watching');
+    // With a hangar page open too, the open runs and offers it a link: proof it ran and skipped the editor.
+    const all = watch('/api/stream');
+    try {
+      await all.ready;
+      const sid2 = 'else2' + t, post2 = async ev => JSON.parse((await req('POST', '/api/event', { sid: sid2, ...ev }, { 'x-cockpit': TOKEN })).body);
+      await post2({ kind: 'session_start', cwd: path.join(DIR, 'elsewhere' + t) });
+      await post2({ kind: 'prompt', text: 'Elsewhere 2' });
+      assert.equal((await post2({ kind: 'task_create', id: '1', subject: 'Two' })).reused, 'offered');
+      assert.deepEqual((await all.until('next')).map(n => n.id), [sid2]);
+    } finally { all.close(); }
+    assert.deepEqual([ed.events('reveal'), ed.events('next')], [[], []]);
+  } finally {
+    ed.close();
     await nobodyWatching();
   }
 });

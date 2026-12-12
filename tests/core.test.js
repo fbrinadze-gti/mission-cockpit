@@ -893,3 +893,11 @@ test('busy time dropped past BUSY_CAP only counts in windows that cover it', () 
   const tiny = Core.busyStats(st, 'main', from, from + 1000);
   assert.ok(tiny.pct <= 100);
 });
+
+test('task ids and file paths are escaped in the PR summary (#46)', () => {
+  const md = Core.missionReport(run([task('1`|x', 'One'), status('1`|x', 'in_progress'), { kind: 'tool', name: 'Edit', file: 'a`b|c.js' }]));
+  const row = md.split('\n').find(l => l.startsWith('| 1'));
+  assert.equal(row.split(/(?<!\\)\|/).length, 7, row); // leading + 5 cells + trailing
+  assert.ok(row.startsWith('| 1`\\|x |'), row);
+  assert.ok(md.includes('- `a\'b\\|c.js`'), md);
+});

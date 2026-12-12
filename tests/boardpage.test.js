@@ -219,3 +219,43 @@ test('board-page.js never reads or writes the token outside the header and stora
   assert.doesNotMatch(src, /\?k=|\?view=|[^-]token=/);
   assert.doesNotMatch(src, /console\.(log|info|warn|error)/);
 });
+
+// ---- GitHub Pages copy never remembers tokens (#47) ----
+test('isPages matches only github.io hosts', () => {
+  assert.equal(Page.isPages('x.github.io'), true);
+  assert.equal(Page.isPages('X.GitHub.IO'), true);
+  assert.equal(Page.isPages('board.example.com'), false);
+  assert.equal(Page.isPages(undefined), false);
+});
+
+test('on Pages a saved localStorage token is ignored, nothing is remembered, no Remember box', async () => {
+  const env = makeEnv('', []);
+  env.location.hostname = 'x.github.io';
+  env.localStorage.setItem('cockpit-board-token', TOKEN);
+  const writes = [];
+  const set = env.localStorage.setItem; env.localStorage.setItem = (k, v) => { writes.push(k); set(k, v); };
+  await Page.start(env).first;
+  assert.equal(env.requests.length, 0);
+  assert.match(env.el('app').innerHTML, /type="password"/);
+  assert.ok(!/id="rem"/.test(env.el('app').innerHTML));
+  assert.ok(!writes.includes('cockpit-board-token'));
+});
+
+test('on Pages a pasted link still works for the tab but is not written to localStorage', async () => {
+  const env = makeEnv('', [{ status: 200, body: board([]) }]);
+  env.location.hostname = 'x.github.io';
+  let submit;
+  env.doc.getElementById = ((orig) => (id) => { const e = orig(id); if (id === 'app') e.addEventListener = (t, f) => { if (t === 'submit') submit = f; }; return e; })(env.doc.getElementById);
+  env.el('tok').value = TOKEN;
+  Page.start(env);
+  submit({ target: { id: 'paste' }, preventDefault() {} });
+  assert.equal(env.sessionStorage.getItem('cockpit-board-token'), TOKEN);
+  assert.equal(env.localStorage.getItem('cockpit-board-token'), null);
+});
+
+test('off Pages the Remember box is there', async () => {
+  const env = makeEnv('', []);
+  env.location.hostname = 'board.example.com';
+  await Page.start(env).first;
+  assert.match(env.el('app').innerHTML, /id="rem"/);
+});

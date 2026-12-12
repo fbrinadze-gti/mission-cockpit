@@ -203,18 +203,20 @@
     }
     return null;
   }
-  function pasteHtml(msg) {
+  // The public Pages copy is shared origin-wide: never keep a token past the tab there.
+  function isPages(hostname) { return /\.github\.io$/i.test(String(hostname || '')); }
+  function pasteHtml(msg, pages) {
     return '<form id="paste" class="paste"><h2>Paste your share link</h2>' +
       '<p class="dim">Ask whoever runs the board for the link. It ends in #k= and a long code; paste either the link or just the code.</p>' +
       '<label class="lbl" for="tok">Share link or view token</label>' +
       '<input id="tok" name="k" type="password" autocomplete="off" spellcheck="false">' +
-      '<label class="chk"><input id="rem" type="checkbox"> Remember on this device</label>' +
+      (pages ? '' : '<label class="chk"><input id="rem" type="checkbox"> Remember on this device</label>') +
       '<button class="btn go" type="submit">OPEN BOARD</button>' + (msg ? '<p class="err" role="alert">' + esc(msg) + '</p>' : '') + '</form>';
   }
 
   function start(env) {
     var d = env.doc, app = d.getElementById('app'), panel = d.getElementById('panel'), statusEl = d.getElementById('status'), themeBtn = d.getElementById('theme-btn');
-    var hash = env.location.hash || '';
+    var hash = env.location.hash || '', pages = isPages(env.location.hostname);
     var S = { demo: /^#demo\b/.test(hash), token: null, etag: null, data: null, open: null, snap: null, si: 0, view: 'tasks', theme: 'dark', demoData: null };
 
     function setStatus(text, cls) { if (statusEl) { statusEl.textContent = text; statusEl.className = cls || ''; } }
@@ -234,11 +236,11 @@
       var k = fragToken(hash);
       if (hash.length > 1) env.history.replaceState(null, '', env.location.pathname + (env.location.search || ''));
       if (validToken(k)) { S.token = k; lsSet(env.sessionStorage, TOKEN_KEY, k); }
-      else S.token = lsGet(env.sessionStorage, TOKEN_KEY) || lsGet(env.localStorage, TOKEN_KEY);
+      else S.token = lsGet(env.sessionStorage, TOKEN_KEY) || (pages ? null : lsGet(env.localStorage, TOKEN_KEY));
       if (!validToken(S.token)) S.token = null;
     } else S.demoData = demoData(env.now());
 
-    function showPaste(msg) { S.data = null; S.etag = null; S.open = null; S.snap = null; panel.hidden = true; panel.innerHTML = ''; app.innerHTML = pasteHtml(msg); setStatus('SIGNED OUT', 'idle'); }
+    function showPaste(msg) { S.data = null; S.etag = null; S.open = null; S.snap = null; panel.hidden = true; panel.innerHTML = ''; app.innerHTML = pasteHtml(msg, pages); setStatus('SIGNED OUT', 'idle'); }
     function unauth() { lsDel(env.sessionStorage, TOKEN_KEY); lsDel(env.localStorage, TOKEN_KEY); S.token = null; showPaste('The board did not accept that link. Paste a fresh one.'); }
     function draw() {
       app.innerHTML = renderBoard(S.data, { now: num(S.data.t) });
@@ -292,7 +294,8 @@
       inp.value = '';
       if (!validToken(tok)) { showPaste('That is not a share link or token.'); return; }
       S.token = tok; lsSet(env.sessionStorage, TOKEN_KEY, tok);
-      if (d.getElementById('rem').checked) lsSet(env.localStorage, TOKEN_KEY, tok);
+      var rem = d.getElementById('rem');
+      if (!pages && rem && rem.checked) lsSet(env.localStorage, TOKEN_KEY, tok);
       poll();
     });
 
@@ -309,5 +312,5 @@
       fetch: w.fetch.bind(w), setInterval: w.setInterval.bind(w), clearInterval: w.clearInterval.bind(w), matchMedia: w.matchMedia.bind(w), now: function () { return Date.now(); } };
   }
 
-  return { renderBoard: renderBoard, renderMember: renderMember, groupProjects: groupProjects, demoData: demoData, start: start, browserEnv: browserEnv, fragToken: fragToken };
+  return { renderBoard: renderBoard, renderMember: renderMember, groupProjects: groupProjects, demoData: demoData, start: start, browserEnv: browserEnv, fragToken: fragToken, isPages: isPages };
 });

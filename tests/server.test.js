@@ -318,7 +318,7 @@ test('open with an unknown id is idle', async () => {
 // Holds a stream open the way a page does and collects its events by name.
 function watch(p, port = PORT, key = PK()) {
   let raw = '', res;
-  const ready = new Promise(resolve => http.get({ host: '127.0.0.1', port, path: p + '?k=' + key }, r => {
+  const ready = new Promise(resolve => http.get({ host: '127.0.0.1', port, path: p + (p.includes('?') ? '&' : '?') + 'k=' + key }, r => {
     res = r; r.setEncoding('utf8');
     r.on('data', c => { raw += c; if (/event: (init|sessions)\n/.test(raw)) resolve(); });
   }));
@@ -368,6 +368,41 @@ test('with only live pages open, a new feature opens no window: the pages get a 
     assert.deepEqual((await page.until('next')).map(n => [n.id, n.auto]), [['side' + t, false]]);
   } finally {
     page.close();
+    await nobodyWatching();
+  }
+});
+
+// ---- the VS Code panel (#20): an editor watching folders ----
+test('an editor watching the session\'s folder gets reveal, and no window opens', async () => {
+  const t = Date.now(), sid = 'ed' + t, ws = path.join(DIR, 'edproj' + t);
+  const ed = watch('/api/stream?cwd=' + encodeURIComponent(ws));
+  try {
+    await ed.ready;
+    for (const ev of [{ hook_event_name: 'SessionStart' }, { hook_event_name: 'UserPromptSubmit', prompt: 'Panel feature' }]) await hook({ session_id: sid, cwd: path.join(ws, 'sub'), ...ev });
+    const r = await hook({ session_id: sid, cwd: path.join(ws, 'sub'), hook_event_name: 'PostToolUse', tool_name: 'TaskCreate', tool_input: { subject: 'One' }, tool_response: 'Task #1 created' });
+    assert.match(r.out, /editor panel/);
+    assert.deepEqual((await ed.until('reveal')).map(n => [n.id, n.label]), [[sid, 'Panel feature']]);
+    assert.deepEqual(ed.events('next'), [], 'an editor is not offered links');
+    assert.ok(ed.events('sessions').some(l => l.some(s => s.id === sid)), 'the editor gets the session list');
+  } finally {
+    ed.close();
+    await nobodyWatching();
+  }
+});
+
+test('an editor on another folder does not stop the browser', async () => {
+  const t = Date.now(), sid = 'else' + t;
+  const ed = watch('/api/stream?cwd=' + encodeURIComponent(path.join(DIR, 'other' + t)));
+  try {
+    await ed.ready;
+    const post = async ev => JSON.parse((await req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN })).body);
+    await post({ kind: 'session_start', cwd: path.join(DIR, 'elsewhere' + t) });
+    const r = await post({ kind: 'task_create', id: '1', subject: 'Elsewhere' });
+    assert.equal(r.reused, undefined, 'went to openBrowser, as with no one watching');
+    await sleep(200);
+    assert.deepEqual([ed.events('reveal'), ed.events('next')], [[], []]);
+  } finally {
+    ed.close();
     await nobodyWatching();
   }
 });

@@ -2,7 +2,7 @@
 // Claude Cockpit local server. Zero dependencies. Listens on 127.0.0.1 only.
 //   POST /api/event              event from hook.js (needs header x-cockpit: <token>)
 //   GET  /api/sessions           session list
-//   GET  /api/stream             live session list (SSE)
+//   GET  /api/stream             live session list (SSE); with ?cwd=<folder> an editor watcher that also gets reveal (#20)
 //   GET  /api/s/:id/stream       live events for one session (SSE)
 //        (these three need a key: the token as header x-cockpit, or the page key as ?k= or header) (#50)
 //   POST /api/s/:id/budget       set or clear a mission budget (the page's form; same-origin only, no token)
@@ -36,6 +36,9 @@ fs.mkdirSync(cfg.sessionsDir, { recursive: true });
 
 const store = Sessions.create({ cfg, Core, History });
 const hangarClients = new Set();
+// Editor watchers (#20): stream -> the workspace folders it shows. Kept apart from hangarClients, so a
+// VS Code window on one project never stops the browser opening for another.
+const editors = new Map();
 let lastActivity = Date.now();
 const findSession = store.find, getSession = store.get, sessionInfo = store.info, listSessions = store.list;
 // Every recorded event streams to the pages watching its session.
@@ -62,6 +65,13 @@ function openBrowser(url) {
 function maybeOpen(s) {
   if (s.clients.size > 0 || Date.now() - s.openedAt < 20e3) return {};
   s.openedAt = Date.now();
+  // An editor (the VS Code panel, #20) watching this session's folder shows it instead of a browser.
+  const eds = [...editors].filter(([, folders]) => folders.some(f => cfg.inside(s.state.meta.cwd, f)));
+  if (eds.length) {
+    const info = sessionInfo(s);
+    for (const [c] of eds) send(c, 'reveal', { id: s.id, label: info.label, project: info.project });
+    return { reused: 'editor' };
+  }
   const others = [...store.values()].filter(o => o !== s && o.clients.size);
   if (!others.length && !hangarClients.size) return { opened: openBrowser(cfg.pageUrl(s.id, PAGE_KEY)) };
   const ended = others.filter(o => o.state.meta.status === 'ended').sort((a, b) => (b.state.meta.last || 0) - (a.state.meta.last || 0))[0];
@@ -92,9 +102,10 @@ function broadcastTeam(st) {
 }
 
 function broadcastHangar() {
-  if (!hangarClients.size) return;
+  if (!hangarClients.size && !editors.size) return;
   const list = listSessions();
   for (const c of hangarClients) send(c, 'sessions', list);
+  for (const c of editors.keys()) send(c, 'sessions', list);
 }
 
 function handleEvent(raw) {
@@ -212,7 +223,11 @@ const server = http.createServer(async (req, res) => {
     if (/^\/api\/(sessions|stream|s\/[^/]+\/stream)$/.test(p) && !readOk(req, url)) return json(res, 403, { ok: false });
     if (p === '/api/sessions') return json(res, 200, listSessions());
     if (p === '/api/stream') {
-      sse(res); hangarClients.add(res); send(res, 'sessions', listSessions()); send(res, 'team', teamStatus());
+      // ?cwd= (repeatable) makes this an editor watcher: it gets the list and a reveal for its folders' sessions.
+      const folders = url.searchParams.getAll('cwd').filter(Boolean).slice(0, 32);
+      sse(res); send(res, 'sessions', listSessions());
+      if (folders.length) { editors.set(res, folders); res.on('close', () => editors.delete(res)); return; }
+      hangarClients.add(res); send(res, 'team', teamStatus());
       res.on('close', () => hangarClients.delete(res));
       return;
     }

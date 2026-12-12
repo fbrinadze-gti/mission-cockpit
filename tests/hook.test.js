@@ -107,6 +107,15 @@ test('redact leaves ordinary command text alone', () => {
   for (const c of ['npm test -- --grep basic', 'ls -u', 'git log -u file.txt']) assert.equal(redact(c), c);
 });
 
+test('redact stays fast on long inputs', () => {
+  for (const s of ['a'.repeat(100000), 'eyJ-'.repeat(25000), 'x:'.repeat(50000), ' -u a'.repeat(20000), 'a://'.repeat(25000)]) {
+    const t0 = Date.now();
+    const o = redact(s);
+    assert.ok(Date.now() - t0 < 200, 'redact too slow');
+    if (s[0] === 'a' && s[1] !== ':') assert.equal(o, s);
+  }
+});
+
 // ---- Claude Code events and usage ----
 test('the hook turns the new Claude Code events into cockpit events', () => {
   const perm = normalize({ ...base, hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' }, 'tasks');

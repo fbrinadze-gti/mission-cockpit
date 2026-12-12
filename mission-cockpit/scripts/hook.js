@@ -24,10 +24,10 @@ function redact(s) {
   return String(s || '')
     .replace(/(authorization:\s*basic\s+)\S+/gi, '$1***')
     .replace(/(\s(?:-u|--user)[\s=]+[^\s:]+:)\S+/g, '$1***')
-    .replace(/(\w+:\/\/[^\s:/@]+:)[^\s@/]+@/g, '$1***@')
+    .replace(/(\b[a-z][\w+.-]{0,15}:\/\/[^\s:/@]+:)[^\s@/]+@/gi, '$1***@')
     .replace(/(--password\s+)\S+/gi, '$1***')
     .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '***')
-    .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, '***')
+    .replace(/(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '***')
     .replace(/(bearer\s+)[\w.\-~+/]+=*/gi, '$1***')
     .replace(/((?:api[_-]?key|token|secret|password|passwd|pwd|auth)[\w-]*\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1***')
     .replace(/\b(sk|pk|ghp|gho|xox[abp])[-_][\w-]{12,}/g, '***');

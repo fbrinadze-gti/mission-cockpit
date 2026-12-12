@@ -401,6 +401,7 @@ async function spawnServer({ team, env = {}, preload } = {}) {
     log: () => fs.readFileSync(logFile, 'utf8'),
     net: () => (fs.existsSync(netLog) ? fs.readFileSync(netLog, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : []),
     key: () => fs.readFileSync(path.join(dir, 'token'), 'utf8'),
+    pageKey: () => require('../mission-cockpit/scripts/config').proof(srv.key(), 'page'),
     get: (p, headers = { 'x-cockpit': srv.key() }) => call(port, 'GET', p, null, headers),
     event: async ev => call(port, 'POST', '/api/event', ev, { 'x-cockpit': fs.readFileSync(path.join(dir, 'token'), 'utf8') }),
     stop() { child.kill(); fs.closeSync(out); fs.rmSync(dir, { recursive: true, force: true }); }
@@ -461,12 +462,12 @@ test('the post token never reaches /api/health, /api/sessions, init, the team ev
   const b = await board();
   const srv = await spawnServer({ team: fullTeam(b.url) });
   try {
-    const watcher = sse(srv.port, '/api/s/secret-sid-123/stream?k=' + srv.key());
+    const watcher = sse(srv.port, '/api/s/secret-sid-123/stream?k=' + srv.pageKey());
     await srv.event(startEv());
     await until(() => b.seen.length >= 1);
     await srv.event({ sid: 'secret-sid-123', kind: 'prompt', text: 'hello', t: Date.now() });
     await until(() => /event: team/.test(watcher.data()), 8000);
-    const later = sse(srv.port, '/api/s/secret-sid-123/stream?k=' + srv.key());
+    const later = sse(srv.port, '/api/s/secret-sid-123/stream?k=' + srv.pageKey());
     await sleep(300);
     const health = (await srv.get('/api/health?nonce=abc')).body, sessions = (await srv.get('/api/sessions')).body;
     const init = /event: init\ndata: (.*)\n/.exec(later.data());

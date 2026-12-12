@@ -8,6 +8,8 @@ const cfg = require('./config');
 const Core = require('../web/core.js');
 
 let auth = ''; // the token, once the server has proved it holds it
+// Links carry the page's read-only key, derived from the token, never the token itself (#50).
+const pageKey = t => (t ? cfg.proof(t, 'page') : '');
 const call = (method, p, body, key = auth) => cfg.call(method, p, body, key);
 
 async function ensureServer() {
@@ -80,7 +82,7 @@ async function main() {
   const mission = mi >= 0 ? Number(args.splice(mi, 2)[1]) : undefined;
   const force = args.includes('--force');
   const [cmd = 'open', arg] = args.filter(a => a !== '--force');
-  if (cmd === 'url') { console.log(cfg.pageUrl(arg)); return; }
+  if (cmd === 'url') { console.log(cfg.pageUrl(arg, pageKey(cfg.readToken()))); return; }
   if (cmd === 'stop') {
     let id;
     try { id = await cfg.identify(); } catch (_) { console.log('Cockpit server was not running.'); return; }
@@ -93,10 +95,10 @@ async function main() {
   const h = await ensureServer();
   if (cmd === 'status') {
     const list = await call('GET', '/api/sessions');
-    console.log(`Cockpit v${h.version} running at ${cfg.pageUrl(null, auth)}  (auto-open: ${h.open})`);
+    console.log(`Cockpit v${h.version} running at ${cfg.pageUrl(null, pageKey(auth))}  (auto-open: ${h.open})`);
     if (!list.length) console.log('No sessions yet.');
     for (const s of list.slice(0, 10)) {
-      console.log(`- ${s.status.padEnd(6)} ${s.project || '?'}  ${s.done}/${s.total} tasks, ${s.agentsActive} agents active  ${cfg.pageUrl(s.id, auth)}\n    ${s.label || ''}`);
+      console.log(`- ${s.status.padEnd(6)} ${s.project || '?'}  ${s.done}/${s.total} tasks, ${s.agentsActive} agents active  ${cfg.pageUrl(s.id, pageKey(auth))}\n    ${s.label || ''}`);
     }
     return;
   }
@@ -125,7 +127,7 @@ async function main() {
       return;
     }
     const sid = 'demo-' + Date.now().toString(36);
-    console.log('Playing a demo session: ' + cfg.pageUrl(sid, auth));
+    console.log('Playing a demo session: ' + cfg.pageUrl(sid, pageKey(auth)));
     await call('POST', '/api/open/' + sid + '?force=1'); // no events yet, so the session is idle
     for (const [delay, ev] of Core.demoScript()) {
       await sleep(delay);

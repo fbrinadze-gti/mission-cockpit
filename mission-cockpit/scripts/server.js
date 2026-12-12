@@ -4,7 +4,7 @@
 //   GET  /api/sessions           session list
 //   GET  /api/stream             live session list (SSE)
 //   GET  /api/s/:id/stream       live events for one session (SSE)
-//        (these three need the token: header x-cockpit, or ?k= from the page's fetch and EventSource) (#50)
+//        (these three need a key: the token as header x-cockpit, or the page key as ?k= or header) (#50)
 //   POST /api/s/:id/budget       set or clear a mission budget (the page's form; same-origin only, no token)
 //   POST /api/open[/:id][?force=1] open the page in the browser (cli.js); only with active work unless forced
 //   POST /api/shutdown           stop the server
@@ -28,6 +28,9 @@ const VERSION = cfg.version; // from plugin.json, so it can't drift again
 // The token already in that file is reused, so a restart keeps the key an open page holds (#50).
 const reuseToken = t => (/^[0-9a-f]{64}$/.test(t || '') ? t : null);
 const TOKEN = reuseToken(cfg.readToken()) || crypto.randomBytes(32).toString('hex');
+// The page's key: read-only, derived from TOKEN, and the only key a link ever carries. A program that
+// later squats the port and reads it from a tab learns nothing it could use to pass as the cockpit (#50).
+const PAGE_KEY = cfg.proof(TOKEN, 'page');
 const WEB = path.join(__dirname, '..', 'web');
 fs.mkdirSync(cfg.sessionsDir, { recursive: true });
 
@@ -60,14 +63,14 @@ function maybeOpen(s) {
   if (s.clients.size > 0 || Date.now() - s.openedAt < 20e3) return {};
   s.openedAt = Date.now();
   const others = [...store.values()].filter(o => o !== s && o.clients.size);
-  if (!others.length && !hangarClients.size) return { opened: openBrowser(cfg.pageUrl(s.id, TOKEN)) };
+  if (!others.length && !hangarClients.size) return { opened: openBrowser(cfg.pageUrl(s.id, PAGE_KEY)) };
   const ended = others.filter(o => o.state.meta.status === 'ended').sort((a, b) => (b.state.meta.last || 0) - (a.state.meta.last || 0))[0];
   const target = ended && ended.clients.values().next().value;
   const info = sessionInfo(s), next = { id: s.id, label: info.label, project: info.project };
   for (const o of others) for (const c of o.clients) send(c, 'next', { ...next, auto: c === target });
   for (const c of hangarClients) send(c, 'next', { ...next, auto: false });
   // A frozen background tab can take the event and never move: open a window after all.
-  if (target) setTimeout(() => { if (!s.clients.size) openBrowser(cfg.pageUrl(s.id, TOKEN)); }, 5000).unref();
+  if (target) setTimeout(() => { if (!s.clients.size) openBrowser(cfg.pageUrl(s.id, PAGE_KEY)); }, 5000).unref();
   return { reused: target ? 'switched' : 'offered' };
 }
 
@@ -106,7 +109,7 @@ function handleEvent(raw) {
   }
   if (cfg.open === 'session' && raw.kind === 'session_start') open = maybeOpen(s);
   broadcastHangar();
-  return { ok: true, opened: !!open.opened, reused: open.reused, url: cfg.pageUrl(s.id, TOKEN), mission: s.state.mission, budget };
+  return { ok: true, opened: !!open.opened, reused: open.reused, url: cfg.pageUrl(s.id, PAGE_KEY), mission: s.state.mission, budget };
 }
 
 // The page's budget form (#16). This is the one POST without the token: the page can't read the
@@ -142,8 +145,12 @@ function readBody(req, limit = 256 * 1024) {
   });
 }
 
-// The read routes take the token as the header (cli.js) or as ?k= (the page's fetch and EventSource) (#50).
-function readOk(req, url) { return cfg.sameSecret(req.headers['x-cockpit'] || url.searchParams.get('k'), TOKEN); }
+// The read routes take the page key as ?k= (the page's fetch and EventSource) or as the header, and the
+// token only as the header (cli.js, scripts): a URL never carries the token (#50).
+function readOk(req, url) {
+  const h = req.headers['x-cockpit'];
+  return cfg.sameSecret(h, TOKEN) || cfg.sameSecret(h || url.searchParams.get('k'), PAGE_KEY);
+}
 
 function json(res, code, obj) {
   res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -183,7 +190,7 @@ const server = http.createServer(async (req, res) => {
         const s = id && findSession(id);
         const idle = !s || !Core.isActive(s.state, Date.now());
         const go = url.searchParams.get('force') === '1' || !idle;
-        return json(res, 200, { opened: go ? openBrowser(cfg.pageUrl(id, TOKEN)) : false, idle, known: !!s, url: cfg.pageUrl(id, TOKEN) });
+        return json(res, 200, { opened: go ? openBrowser(cfg.pageUrl(id, PAGE_KEY)) : false, idle, known: !!s, url: cfg.pageUrl(id, PAGE_KEY) });
       }
       if (p === '/api/shutdown') { json(res, 200, { ok: true }); return setTimeout(() => process.exit(0), 100); }
       return json(res, 404, {});
@@ -192,7 +199,8 @@ const server = http.createServer(async (req, res) => {
       // proof = HMAC(token, nonce): shows the caller this server holds the token without revealing it.
       const nonce = url.searchParams.get('nonce');
       return json(res, 200, { app: 'mission-cockpit', version: VERSION, pid: process.pid, sessions: store.size(), open: cfg.open,
-        proof: nonce && nonce.length <= 128 ? cfg.proof(TOKEN, nonce) : undefined });
+        // Hex nonces only, so a proof can never be the page key, HMAC(token, 'page') (#50).
+        proof: nonce && /^[0-9a-f]{1,128}$/.test(nonce) ? cfg.proof(TOKEN, nonce) : undefined });
     }
     if (/^\/api\/(sessions|stream|s\/[^/]+\/stream)$/.test(p) && !readOk(req, url)) return json(res, 403, { ok: false });
     if (p === '/api/sessions') return json(res, 200, listSessions());

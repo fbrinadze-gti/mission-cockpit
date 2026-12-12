@@ -310,8 +310,7 @@ test(`local cockpit /api/event: 500 seeded random events with the right token (s
       try { res = await httpReq(port, { method: 'POST', path: '/api/event', body, headers: { 'x-cockpit': token, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }); }
       catch (e) { failures.push(`#${i}: request failed (${e.code}) input ${excerpt(Buffer.from(body))}`); if (child.exitCode !== null) break; continue; }
       if (res.code >= 500) failures.push(`#${i}: status ${res.code} input ${excerpt(Buffer.from(body))}`);
-      // The one place it may appear is the page link's #k= for the caller, who sent it to us (#50).
-      if (res.body.split('#k=' + token + '"').join('').includes(token)) failures.push(`#${i}: the cockpit token is in a response`);
+      if (res.body.includes(token)) failures.push(`#${i}: the cockpit token is in a response`);
     }
     assert.equal(child.exitCode, null, 'the cockpit process exited');
     const list = await httpReq(port, { path: '/api/sessions', headers: { 'x-cockpit': token } });

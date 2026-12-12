@@ -35,6 +35,9 @@ function hook(payload, mode = '--tasks') {
 const { setTimeout: sleep } = require('timers/promises');
 
 let server, TOKEN;
+// The page's read-only key: HMAC(token, 'page'), never the token itself (#50).
+const pageKey = t => require('../mission-cockpit/scripts/config').proof(t, 'page');
+const PK = () => pageKey(TOKEN);
 test.before(async () => {
   server = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   for (let i = 0; i < 40; i++) {
@@ -97,6 +100,8 @@ test('health answers a nonce with HMAC(token, nonce)', async () => {
   const h = JSON.parse((await req('GET', '/api/health?nonce=abc')).body);
   assert.equal(h.proof, cfg.proof(TOKEN, 'abc'));
   assert.equal(JSON.parse((await req('GET', '/api/health')).body).proof, undefined);
+  // Only hex nonces get a proof, so health can never hand out the page key, HMAC(token, 'page') (#50).
+  assert.equal(JSON.parse((await req('GET', '/api/health?nonce=page')).body).proof, undefined);
 });
 
 // ---- the read routes need the token (#50) ----
@@ -125,16 +130,24 @@ test('the read routes refuse a request without the token (#50)', async () => {
     assert.deepEqual(JSON.parse(r.body), { ok: false }, p);
     assert.equal(await statusOf(p + '?k=' + 'f'.repeat(64)), 403, p + ' with a wrong key');
     assert.equal(await statusOf(p, { 'x-cockpit': '1' }), 403, p + ' with a wrong header');
-    assert.equal(await statusOf(p + '?k=' + TOKEN), 200, p + ' with ?k=');
-    assert.equal(await statusOf(p, { 'x-cockpit': TOKEN }), 200, p + ' with the header');
+    assert.equal(await statusOf(p + '?k=' + PK()), 200, p + ' with ?k=<page key>');
+    assert.equal(await statusOf(p, { 'x-cockpit': PK() }), 200, p + ' with the page key as header');
+    assert.equal(await statusOf(p, { 'x-cockpit': TOKEN }), 200, p + ' with the token as header');
+    assert.equal(await statusOf(p + '?k=' + TOKEN), 403, p + ' never takes the token in the URL');
   }
   assert.equal(await statusOf('/api/health'), 200, 'health stays open');
   assert.equal(await statusOf('/'), 200, 'the page stays open');
 });
 
-test('the page link a hook gets carries the key (#50)', async () => {
-  const r = JSON.parse((await req('POST', '/api/event', { sid: 'kurl', kind: 'prompt', text: 'hi' }, { 'x-cockpit': TOKEN })).body);
-  assert.ok(r.url.endsWith('/s/kurl#k=' + TOKEN), r.url);
+test('the page link a hook gets carries the page key, never the token (#50)', async () => {
+  const r = await req('POST', '/api/event', { sid: 'kurl', kind: 'prompt', text: 'hi' }, { 'x-cockpit': TOKEN });
+  assert.ok(JSON.parse(r.body).url.endsWith('/s/kurl#k=' + PK()), r.body);
+  assert.ok(!r.body.includes(TOKEN));
+  assert.notEqual(PK(), TOKEN);
+});
+
+test('the page key cannot post (#50)', async () => {
+  for (const p of ['/api/event', '/api/open/kurl', '/api/shutdown']) assert.equal((await req('POST', p, { sid: 'x', kind: 'prompt', text: 'hi' }, { 'x-cockpit': PK() })).status, 403, p);
 });
 
 test('a restarted server keeps its token, so an open page reconnects (#50)', async () => {
@@ -146,7 +159,7 @@ test('a restarted server keeps its token, so an open page reconnects (#50)', asy
     const b = await serverOn(dir);
     try {
       assert.equal(b.token, a.token, 'same token after a restart');
-      assert.equal(await statusOf('/api/sessions?k=' + a.token, {}, b.port), 200, 'the old key still works');
+      assert.equal(await statusOf('/api/sessions?k=' + pageKey(a.token), {}, b.port), 200, 'the old page key still works');
     } finally { await b.stop(); }
     // A token file that is not a 64-hex token is never reused.
     fs.writeFileSync(path.join(dir, 'token'), 'short');
@@ -175,7 +188,7 @@ test('unknown event kinds are refused and nested fields dropped', async () => {
   assert.equal(JSON.parse((await req('POST', '/api/event', { sid: 'k', kind: 'evil', text: 'x' }, h)).body).ok, false);
   assert.equal(JSON.parse((await req('POST', '/api/event', { sid: 'k', kind: 'prompt', text: 'ok', extra: { a: 1 } }, h)).body).ok, true);
   const s = await new Promise(resolve => {
-    http.get({ host: '127.0.0.1', port: PORT, path: '/api/s/k/stream?k=' + TOKEN }, res => {
+    http.get({ host: '127.0.0.1', port: PORT, path: '/api/s/k/stream?k=' + PK() }, res => {
       let d = ''; res.on('data', c => { d += c; const m = /event: init\ndata: (.*)\n/.exec(d); if (m) { res.destroy(); resolve(JSON.parse(m[1])); } });
     });
   });
@@ -195,7 +208,7 @@ test('per-agent usage keeps numbers and nulls in list items, still flat', async 
   const agents = [{ id: 'a1', desc: 'Backend', tokens: 5000, cost: 0.12 }, { id: 'a2', desc: '', tokens: 7, cost: null, nested: { x: 1 } }];
   assert.equal(JSON.parse((await req('POST', '/api/event', { sid: 'k120', kind: 'usage', input: 1, output: 1, cost: 0.2, agents }, h)).body).ok, true);
   const s = await new Promise(resolve => {
-    http.get({ host: '127.0.0.1', port: PORT, path: '/api/s/k120/stream?k=' + TOKEN }, res => {
+    http.get({ host: '127.0.0.1', port: PORT, path: '/api/s/k120/stream?k=' + PK() }, res => {
       let d = ''; res.on('data', c => { d += c; const m = /event: init\ndata: (.*)\n/.exec(d); if (m) { res.destroy(); resolve(JSON.parse(m[1])); } });
     });
   });
@@ -259,7 +272,7 @@ test('open refuses an idle session', async () => {
   const r = await openRes('/api/open/idle1');
   assert.equal(r.idle, true);
   assert.equal(r.opened, false);
-  assert.equal(r.url, 'http://127.0.0.1:' + PORT + '/s/idle1#k=' + TOKEN);
+  assert.equal(r.url, 'http://127.0.0.1:' + PORT + '/s/idle1#k=' + PK());
 });
 
 test('open accepts a session with work', async () => {
@@ -275,7 +288,7 @@ test('open with an unknown id is idle', async () => {
 
 // ---- reusing an open page (#24) ----
 // Holds a stream open the way a page does and collects its events by name.
-function watch(p, port = PORT, key = TOKEN) {
+function watch(p, port = PORT, key = PK()) {
   let raw = '', res;
   const ready = new Promise(resolve => http.get({ host: '127.0.0.1', port, path: p + '?k=' + key }, r => {
     res = r; r.setEncoding('utf8');
@@ -393,6 +406,13 @@ test('the cli replaces an older cockpit', async () => {
   });
   o.close();
   assert.ok(o.seen.includes('POST /api/shutdown'), o.seen.join());
+});
+
+test('cli status lists links with the page key, never the token (#50)', async () => {
+  const { code, out } = await cliAsync(['status']);
+  assert.equal(code, 0, out);
+  assert.ok(out.includes('#k=' + PK()), out);
+  assert.ok(!out.includes(TOKEN), 'the token is printed');
 });
 
 test('cli open names an unknown session instead of calling it idle', async () => {
@@ -532,7 +552,7 @@ test('the server listens before it loads history; an early event keeps its saved
     const token = fs.readFileSync(path.join(dir, 'token'), 'utf8');
     const r = await req('POST', '/api/event', { sid: 'x', kind: 'task_create', id: '2', subject: 'New' }, { 'x-cockpit': token }, port);
     assert.equal(r.status, 200);
-    const w = watch('/api/s/x/stream', port, token);
+    const w = watch('/api/s/x/stream', port, pageKey(token));
     const init = (await w.until('init'))[0];
     w.close();
     assert.equal(init.events.length, 3004, 'saved history kept');
@@ -553,7 +573,7 @@ test('the server listens before it loads history; an early event keeps its saved
 // ---- duration history and the prior (#15) ----
 function initOf(sid, port = PORT) {
   return new Promise(resolve => {
-    http.get({ host: '127.0.0.1', port, path: '/api/s/' + sid + '/stream?k=' + TOKEN }, res => {
+    http.get({ host: '127.0.0.1', port, path: '/api/s/' + sid + '/stream?k=' + PK() }, res => {
       let d = ''; res.on('data', c => { d += c; const m = /event: init\ndata: (.*)\n/.exec(d); if (m) { res.destroy(); resolve(JSON.parse(m[1])); } });
     });
   });

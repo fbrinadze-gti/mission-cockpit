@@ -27,6 +27,17 @@ test('onChange fires once per recorded event, with the session', () => {
   assert.equal(S.get('a').events.length, 2);
 });
 
+test('planned is set only by the event that files a mission\'s first task (#57)', () => {
+  const S = store(), h = ev => S.handle(Object.assign({ sid: 'p', t: B }, ev)).planned;
+  assert.equal(h({ kind: 'session_start' }), false);
+  assert.equal(h({ kind: 'agent_launch', type: 'Explore', desc: 'look around' }), false, 'a subagent alone is no plan');
+  assert.equal(h({ kind: 'task_create', id: '1', subject: 'a' }), true);
+  assert.equal(h({ kind: 'task_create', id: '2', subject: 'b' }), false);
+  h({ kind: 'task_update', id: '1', status: 'completed' });
+  h({ kind: 'task_update', id: '2', status: 'completed' });
+  assert.equal(h({ kind: 'task_create', id: '1', subject: 'next feature' }), true, 'a new mission opens again');
+});
+
 test('all() lists sessions from the last 24 h', () => {
   const S = store(), now = Date.now();
   S.handle({ sid: 'old', kind: 'session_start', t: now - 25 * 3600e3 });

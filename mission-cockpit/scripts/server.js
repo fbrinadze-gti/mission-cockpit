@@ -101,9 +101,10 @@ function handleEvent(raw) {
   const got = store.handle(raw);
   if (!got) return { ok: false };
   lastActivity = Date.now();
-  const { s, before, budget } = got;
+  const { s, planned, budget } = got;
   let open = {};
-  if (cfg.open === 'first-task' && s.state.mission > before && Core.isActive(s.state, Date.now())) {
+  // Only once a mission has a task: a subagent or prompt with no plan never opens the page (#57).
+  if (cfg.open === 'first-task' && planned && Core.isActive(s.state, Date.now())) {
     open = maybeOpen(s);
     if (!open.opened) for (const c of s.clients) send(c, 'focus', { mission: s.state.mission });
   }

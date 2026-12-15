@@ -137,12 +137,14 @@ function create({ cfg, Core, History }) {
   }
 
   // One hook event: clean it, record it with the history prior and the default budget around it.
-  // Returns null for a malformed event, else { s, before (the mission before it), budget (a crossing to report) }.
+  // Returns null for a malformed event, else { s, before (the mission before it), planned (this event
+  // filed the mission's first task), budget (a crossing to report) }.
   function handle(raw) {
     const ev = clean(raw);
     if (!ev) return null;
     const s = get(ev.sid);
     const before = s.state.mission;
+    const tasksBefore = Core.missionTasks(s.state, before).length;
     // The session's first mission forecasts from this project's history (#15). Recorded just before
     // the event that can start it, so even a todo list that starts a task at once uses it, and in the
     // session's log, so a replay forecasts as the live page did.
@@ -162,7 +164,9 @@ function create({ cfg, Core, History }) {
     if (s.state.mission > before && (missionCost || missionTokens)) {
       record(s, { sid: s.id, kind: 'budget', mission: s.state.mission, cost: missionCost, tokens: missionTokens, source: 'default', t: ev.t });
     }
-    return { s, before, budget };
+    const tasksNow = Core.missionTasks(s.state, s.state.mission).length;
+    const planned = tasksNow > 0 && (s.state.mission > before || tasksBefore === 0);
+    return { s, before, planned, budget };
   }
 
   return { get, find, info, list, all, record, handle, loadAll, size: () => sessions.size, values: () => sessions.values(),

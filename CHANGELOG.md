@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.7.2] - 2026-12-15
+
+### Fixed
+- **No cockpit without a plan (#57).** The page used to open on "NO FLIGHT PLAN FILED" as soon as Claude launched any subagent, even with no task list. It now opens only when the first task of a mission is filed. A session that starts with a subagent and files tasks later still opens then. The `session` open mode and manual `/cockpit` opens are unchanged.
+
 ## [1.7.1] - 2026-12-11
 
 ### Added

@@ -149,7 +149,7 @@ Enable Mission Cockpit in `/plugins`, approve its hooks in `/hooks` (again after
 - Failed tool calls aren't marked red.
 - Web search doesn't appear in comms.
 - Hooks need your approval in `/hooks` before anything shows.
-- Not yet verified: macOS, Linux, and the Codex desktop app (the CLI is what was tested).
+- Not yet verified: macOS, Linux, and the Codex desktop app vs the CLI.
 
 <details>
 <summary>Try it first without installing</summary>

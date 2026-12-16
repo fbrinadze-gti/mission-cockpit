@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## [1.8.0] - Unreleased
+## [1.8.0] - 2026-12-16
 
 ### Added
 - **Desktop notifications (#60).** A bell in the header turns them on; the browser asks once. You're notified when Claude is waiting on you, an agent starts looping, or a mission is done, only while you're not looking at the cockpit. Opening the page never replays old ones.

@@ -86,7 +86,8 @@ async function freePort() {
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const p = s.address().port; await new Promise(r => s.close(r)); return p;
 }
-async function until(fn, ms = 6000) {
+// Generous: it only matters when a CI runner is slow (a 6 s limit flaked on Windows, PR #103).
+async function until(fn, ms = 15000) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) { const v = fn(); if (v) return v; }
   throw new Error('condition not met in ' + ms + ' ms');
 }
@@ -406,7 +407,7 @@ async function spawnServer({ team, env = {}, preload } = {}) {
     event: async ev => call(port, 'POST', '/api/event', ev, { 'x-cockpit': fs.readFileSync(path.join(dir, 'token'), 'utf8') }),
     stop() { child.kill(); fs.closeSync(out); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } // Windows: the killed server can hold files for a moment
   };
-  await until(() => { try { return fs.existsSync(path.join(dir, 'token')); } catch (_) { return false; } }, 8000);
+  await until(() => { try { return fs.existsSync(path.join(dir, 'token')); } catch (_) { return false; } });
   return srv;
 }
 function call(port, method, p, body, headers = {}) {
@@ -466,7 +467,7 @@ test('the post token never reaches /api/health, /api/sessions, init, the team ev
     await srv.event(startEv());
     await until(() => b.seen.length >= 1);
     await srv.event({ sid: 'secret-sid-123', kind: 'prompt', text: 'hello', t: Date.now() });
-    await until(() => /event: team/.test(watcher.data()), 8000);
+    await until(() => /event: team/.test(watcher.data()));
     const later = sse(srv.port, '/api/s/secret-sid-123/stream?k=' + srv.pageKey());
     await sleep(300);
     const health = (await srv.get('/api/health?nonce=abc')).body, sessions = (await srv.get('/api/sessions')).body;

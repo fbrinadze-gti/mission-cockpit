@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Cockpit control:  node cli.js <open [sessionId] [--force] | status | stop | demo [--team] | url | summary [sessionId] [--mission N]>
+// Cockpit control:  node cli.js <open [sessionId] [--force] | status [--json] | stop | demo [--team] | url | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m]>
+// wait exits 0 when met, 124 on timeout, 1 on error, 2 on bad arguments. COCKPIT_WAIT_MS sets its poll interval (default 2000; for tests).
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -67,16 +68,54 @@ function pickSession(id, cwd = process.cwd()) {
 }
 
 // Print a mission as Markdown for a PR body.
-function summary(id, mission) {
+function summary(id, mission, json) {
   const fail = msg => { console.log(msg); process.exitCode = 1; };
   if (mission !== undefined && !(Number.isInteger(mission) && mission > 0)) return fail('--mission needs a mission number, e.g. --mission 2');
   const pick = pickSession(id);
   if (pick.error) return fail(pick.error);
   const st = Core.replay(pick.events, cfg.coreOpts);
   if (!st.missions.length) return fail('No mission in this session yet: Claude has not started building anything.');
+  if (json) {
+    const view = Core.stateView(st, Date.now(), mission);
+    if (!view) return fail('No mission ' + mission + ' in this session (it has ' + st.missions.length + ').');
+    return console.log(JSON.stringify(Object.assign({ id: pick.id }, view)));
+  }
   const md = Core.missionReport(st, mission, { footer: cfg.summaryFooter });
   if (!md) return fail('No mission ' + mission + ' in this session (it has ' + st.missions.length + ').');
   process.stdout.write(md);
+}
+
+const UNITS = { s: 1e3, m: 60e3, h: 3600e3 };
+const parseTimeout = t => { const m = /^(\d+)([smh])$/.exec(t); return m && Number(m[1]) * UNITS[m[2]]; };
+
+// Block until a mission is done, a task is blocked or Claude is waiting. Exit 0 met, 124 timeout, 1 error, 2 bad arguments.
+async function wait(id, mission, until, timeoutArg = '30m') {
+  const bad = msg => { console.log(msg); process.exitCode = 2; };
+  if (!['done', 'blocked', 'waiting'].includes(until)) return bad('--until needs done, blocked or waiting');
+  const ms = parseTimeout(timeoutArg);
+  if (!ms) return bad('--timeout needs a number and a unit, e.g. 90s, 30m or 2h');
+  if (mission !== undefined && !(Number.isInteger(mission) && mission > 0)) return bad('--mission needs a mission number, e.g. --mission 2');
+  const pick = pickSession(id);
+  if (pick.error) { console.log(pick.error); process.exitCode = 1; return; }
+  const every = Number(process.env.COCKPIT_WAIT_MS) || 2000, end = Date.now() + ms;
+  const q = '/api/v1/s/' + encodeURIComponent(pick.id) + '/state' + (mission ? '?mission=' + mission : '');
+  const met = v => {
+    if (until === 'blocked') { const t = v.tasks.find(x => x.blocked); return t && 'Task #' + t.id + ' is blocked (' + t.subject + ').'; }
+    if (until === 'waiting') return v.waiting && 'Claude is waiting: ' + v.waiting.text;
+    const m = v.missions.find(x => x.n === (mission || v.mission));
+    return m && m.state === 'done' && 'Mission ' + m.n + ' is done (' + m.done + '/' + m.total + ' tasks).';
+  };
+  for (;;) {
+    try {
+      await ensureServer(); // restarts a stopped server
+      const v = await call('GET', q);
+      const msg = v.api && met(v); // no api: a mission that does not exist yet (404), keep waiting
+      if (msg) { console.log(msg); return; }
+    } catch (e) { if (/another program/.test(e.message)) throw e; } // refused, reset, timed out: retry until the deadline
+    const left = end - Date.now();
+    if (left <= 0) { console.log('Timed out after ' + timeoutArg + ' waiting for ' + until + '.'); process.exitCode = 124; return; }
+    await sleep(Math.min(every, left));
+  }
 }
 
 async function main() {
@@ -84,8 +123,10 @@ async function main() {
   if (args[0] === 'team-board') return require('./board.js').cli(args.slice(1)); // the board host's commands; no cockpit server involved
   const mi = args.indexOf('--mission');
   const mission = mi >= 0 ? Number(args.splice(mi, 2)[1]) : undefined;
-  const force = args.includes('--force');
-  const [cmd = 'open', arg] = args.filter(a => a !== '--force');
+  const opt = name => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
+  const until = opt('--until'), timeout = opt('--timeout');
+  const force = args.includes('--force'), json = args.includes('--json');
+  const [cmd = 'open', arg] = args.filter(a => a !== '--force' && a !== '--json');
   if (cmd === 'url') { console.log(cfg.pageUrl(arg, pageKey(cfg.readToken()))); return; }
   if (cmd === 'stop') {
     let id;
@@ -95,10 +136,12 @@ async function main() {
     console.log('Cockpit server stopped.');
     return;
   }
-  if (cmd === 'summary') return summary(arg, mission);
+  if (cmd === 'summary') return summary(arg, mission, json);
+  if (cmd === 'wait') return wait(arg, mission, until, timeout);
   if (cmd === 'mcp') return require('./mcp.js').run(); // read-only MCP server on stdio (#87)
   const h = await ensureServer();
   if (cmd === 'status') {
+    if (json) { const r = await call('GET', '/api/v1/sessions'); return console.log(JSON.stringify({ api: 1, version: h.version, url: cfg.pageUrl(null, pageKey(auth)), sessions: r.sessions })); }
     const list = await call('GET', '/api/sessions');
     console.log(`Cockpit v${h.version} running at ${cfg.pageUrl(null, pageKey(auth))}  (auto-open: ${h.open})`);
     if (!list.length) console.log('No sessions yet.');
@@ -141,7 +184,7 @@ async function main() {
     console.log('Demo finished.');
     return;
   }
-  console.log('Usage: node cli.js <open [sessionId] [--force] | status | stop | demo [--team] | url [sessionId] | summary [sessionId] [--mission N] | team-board <init | add | remove | rotate | show | serve>>');
+  console.log('Usage: node cli.js <open [sessionId] [--force] | status [--json] | stop | demo [--team] | url [sessionId] | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m] | team-board <init | add | remove | rotate | show | serve>>');
 }
 
 module.exports = { pickSession };

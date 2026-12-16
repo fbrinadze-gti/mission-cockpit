@@ -153,3 +153,9 @@ test('the usage KPI names unpriced models through the title property, not innerH
   assert.doesNotMatch(html, /innerHTML[^;\n]*No price for/);
   assert.match(html, /tok · cost \?/);
 });
+
+test('an empty Flight Plan explains what will appear, outside demo and replay (#71)', () => {
+  assert.ok(html.includes('NO FLIGHT PLAN FILED'));
+  for (const p of ['Tasks appear here as Claude files them', 'Crew, Comms and the KPIs fill in as it works', 'opens by itself when the first task is filed', 'Try /cockpit demo to see a full mission.']) assert.ok(html.includes(p), p);
+  assert.match(html, /demo \? '<div class="empty"><b>NO FLIGHT PLAN FILED<\/b>Waiting for Claude/);
+});

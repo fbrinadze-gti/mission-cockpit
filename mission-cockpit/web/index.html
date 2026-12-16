@@ -118,6 +118,8 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template
 #gantt{display:block}
 .empty{padding:40px 20px;color:var(--dim);text-align:center;letter-spacing:.14em}
 .empty b{display:block;color:var(--dim);font-size:13px;margin-bottom:6px}
+.empty p{margin:4px 0;letter-spacing:.04em}
+.empty .try{margin-top:12px;color:var(--ink)}
 
 /* gantt svg */
 .row-bg{fill:transparent}
@@ -524,7 +526,7 @@ function renderGantt() {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, '');
     put($('eta'), '—');
     renderLegend({});
-    if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', '<div class="empty"><b>NO FLIGHT PLAN FILED</b>Waiting for Claude to break the work into tasks…</div>');
+    if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', (demo ? '<div class="empty"><b>NO FLIGHT PLAN FILED</b>Waiting for Claude to break the work into tasks…</div>' : '<div class="empty"><b>NO FLIGHT PLAN FILED</b><p>Tasks appear here as Claude files them.</p><p>Crew, Comms and the KPIs fill in as it works.</p><p>This page opens by itself when the first task is filed.</p><p class="try">Try /cockpit demo to see a full mission.</p></div>'));
     return;
   }
   var em = wrap.querySelector('.empty'); if (em) em.remove();

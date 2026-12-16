@@ -140,9 +140,9 @@ function create({ cfg, Core, History }) {
     try { History.save(cfg.historyFile, hist); } catch (e) { console.error('cockpit: history not saved: ' + e.message); }
   }
 
-  // One hook event: clean it, record it with the history prior and the default budget around it.
+  // One hook event: clean it, record it with the history prior before it.
   // Returns null for a malformed event, else { s, before (the mission before it), planned (this event
-  // filed the mission's first task), budget (a crossing to report) }.
+  // filed the mission's first task) }.
   function handle(raw) {
     const ev = clean(raw);
     if (!ev) return null;
@@ -159,18 +159,9 @@ function create({ cfg, Core, History }) {
     }
     record(s, ev);
     remember(s, s.state.finished, ev.t);
-    // A turn's usage that pushes the mission past the heads-up or the limit: the Stop hook prints
-    // this in Claude Code, so it says so once per crossing. A budget lowered from the page doesn't.
-    const rise = ev.kind === 'usage' && s.state.rise;
-    const budget = rise ? { ...rise, text: 'Cockpit: ' + Core.budgetNote(s.state, rise.mission) + '.' } : undefined;
-    // A new mission starts with the default budget from the settings, if there is one (#16).
-    const { missionCost, missionTokens } = cfg.budget;
-    if (s.state.mission > before && (missionCost || missionTokens)) {
-      record(s, { sid: s.id, kind: 'budget', mission: s.state.mission, cost: missionCost, tokens: missionTokens, source: 'default', t: ev.t });
-    }
     const tasksNow = Core.missionTasks(s.state, s.state.mission).length;
     const planned = tasksNow > 0 && (s.state.mission > before || tasksBefore === 0);
-    return { s, before, planned, budget };
+    return { s, before, planned };
   }
 
   return { get, find, info, list, all, record, handle, loadAll, size: () => sessions.size, values: () => sessions.values(),

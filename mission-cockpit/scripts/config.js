@@ -82,17 +82,7 @@ function startServer() {
   require('child_process').spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
 }
 
-// Budget per mission (#16): a positive number, or null for none. The environment wins over the file.
 const { posNum: positive } = require('../web/core.js');
-const fromEnv = v => (v == null || String(v).trim() === '' ? null : positive(Number(v)));
-function budgetSettings(f, env) {
-  const b = (f && f.budget) || {};
-  return {
-    missionCost: fromEnv(env.COCKPIT_BUDGET_COST) ?? positive(b.missionCost),
-    missionTokens: fromEnv(env.COCKPIT_BUDGET_TOKENS) ?? positive(b.missionTokens),
-    warnAt: typeof b.warnAt === 'number' && b.warnAt > 0 && b.warnAt < 1 ? b.warnAt : 0.8
-  };
-}
 // Loop thresholds (#13): only valid overrides; core.js fills in the rest.
 function loopSettings(f) {
   const l = (f && f.loop) || {}, out = {};
@@ -109,13 +99,12 @@ function teamSettings(f, env) {
   return { url: str(t.url), name: str(t.name), postToken: str(t.postToken), caFile: str(t.caFile),
     shareLabels: t.shareLabels !== false && env.COCKPIT_TEAM_SHARE_LABELS !== '0', off: env.COCKPIT_TEAM === 'off' };
 }
-const budget = budgetSettings(file, process.env);
 
 module.exports = {
   dir, sessionsDir, sessionFile, usageFile,
-  budgetSettings, loopSettings, budget, teamSettings, team: teamSettings(file, process.env),
+  loopSettings, teamSettings, team: teamSettings(file, process.env),
   // core.js options from the settings: the server's sessions, the page (sent in init) and cli summary.
-  coreOpts: { loop: loopSettings(file), warnAt: budget.warnAt },
+  coreOpts: { loop: loopSettings(file) },
   version, isOlder,
   host, port, pageUrl, call, identify, startServer,
   tokenFile, readToken, proof, sameSecret, allowedHosts,

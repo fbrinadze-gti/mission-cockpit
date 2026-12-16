@@ -429,13 +429,8 @@ test('cli idle hint is a runnable command', async () => {
   assert.doesNotMatch(out, /  --force/);
 });
 
-// ---- budgets from the page (#16) ----
+// ---- budgets were removed (#72) ----
 const ORIGIN = 'http://127.0.0.1:' + PORT;
-function setBudget(sid, body, headers = {}) {
-  const h = { origin: ORIGIN, ...headers };
-  if (h.origin === null) delete h.origin;
-  return req('POST', '/api/s/' + encodeURIComponent(sid) + '/budget', body, h);
-}
 const post = ev => req('POST', '/api/event', ev, { 'x-cockpit': TOKEN });
 async function initOf(sid) {
   const w = watch('/api/s/' + encodeURIComponent(sid) + '/stream');
@@ -444,85 +439,38 @@ async function initOf(sid) {
   w.close();
   return init;
 }
-const budgetsIn = init => init.events.filter(e => e.kind === 'budget');
 
-test('the page sets a mission budget and it is streamed and saved (#16)', async () => {
+test('#72: an old page posting a budget is refused and records nothing', async () => {
   await post({ sid: 'b1', kind: 'task_create', id: '1', subject: 'a' });
-  const r = await setBudget('b1', { mission: 1, cost: 5, tokens: null });
-  assert.equal(r.status, 200, r.body);
-  assert.equal((await setBudget('b1', { mission: 1, cost: 5, tokens: null })).status, 200, 'a double-click');
+  const r = await req('POST', '/api/s/b1/budget', { mission: 1, cost: 5, tokens: null }, { origin: ORIGIN });
+  assert.equal(r.status, 403, r.body); // every POST without the token is refused before routing
   const init = await initOf('b1');
-  const b = budgetsIn(init);
-  assert.equal(b.length, 1);
-  assert.deepEqual([b[0].mission, b[0].cost, b[0].tokens, b[0].source], [1, 5, null, 'page']);
-  assert.equal(init.opts.warnAt, 0.8);
-  assert.equal(typeof init.opts.loop, 'object');
-  assert.match(await until(() => /"kind":"budget"/.test(fs.readFileSync(path.join(DIR, 'sessions', 'b1.json'), 'utf8')) && fs.readFileSync(path.join(DIR, 'sessions', 'b1.json'), 'utf8')), /"kind":"budget"/);
+  assert.equal(init.events.filter(e => e.kind === 'budget').length, 0);
+  assert.equal(init.opts.warnAt, undefined);
 });
 
-test('budget requests from anywhere else are refused, and change nothing', async () => {
-  await post({ sid: 'b2', kind: 'task_create', id: '1', subject: 'a' });
-  await post({ sid: 'b3', kind: 'prompt', text: 'just talk' }); // a session with no mission yet
-  const good = { mission: 1, cost: 5, tokens: null };
-  const cases = [
-    [403, 'b2', good, { origin: null }],
-    [403, 'b2', good, { origin: 'http://evil.example' }],
-    [403, 'b2', good, { origin: 'http://localhost:' + PORT }],
-    [403, 'b2', good, { 'sec-fetch-site': 'cross-site' }],
-    [400, 'b2', good, { 'content-type': 'text/plain' }],
-    [400, 'b2', { ...good, cost: 0 }],
-    [400, 'b2', { ...good, cost: '5' }],
-    [400, 'b2', { ...good, cost: 200000 }],
-    [400, 'b2', { mission: 1, cost: null, tokens: 1.5 }],
-    [400, 'b2', { ...good, mission: 9 }],
-    [400, 'b2', { ...good, pad: 'x'.repeat(1100) }],
-    [400, 'nope-' + PORT, good],
-    [400, 'b3', good]
-  ];
-  for (const [code, sid, body, headers] of cases) {
-    const r = await setBudget(sid, body, headers);
-    assert.equal(r.status, code, sid + ' ' + JSON.stringify(headers || body).slice(0, 80) + ' -> ' + r.body);
-  }
-  assert.equal(budgetsIn(await initOf('b2')).length, 0);
-  assert.equal(budgetsIn(await initOf('b3')).length, 0);
-});
-
-test('a usage event that raises the budget level says so once', async () => {
-  await post({ sid: 'b4', kind: 'task_create', id: '1', subject: 'a' });
-  assert.equal((await setBudget('b4', { mission: 1, cost: 0.01, tokens: null })).status, 200);
-  const use = { sid: 'b4', kind: 'usage', input: 10000, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0.03 };
-  const first = JSON.parse((await post(use)).body);
-  assert.deepEqual([first.budget.mission, first.budget.level], [1, 'over']);
-  assert.equal(first.budget.text, 'Cockpit: mission 1 is over its $0.01 budget ($0.03).');
-  assert.equal(JSON.parse((await post(use)).body).budget, undefined);
-});
-
-test('a turn that crosses the budget prints one note in Claude Code (#16)', async () => {
+test('#72: a turn with usage prints nothing in Claude Code', async () => {
   await post({ sid: 'b5', kind: 'task_create', id: '1', subject: 'a' });
-  assert.equal((await setBudget('b5', { mission: 1, cost: 0.01, tokens: null })).status, 200);
-  const transcript_path = path.join(DIR, 'b5.jsonl'); // one Sonnet 4.6 message: 10k input tokens, $0.03
+  const transcript_path = path.join(DIR, 'b5.jsonl');
   fs.writeFileSync(transcript_path, JSON.stringify({ type: 'assistant', message: { id: 'm1', model: 'claude-sonnet-4-6', usage: { input_tokens: 10000, output_tokens: 0 } } }) + '\n');
-  const stop = { session_id: 'b5', hook_event_name: 'Stop', transcript_path };
-  const first = await hook(stop);
-  assert.equal(JSON.parse(first.out).systemMessage, 'Cockpit: mission 1 is over its $0.01 budget ($0.03).');
-  assert.equal((await hook(stop)).out, '', 'once per crossing');
+  assert.equal((await hook({ session_id: 'b5', hook_event_name: 'Stop', transcript_path })).out, '');
 });
 
-test('a default budget is stamped on each new mission', async () => {
+test('#72: old budget settings are ignored: the server starts and stamps no budget', async () => {
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-test-'));
+  fs.writeFileSync(path.join(dir2, 'config.json'), JSON.stringify({ budget: { missionCost: 5, missionTokens: 1000, warnAt: 0.5 } }));
   const port2 = PORT + 1000;
-  const s2 = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(port2), COCKPIT_DIR: dir2, COCKPIT_BUDGET_COST: '5' }, stdio: 'ignore' });
+  const s2 = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(port2), COCKPIT_DIR: dir2, COCKPIT_BUDGET_COST: '5', COCKPIT_BUDGET_TOKENS: '1000' }, stdio: 'ignore' });
   try {
     let token2;
     for (let i = 0; i < 40 && !token2; i++) {
       try { await req('GET', '/api/health', null, {}, port2); token2 = fs.readFileSync(path.join(dir2, 'token'), 'utf8'); }
       catch (_) { await sleep(100); }
     }
+    assert.ok(token2, 'server started');
     await req('POST', '/api/event', { sid: 'd1', kind: 'task_create', id: '1', subject: 'a' }, { 'x-cockpit': token2 }, port2);
     const saved = await until(() => JSON.parse(fs.readFileSync(path.join(dir2, 'sessions', 'd1.json'), 'utf8')));
-    const b = saved.events.filter(e => e.kind === 'budget');
-    assert.equal(b.length, 1);
-    assert.deepEqual([b[0].mission, b[0].cost, b[0].tokens, b[0].source], [1, 5, null, 'default']);
+    assert.equal(saved.events.filter(e => e.kind === 'budget').length, 0);
   } finally { s2.kill(); fs.rmSync(dir2, { recursive: true, force: true }); }
 });
 

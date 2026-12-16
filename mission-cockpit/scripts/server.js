@@ -5,7 +5,6 @@
 //   GET  /api/stream             live session list (SSE)
 //   GET  /api/s/:id/stream       live events for one session (SSE)
 //        (these three need a key: the token as header x-cockpit, or the page key as ?k= or header) (#50)
-//   POST /api/s/:id/budget       set or clear a mission budget (the page's form; same-origin only, no token)
 //   POST /api/open[/:id][?force=1] open the page in the browser (cli.js); only with active work unless forced
 //   POST /api/shutdown           stop the server
 //   GET  /, /s/:id               the cockpit page
@@ -101,7 +100,7 @@ function handleEvent(raw) {
   const got = store.handle(raw);
   if (!got) return { ok: false };
   lastActivity = Date.now();
-  const { s, planned, budget } = got;
+  const { s, planned } = got;
   let open = {};
   // Only once a mission has a task: a subagent or prompt with no plan never opens the page (#57).
   if (cfg.open === 'first-task' && planned && Core.isActive(s.state, Date.now())) {
@@ -110,31 +109,7 @@ function handleEvent(raw) {
   }
   if (cfg.open === 'session' && raw.kind === 'session_start') open = maybeOpen(s);
   broadcastHangar();
-  return { ok: true, opened: !!open.opened, reused: open.reused, url: cfg.pageUrl(s.id, PAGE_KEY), mission: s.state.mission, budget };
-}
-
-// The page's budget form (#16). This is the one POST without the token: the page can't read the
-// token file. It takes only a same-origin request from a cockpit page instead. Browsers set Origin
-// and Sec-Fetch-Site themselves (a script can't forge them), and a cross-site JSON POST needs a
-// CORS preflight this server never answers. Returns [status, body].
-async function pageBudget(req, id) {
-  const host = String(req.headers.host || '').toLowerCase();
-  if (req.headers.origin !== 'http://' + host) return [403, { ok: false, error: 'only the cockpit page can set a budget' }];
-  const site = req.headers['sec-fetch-site'];
-  if (site && site !== 'same-origin') return [403, { ok: false, error: 'only the cockpit page can set a budget' }];
-  if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) return [400, { ok: false, error: 'send JSON' }];
-  if (Number(req.headers['content-length']) > 1024) return [400, { ok: false, error: 'too large' }];
-  const b = JSON.parse(await readBody(req, 1024));
-  const s = findSession(id);
-  const okCost = b && (b.cost === null || (typeof b.cost === 'number' && b.cost > 0 && b.cost <= 100000));
-  const okTokens = b && (b.tokens === null || (Number.isInteger(b.tokens) && b.tokens > 0 && b.tokens <= 1e10));
-  if (!s || !okCost || !okTokens || !Number.isInteger(b.mission) || !s.state.missions[b.mission - 1]) {
-    return [400, { ok: false, error: 'no such mission, or the limit is not a positive number' }];
-  }
-  const cur = s.state.missions[b.mission - 1].budget || { cost: null, tokens: null };
-  if (cur.cost === b.cost && cur.tokens === b.tokens) return [200, { ok: true }]; // a double-click adds nothing
-  store.record(s, { sid: s.id, kind: 'budget', mission: b.mission, cost: b.cost, tokens: b.tokens, source: 'page', t: Date.now() });
-  return [200, { ok: true }];
+  return { ok: true, opened: !!open.opened, reused: open.reused, url: cfg.pageUrl(s.id, PAGE_KEY), mission: s.state.mission };
 }
 
 function readBody(req, limit = 256 * 1024) {
@@ -185,8 +160,6 @@ const server = http.createServer(async (req, res) => {
   // and could send x-cockpit or read the streams, but its requests still carry its own Host.
   if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(421); return res.end('wrong host'); }
   try {
-    const pb = req.method === 'POST' && /^\/api\/s\/([^/]+)\/budget$/.exec(p);
-    if (pb) { const [code, body] = await pageBudget(req, decodeURIComponent(pb[1])); return json(res, code, body); }
     if (req.method === 'POST') {
       // The header carries the token from cfg.tokenFile, which only this user can read. A web page
       // couldn't send a custom header anyway without a CORS preflight we never answer.

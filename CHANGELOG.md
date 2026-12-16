@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.12.0] - Unreleased
+
+### Added
+- **Codex support.** Mission Cockpit now runs in OpenAI Codex from the same plugin folder. Install it with `codex plugin marketplace add fbrinadze-gti/mission-cockpit`, enable it in `/plugins` and approve its hooks in `/hooks`. Codex sessions show the plan from `update_plan` on the Gantt, the agents, and the live feed. They don't have task dependencies, a token or cost panel, red marks for failed tool calls or web search in comms. macOS, Linux and the Codex desktop app are not yet verified.
+
 ## [1.11.1] - 2026-12-16
 
 ### Fixed

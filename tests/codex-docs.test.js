@@ -13,3 +13,16 @@ test('the skill tells Codex how to record a plan', () => {
   assert.match(s, /TaskCreate/);
   assert.match(s, /addBlockedBy/);
 });
+
+test('README documents Codex', () => {
+  const r = read('README.md');
+  assert.match(r, /codex plugin marketplace add fbrinadze-gti\/mission-cockpit/);
+  assert.match(r, /\/hooks/);
+  assert.match(r, /img\.shields\.io\/badge\/works%20with-Claude%20Code%20%C2%B7%20Codex/);
+  assert.doesNotMatch(r, /badge\/Claude%20Code-plugin/);
+  assert.match(r, /Claude Code or Codex/);
+});
+
+test('CHANGELOG has the 1.12.0 Codex entry', () => {
+  assert.match(read('CHANGELOG.md'), /## \[1\.12\.0\][\s\S]*\*\*Codex support\.\*\*/);
+});

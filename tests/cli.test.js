@@ -12,7 +12,9 @@ const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-cli-'));
 const PROJ = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-proj-'));
 const EMPTY = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-empty-'));
 const env = { ...process.env, COCKPIT_DIR: DIR, COCKPIT_PORT: String(46000 + Math.floor(Math.random() * 900)), COCKPIT_NO_BROWSER: '1' };
-test.after(() => { for (const d of [DIR, PROJ, EMPTY]) fs.rmSync(d, { recursive: true, force: true }); });
+// One hook, in order: stop the server wait and status started on this test's port, then remove its folders
+// (Windows refuses to empty a folder a live server is still writing to).
+test.after(() => { cli(['stop']); for (const d of [DIR, PROJ, EMPTY]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 const task = (id, subject) => ({ kind: 'task_create', id, subject });
 const status = (id, s) => ({ kind: 'task_update', id, status: s });
@@ -86,7 +88,6 @@ test('cli summary explains what is missing', () => {
   }
 });
 
-test.after(() => { cli(['stop']); }); // wait and status start a server of their own on this test's port
 
 test('cli summary --json prints the state view for a saved session', () => {
   saveSession('j1', [prompt('Ship it'), task('1', 'A'), status('1', 'completed')]);

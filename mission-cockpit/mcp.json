@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "cockpit": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/cli.js",
+        "mcp"
+      ]
+    }
+  }
+}

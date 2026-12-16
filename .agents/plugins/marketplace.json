@@ -1,0 +1,20 @@
+{
+  "name": "mission-cockpit-local",
+  "interface": {
+    "displayName": "Mission Cockpit"
+  },
+  "plugins": [
+    {
+      "name": "mission-cockpit",
+      "source": {
+        "source": "local",
+        "path": "./mission-cockpit"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

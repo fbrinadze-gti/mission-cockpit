@@ -14,6 +14,8 @@ const cfg = require('./config');
 const { trunc } = require('../web/core.js');
 
 const MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
+const ai = process.argv.indexOf('--agent');
+const AGENT = ai > -1 && process.argv[ai + 1] || 'claude';
 const TASK_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite', 'Task', 'Agent', 'TaskList', 'TaskGet', 'TaskOutput', 'TaskStop']);
 const AGENT_TOOLS = new Set(['Task', 'Agent']);
 // The PreToolUse --activity matcher in hooks.json (#64): only calls that can outlast the stall timer
@@ -22,6 +24,16 @@ const LONG_TOOLS = 'Bash|PowerShell|WebFetch|WebSearch|AskUserQuestion|ExitPlanM
 const LONG_RE = new RegExp('^(?:' + LONG_TOOLS + ')$');
 
 function done() { process.exit(0); }
+
+// Opt-in (COCKPIT_CAPTURE=1): keep each raw payload, redacted, to learn what an agent really sends.
+function capture(raw, agent) {
+  if (process.env.COCKPIT_CAPTURE !== '1') return;
+  try {
+    const f = path.join(cfg.dir, 'capture', agent + '.jsonl');
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.appendFileSync(f, redact(raw) + '\n');
+  } catch (_) {}
+}
 
 // Hide obvious secrets before anything leaves the hook.
 function redact(s) {
@@ -307,6 +319,7 @@ async function main() {
   let raw = '';
   process.stdin.setEncoding('utf8');
   for await (const c of process.stdin) raw += c;
+  capture(raw, AGENT);
   let input;
   try { input = JSON.parse(raw); } catch (_) { return done(); }
   if (process.env.COCKPIT_DISABLE === '1') return done();
@@ -357,5 +370,5 @@ if (require.main === module) {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 } else {
-  module.exports = { normalize, redact, extractId, readUsage, priceFor, notice, loopNote, LONG_TOOLS };
+  module.exports = { capture, normalize, redact, extractId, readUsage, priceFor, notice, loopNote, LONG_TOOLS };
 }

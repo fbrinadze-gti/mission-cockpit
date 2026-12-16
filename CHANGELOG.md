@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## [1.9.0] - Unreleased
+## [1.9.0] - 2026-12-16
 
 ### Added
 - **Attention inbox (#74, #75).** ALL SESSIONS sorts sessions into Needs you, Working, Idle and Done. A waiting session shows what Claude asked and how long it has waited, and the tab title counts the sessions that need you.

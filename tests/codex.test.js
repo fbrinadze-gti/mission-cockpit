@@ -13,7 +13,21 @@ test('codex manifest carries the Claude manifest version and points at codex-hoo
   assert.equal(codex.version, require('../mission-cockpit/.claude-plugin/plugin.json').version);
   assert.equal(codex.version, '1.12.0');
   assert.equal(codex.name, 'mission-cockpit');
-  assert.equal(codex.extensions['com.openai.hooks'], './hooks/codex-hooks.json');
+  assert.equal(codex.extensions['com.openai'].hooks, './hooks/codex-hooks.json');
+  assert.equal(codex.extensions['com.openai.hooks'], undefined);
+});
+test('SessionEnd hooks time out within the 3 s Codex allows', () => {
+  for (const g of codexHooks.SessionEnd) for (const h of g.hooks) assert.ok(h.timeout <= 3, String(h.timeout));
+});
+test('every codex hook has a commandWindows that needs no shell expansion', () => {
+  for (const groups of Object.values(codexHooks)) for (const g of groups) for (const h of g.hooks)
+    assert.equal(h.commandWindows, `node -e "require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()" -- --agent codex --` + (h.command.endsWith('--activity') ? 'activity' : 'tasks'));
+});
+test('the commandWindows form runs hook.js and exits 0 silently', () => {
+  const h = codexHooks.Stop[0].hooks[0];
+  const env = { ...process.env, PLUGIN_ROOT: path.join(__dirname, '..', 'mission-cockpit'), COCKPIT_DISABLE: '1' };
+  const r = spawnSync(h.commandWindows, { shell: true, env, input: '{"session_id":"w1","hook_event_name":"Stop"}', encoding: 'utf8', timeout: 10000 });
+  assert.equal(r.status, 0); assert.equal(r.stdout, ''); assert.equal(r.stderr, '');
 });
 test('every codex hook runs hook.js --agent codex as one command string', () => {
   let n = 0;
@@ -103,6 +117,15 @@ test('PermissionRequest becomes waiting', () => {
   assert.equal(run('permission-request', 'tasks', i => { i.tool_input.description = null; }).ev.text, 'Codex wants to run Bash');
   assert.equal(run('permission-request', 'tasks', i => { delete i.tool_input; }).ev.text, 'Codex wants to run Bash');
 });
+test('update_plan steps are redacted and non-object entries dropped', () => {
+  const secret = run('update-plan', 'tasks', i => { i.tool_input.plan = [{ step: 'use ghp_abcdefghijklmnop1234', status: 'pending' }]; }).ev;
+  assert.ok(!JSON.stringify(secret).includes('ghp_abcdefghijklmnop1234'));
+  const odd = run('update-plan', 'tasks', i => { i.tool_input.plan = [null, 5, { step: 'A', status: 'completed' }]; }).ev;
+  assert.deepEqual(odd.todos, [{ content: 'A', status: 'completed', activeForm: 'A' }]);
+});
+test('PermissionRequest without a tool name says a tool', () => {
+  assert.equal(run('permission-request', 'tasks', i => { delete i.tool_name; delete i.tool_input; }).ev.text, 'Codex wants to run a tool');
+});
 test('a secret in a Bash command or a patch never reaches the event', () => {
   for (const n of ['bash-secret', 'patch-secret']) for (const mode of ['tasks', 'activity'])
     assert.ok(!JSON.stringify(run(n, mode).ev).includes('ghp_abcdefghijklmnop1234'), n + mode);
@@ -137,6 +160,9 @@ test('codex gets the loop note as additionalContext, exit 0', () => {
 });
 test('codex gets the opened link as systemMessage', () => {
   assert.equal(output({ opened: true, url: 'u' }, 'tasks', 'codex').stdout, JSON.stringify({ systemMessage: 'Cockpit opened: u' }));
+});
+test('codex loop note carries the real event name', () => {
+  assert.equal(JSON.parse(output(loop, 'activity', 'codex', 'PreToolUse').stdout).hookSpecificOutput.hookEventName, 'PreToolUse');
 });
 test('nothing to say gives no output', () => {
   for (const agent of ['claude', 'codex']) for (const res of [{ ok: true }, null]) for (const mode of ['tasks', 'activity'])

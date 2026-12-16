@@ -62,3 +62,57 @@ test('capture writes a redacted payload only when COCKPIT_CAPTURE=1', () => {
     assert.ok(lines[0].includes('token=***'), lines[0]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// Adapter (Task 3). Fixtures are doc-shaped; Task 2's real capture pins the spawn_agent and update_plan field names.
+const { fromCodex, patchPaths } = require('../mission-cockpit/scripts/codex.js');
+const { normalize } = require('../mission-cockpit/scripts/hook.js');
+const fx = n => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'codex', n + '.json'), 'utf8'));
+const run = (n, mode, tweak) => { const i = fx(n); if (tweak) tweak(i); const r = fromCodex(i); return { r, ev: normalize(r.input, mode) }; };
+
+test('apply_patch updating two files gives an Edit of the first, more 1', () => {
+  const { r, ev } = run('apply-patch-two-files', 'activity');
+  assert.equal(r.more, 1);
+  assert.equal(ev.kind, 'tool'); assert.equal(ev.name, 'Edit'); assert.equal(ev.file, 'src/a.js');
+});
+test('patchPaths handles add, delete, move, spaces and CRLF', () => {
+  assert.deepEqual(patchPaths('*** Begin Patch\r\n*** Update File: a b.js\r\n*** Move to: c.js\r\n*** Delete File: d.js\r\n*** End Patch'), ['a b.js', 'c.js', 'd.js']);
+  assert.deepEqual(patchPaths('*** Add File: e.js'), ['e.js']);
+  assert.deepEqual(patchPaths('garbage'), []);
+  const { r } = run('apply-patch-two-files', 'activity', i => { i.tool_input.command = 'garbage'; });
+  assert.equal(r.input.tool_input.file_path, undefined);
+  assert.equal(r.more, 0);
+});
+test('update_plan becomes a todo_write with mapped statuses', () => {
+  const { ev } = run('update-plan', 'tasks');
+  assert.equal(ev.kind, 'todo_write');
+  assert.deepEqual(ev.todos, [{ content: 'Write tests', status: 'completed', activeForm: 'Write tests' }, { content: 'Ship', status: 'pending', activeForm: 'Ship' }]);
+});
+test('an empty update_plan gives an empty todo_write, not an error', () => {
+  for (const tweak of [i => { i.tool_input.plan = []; }, i => { i.tool_input = {}; }]) {
+    const { ev } = run('update-plan', 'tasks', tweak);
+    assert.equal(ev.kind, 'todo_write'); assert.deepEqual(ev.todos, []);
+  }
+});
+test('spawn_agent launches and returns an agent', () => {
+  const pre = run('spawn-agent', 'tasks').ev;
+  assert.equal(pre.kind, 'agent_launch'); assert.equal(pre.type, 'worker'); assert.equal(pre.desc, 'Fix the bug');
+  assert.equal(run('spawn-agent', 'tasks', i => { i.hook_event_name = 'PostToolUse'; }).ev.kind, 'agent_result');
+});
+test('PermissionRequest becomes waiting', () => {
+  assert.deepEqual(run('permission-request', 'tasks').ev, { kind: 'waiting', text: 'Codex wants to run Bash: list files' });
+  assert.equal(run('permission-request', 'tasks', i => { i.tool_input.description = null; }).ev.text, 'Codex wants to run Bash');
+  assert.equal(run('permission-request', 'tasks', i => { delete i.tool_input; }).ev.text, 'Codex wants to run Bash');
+});
+test('a secret in a Bash command or a patch never reaches the event', () => {
+  for (const n of ['bash-secret', 'patch-secret']) for (const mode of ['tasks', 'activity'])
+    assert.ok(!JSON.stringify(run(n, mode).ev).includes('ghp_abcdefghijklmnop1234'), n + mode);
+});
+test('an unknown Codex tool passes through as a generic tool event', () => {
+  const { r, ev } = run('view-image', 'activity');
+  assert.equal(r.more, 0); assert.equal(ev.kind, 'tool'); assert.equal(ev.name, 'view_image');
+});
+test('fromCodex never throws and never mutates its input', () => {
+  for (const bad of [null, undefined, 5, 'x', [], {}]) assert.doesNotThrow(() => fromCodex(bad));
+  const i = fx('apply-patch-two-files'); const copy = JSON.stringify(i);
+  fromCodex(i); assert.equal(JSON.stringify(i), copy);
+});

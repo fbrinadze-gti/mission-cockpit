@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## [1.10.0] - Unreleased
+## [1.10.0] - 2026-12-16
 
 ### Added
 - **Read API, JSON output, wait and MCP (#87).** `/api/v1/sessions` and `/api/v1/s/<id>/state` serve a documented, versioned session state with the page key ([docs/api.md](docs/api.md), [schema](docs/api-v1.schema.json)). `cli.js status --json` and `summary --json` print it. `cli.js wait --until done|blocked|waiting` exits 0 when a mission gets there and 124 on timeout, for scripts and CI. `cli.js mcp` is an opt-in, read-only MCP server with `cockpit_status`, `cockpit_blocked_tasks` and `cockpit_mission_summary`. Nothing in it can change a session. The API and JSON carry mission labels and task subjects, never paths, commands or tool calls.

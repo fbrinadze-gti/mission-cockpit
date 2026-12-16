@@ -81,3 +81,19 @@ test('a saved prior event survives a reload; a hook cannot post one (#45)', () =
   assert.deepEqual(s.state.prior, { '*': 5000, general: 7000 });
   assert.equal(S.handle({ sid: 'zzz', kind: 'prior', durations: { '*': 1 } }), null);
 });
+
+test('an expired session file takes its usage cache with it (#65)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-sess-'));
+  const uf = id => path.join(dir, 'usage', id + '.json');
+  fs.mkdirSync(path.join(dir, 'usage'));
+  fs.writeFileSync(path.join(dir, 'old.json'), JSON.stringify({ events: [] }));
+  fs.writeFileSync(uf('old'), '{}');
+  const old = new Date(Date.now() - 30 * 864e5);
+  fs.utimesSync(path.join(dir, 'old.json'), old, old);
+  const cfg = { sessionsDir: dir, sessionFile: id => path.join(dir, id + '.json'), usageFile: uf, coreOpts: {}, retentionDays: 14,
+    history: false, historyFile: path.join(dir, 'history.json'), historyDays: 90, budget: {} };
+  const S = Sessions.create({ cfg, Core, History });
+  assert.equal(S.find('old'), undefined);
+  assert.equal(fs.existsSync(path.join(dir, 'old.json')), false);
+  assert.equal(fs.existsSync(uf('old')), false);
+});

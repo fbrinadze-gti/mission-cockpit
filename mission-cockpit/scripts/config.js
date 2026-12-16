@@ -16,6 +16,9 @@ const port = Number(process.env.COCKPIT_PORT || file.port || 47777);
 const sessionsDir = path.join(dir, 'sessions');
 function sessionFile(id) { return path.join(sessionsDir, String(id).replace(/[^\w.-]/g, '_') + '.json'); }
 
+// Per-session token-count cache (the hook reads transcripts from where the last Stop left off, #65).
+function usageFile(id) { return path.join(dir, 'usage', String(id).replace(/[^\w.-]/g, '_') + '.json'); }
+
 // Shared secret: the running server writes its token here (readable by this user only), and a
 // restarted server reuses it (#50).
 // The hook and CLI check the server knows it before sending anything, then use it to post.
@@ -109,7 +112,7 @@ function teamSettings(f, env) {
 const budget = budgetSettings(file, process.env);
 
 module.exports = {
-  dir, sessionsDir, sessionFile,
+  dir, sessionsDir, sessionFile, usageFile,
   budgetSettings, loopSettings, budget, teamSettings, team: teamSettings(file, process.env),
   // core.js options from the settings: the server's sessions, the page (sent in init) and cli summary.
   coreOpts: { loop: loopSettings(file), warnAt: budget.warnAt },

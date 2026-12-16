@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { normalize, redact, extractId, readUsage, priceFor, notice } = require('../mission-cockpit/scripts/hook.js');
+const { normalize, redact, extractId, readUsage, priceFor, notice, LONG_TOOLS } = require('../mission-cockpit/scripts/hook.js');
 
 const base = { session_id: 's', cwd: '/repo' };
 delete process.env.CLAUDE_PROJECT_DIR; // tests run inside Claude Code may inherit it
@@ -232,4 +232,115 @@ test('budget and loop settings ignore junk (#13, #16)', () => {
   assert.equal(budgetSettings({}, {}).missionCost, null);
   assert.deepEqual(loopSettings({ loop: { edits: '6', fails: 0, repeats: 5, editMinutes: -1 } }), { repeats: 5 });
   assert.deepEqual(loopSettings({}), {});
+});
+
+test('#64: the hook starts before a tool call only for tools that can run long', () => {
+  const hooks = require('../mission-cockpit/hooks/hooks.json').hooks;
+  const pre = hooks.PreToolUse.find(h => h.hooks.some(x => JSON.stringify(x).includes('--activity')));
+  assert.equal(typeof LONG_TOOLS, 'string');
+  assert.equal(pre.matcher, LONG_TOOLS);
+  const start = name => normalize({ ...base, hook_event_name: 'PreToolUse', tool_name: name, tool_use_id: 'tu', tool_input: {} }, 'activity');
+  assert.equal(start('Bash').kind, 'tool_start');
+  assert.equal(start('mcp__x__y').kind, 'tool_start');
+  assert.equal(start('Read'), null);
+});
+
+test('#67: every hook runs node in exec form', () => {
+  const hooks = require('../mission-cockpit/hooks/hooks.json').hooks;
+  let n = 0;
+  for (const groups of Object.values(hooks)) for (const g of groups) for (const h of g.hooks) {
+    n++;
+    assert.equal(h.command, 'node');
+    assert.deepEqual(h.args.length, 2);
+    assert.equal(h.args[0], '${CLAUDE_PLUGIN_ROOT}/scripts/hook.js');
+    assert.ok(['--tasks', '--activity'].includes(h.args[1]), h.args[1]);
+  }
+  assert.equal(n, 13);
+});
+
+// ---- incremental transcript reads (#65) ----
+function usageFixture(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-inc-'));
+  try {
+    const line = (id, u, model) => JSON.stringify({ type: 'assistant', message: { id, model: model || 'claude-haiku-5-5', usage: u } });
+    fn({ dir, line, main: path.join(dir, 'sess.jsonl'), cache: path.join(dir, 'usage', 's.json'), sub: path.join(dir, 'sess', 'subagents') });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('incremental read equals a full read, with new and repeated messages (#65)', () => {
+  usageFixture(({ line, main, cache, sub }) => {
+    fs.mkdirSync(sub, { recursive: true });
+    fs.writeFileSync(main, line('m1', { input_tokens: 10, output_tokens: 5 }) + '\n');
+    fs.writeFileSync(path.join(sub, 'agent-a.jsonl'), line('s1', { input_tokens: 100, output_tokens: 0 }) + '\n');
+    assert.deepEqual(readUsage(main, cache), readUsage(main));
+    assert.ok(fs.existsSync(cache), 'cache written');
+    fs.appendFileSync(main, line('m2', { input_tokens: 7, output_tokens: 1 }) + '\n' + line('m1', { input_tokens: 20, output_tokens: 5 }) + '\n');
+    fs.appendFileSync(path.join(sub, 'agent-a.jsonl'), line('s2', { input_tokens: 3, output_tokens: 3 }) + '\n');
+    fs.writeFileSync(path.join(sub, 'agent-b.jsonl'), line('s3', { input_tokens: 1, output_tokens: 1 }) + '\n');
+    assert.deepEqual(readUsage(main, cache), readUsage(main));
+  });
+});
+
+test('a half-written last line is counted once it is complete (#65)', () => {
+  usageFixture(({ line, main, cache }) => {
+    const l1 = line('m1', { input_tokens: 10, output_tokens: 5 }), l2 = line('m2', { input_tokens: 7, output_tokens: 1 });
+    fs.writeFileSync(main, l1 + '\n' + l2.slice(0, 30));
+    assert.deepEqual(readUsage(main, cache), readUsage(main));
+    assert.equal(JSON.parse(fs.readFileSync(cache, 'utf8')).files[main], Buffer.byteLength(l1) + 1, 'offset stops at the last newline');
+    fs.appendFileSync(main, l2.slice(30) + '\n');
+    const t = readUsage(main, cache);
+    assert.deepEqual(t, readUsage(main));
+    assert.equal(t.input, 17);
+  });
+});
+
+test('a transcript rewritten shorter forces a full reread (#65)', () => {
+  usageFixture(({ line, main, cache }) => {
+    fs.writeFileSync(main, [1, 2, 3].map(i => line('m' + i, { input_tokens: 1000, output_tokens: 0 })).join('\n') + '\n');
+    readUsage(main, cache);
+    fs.writeFileSync(main, line('n1', { input_tokens: 5, output_tokens: 0 }) + '\n');
+    const t = readUsage(main, cache);
+    assert.deepEqual(t, readUsage(main));
+    assert.equal(t.input, 5);
+  });
+});
+
+test('a corrupt or foreign cache file is ignored and rebuilt (#65)', () => {
+  usageFixture(({ line, main, cache }) => {
+    fs.writeFileSync(main, line('m1', { input_tokens: 10, output_tokens: 5 }) + '\n');
+    fs.mkdirSync(path.dirname(cache), { recursive: true });
+    for (const junk of ['garbage', '{"v":2}', '{"v":1,"files":{"x":"a"},"msgs":5}', 'null']) {
+      fs.writeFileSync(cache, junk);
+      assert.deepEqual(readUsage(main, cache), readUsage(main), junk);
+    }
+  });
+});
+
+test('readUsage names the models with no price, only when there are some (#66)', () => {
+  usageFixture(({ line, main }) => {
+    fs.writeFileSync(main, line('m1', { input_tokens: 5, output_tokens: 5 }) + '\n');
+    assert.equal('unpriced' in readUsage(main), false);
+    const odd = ['zeta-model', 'alpha-model', 'm3', 'm4', 'm5', 'm6'];
+    odd.forEach((m, i) => fs.appendFileSync(main, line('x' + i, { input_tokens: 1, output_tokens: 1 }, m) + '\n'));
+    fs.appendFileSync(main, line('y', { input_tokens: 1, output_tokens: 1 }, 'alpha-model') + '\n');
+    assert.deepEqual(readUsage(main).unpriced, ['alpha-model', 'm3', 'm4', 'm5', 'm6']);
+  });
+});
+
+test('review: tools that wait on the operator still count as busy (#64)', () => {
+  for (const name of ['AskUserQuestion', 'ExitPlanMode', 'Monitor']) {
+    assert.equal(normalize({ ...base, hook_event_name: 'PreToolUse', tool_name: name, tool_use_id: 'tu', tool_input: {} }, 'activity').kind, 'tool_start', name);
+  }
+});
+
+test('review: a cache with the right shape but bad values is rebuilt (#65)', () => {
+  usageFixture(({ line, main, cache }) => {
+    fs.writeFileSync(main, line('m1', { input_tokens: 10, output_tokens: 5 }) + '\n');
+    for (const junk of ['{"v":1,"files":{},"msgs":{"x":5}}', '{"v":1,"files":{},"msgs":{"x":"abc"}}',
+      JSON.stringify({ v: 1, files: { [main]: -1 }, msgs: {} }), JSON.stringify({ v: 1, files: { [main]: 1.5 }, msgs: {} })]) {
+      fs.mkdirSync(path.dirname(cache), { recursive: true });
+      fs.writeFileSync(cache, junk);
+      assert.deepEqual(readUsage(main, cache), readUsage(main), junk);
+    }
+  });
 });

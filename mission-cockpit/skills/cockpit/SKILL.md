@@ -1,11 +1,11 @@
 ---
 name: cockpit
-description: Live mission-control page for Claude Code or Codex work - a Gantt of tasks with dependency arrows, the agents on each task, and a live activity feed. Use whenever you start building a feature or any change with 3+ steps or sub-agents (plan it as tasks so the cockpit can show it), and on /cockpit to open, check, demo or stop the dashboard.
+description: Live mission-control page for Claude Code or Codex work - a Gantt of tasks (with dependency arrows in Claude Code), the agents on each task, and a live activity feed. Use whenever you start building a feature or any change with 3+ steps or sub-agents (plan it as tasks so the cockpit can show it), and on /cockpit to open, check, demo or stop the dashboard.
 ---
 
 # Cockpit
 
-A local web page that shows what Claude Code or Codex is doing: every task on a live Gantt with its dependencies (flight plan), the main agent and its sub-agents (crew), a live feed (comms), and a tab per feature (missions).
+A local web page that shows what Claude Code or Codex is doing: every task on a live Gantt, with dependencies in Claude Code (flight plan), the main agent and its sub-agents (crew), a live feed (comms), and a tab per feature (missions).
 
 ## How it opens (you do not need to do anything)
 

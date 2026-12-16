@@ -244,3 +244,16 @@ test('#64: the hook starts before a tool call only for tools that can run long',
   assert.equal(start('mcp__x__y').kind, 'tool_start');
   assert.equal(start('Read'), null);
 });
+
+test('#67: every hook runs node in exec form', () => {
+  const hooks = require('../mission-cockpit/hooks/hooks.json').hooks;
+  let n = 0;
+  for (const groups of Object.values(hooks)) for (const g of groups) for (const h of g.hooks) {
+    n++;
+    assert.equal(h.command, 'node');
+    assert.deepEqual(h.args.length, 2);
+    assert.equal(h.args[0], '${CLAUDE_PLUGIN_ROOT}/scripts/hook.js');
+    assert.ok(['--tasks', '--activity'].includes(h.args[1]), h.args[1]);
+  }
+  assert.equal(n, 13);
+});

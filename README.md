@@ -229,7 +229,9 @@ These come only from your user-level `config.json`, never from environment varia
 
 Settings are read when the cockpit server starts. After changing them, run `cli.js stop`; the next event starts it again.
 
-Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop | summary | team-board`. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway. `summary [sessionId] [--mission N]` prints a mission as Markdown for a PR body (default: the newest session in the current folder, its current mission), the same text as the **COPY SUMMARY** button. `team-board` is for the person who hosts a team board; see [docs/team-board.md](docs/team-board.md).
+Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop | summary | wait | mcp | team-board`. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway. `summary [sessionId] [--mission N]` prints a mission as Markdown for a PR body (default: the newest session in the current folder, its current mission), the same text as the **COPY SUMMARY** button. `team-board` is for the person who hosts a team board; see [docs/team-board.md](docs/team-board.md).
+
+**Scripts, CI and MCP.** `status --json` and `summary --json` print the session state as JSON, and `wait --until done|blocked|waiting [--timeout 30m]` exits 0 when a mission gets there (124 on timeout), so a script or CI job can wait on Claude. The same state is served read-only at `/api/v1` with the page key, and `cli.js mcp` is an opt-in MCP server so Claude can check its own plan. See [docs/api.md](docs/api.md).
 
 ## Team board (opt-in)
 

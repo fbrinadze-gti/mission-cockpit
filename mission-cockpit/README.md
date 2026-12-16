@@ -67,7 +67,10 @@ node scripts/cli.js status             # list sessions and URLs
 node scripts/cli.js demo               # play a demo session
 node scripts/cli.js stop               # stop the server
 node scripts/cli.js summary [id] [--mission N]  # a mission as Markdown for a PR body
+node scripts/cli.js status --json | summary --json   # the same as JSON
+node scripts/cli.js wait [id] --until done|blocked|waiting [--timeout 30m]   # exit 0 when it gets there, 124 on timeout
+node scripts/cli.js mcp                # read-only MCP server (opt-in: claude mcp add cockpit -- node <this folder>/scripts/cli.js mcp)
 node scripts/cli.js team-board init | add <name> | remove <name> | rotate view | rotate master | show | serve   # host a team board
 ```
 
-The **COPY SUMMARY** button in the page header copies the same Markdown.
+The **COPY SUMMARY** button in the page header copies the same Markdown. The read API, the JSON shape and the MCP tools are in [docs/api.md](https://github.com/fbrinadze-gti/mission-cockpit/blob/main/docs/api.md).

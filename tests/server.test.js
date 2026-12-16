@@ -665,3 +665,23 @@ test('#61: the activity hook prints the note and exits 2 when told of a loop, el
   assert.match(third.err, /^Cockpit: you are looping — .*failed 3 times in a row\. Stop repeating it: explain what is failing and try a different approach\./);
   assert.deepEqual([(await fail(4)).code, (await fail(4)).err], [0, '']);
 });
+
+test('#87: the v1 read routes need the key, list sessions and serve one state', async () => {
+  const sid = 'v1-' + Date.now();
+  const post = ev => req('POST', '/api/event', Object.assign({ sid, t: Date.now() }, ev), { 'x-cockpit': TOKEN });
+  await post({ kind: 'session_start', cwd: '/tmp/v1proj' });
+  await post({ kind: 'task_create', id: '1', subject: 'One' });
+  for (const p of ['/api/v1/sessions', '/api/v1/s/' + sid + '/state']) {
+    assert.equal(await statusOf(p), 403, p + ' without a key');
+    assert.equal(await statusOf(p, { 'x-cockpit': '1' }), 403, p + ' with a wrong key');
+    assert.equal(await statusOf(p, { 'x-cockpit': PK() }), 200, p + ' with the page key');
+  }
+  const list = JSON.parse((await req('GET', '/api/v1/sessions', null, { 'x-cockpit': PK() })).body);
+  assert.equal(list.api, 1); assert.ok(list.sessions.find(s => s.id === sid));
+  const v = JSON.parse((await req('GET', '/api/v1/s/' + sid + '/state', null, { 'x-cockpit': PK() })).body);
+  assert.equal(v.id, sid); assert.equal(v.api, 1); assert.equal(v.tasks[0].subject, 'One');
+  assert.equal(await statusOf('/api/v1/s/nope-' + sid + '/state', { 'x-cockpit': PK() }), 404);
+  assert.equal(await statusOf('/api/v1/s/' + sid + '/state?mission=99', { 'x-cockpit': PK() }), 404);
+  assert.equal(await statusOf('/api/v1/s/' + sid + '/state?mission=abc', { 'x-cockpit': PK() }), 404);
+  assert.equal((await req('GET', '/api/v1/sessions', null, { 'x-cockpit': PK(), host: 'evil.example:' + PORT })).status, 421);
+});

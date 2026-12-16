@@ -1025,3 +1025,71 @@ test('#96: missionTabs keeps up to 3 missions inline, then shelves finished ones
   assert.equal(many.missions.length, 6);
   assert.deepEqual(Core.missionTabs(many), { inline: [6], shelf: [5, 4, 3, 2, 1] });
 });
+
+// ---- #87: the public state view ----
+test('#87 stateView: one mission, a blocked and a looping task', () => {
+  const st = Core.createState(); let t = 1000;
+  const ap = ev => Core.apply(st, Object.assign({ t: (t += 1000) }, ev));
+  ap({ kind: 'session_start', cwd: '/code/acme-web', branch: 'feat/x' });
+  ap({ kind: 'prompt', text: 'Add CSV export' });
+  ap({ kind: 'task_create', id: '1', subject: 'Write parser' });
+  ap({ kind: 'task_create', id: '2', subject: 'Wire button' });
+  ap({ kind: 'task_update', id: '2', addBlockedBy: ['1'] });
+  ap({ kind: 'task_update', id: '1', status: 'in_progress' });
+  for (let i = 0; i < 3; i++) ap({ kind: 'tool', name: 'Bash', summary: 'npm test', fp: 'npm test', ok: false });
+  ap({ kind: 'waiting', text: 'Allow Bash?' });
+  const v = Core.stateView(st, t);
+  assert.equal(v.api, 1);
+  assert.equal(v.project, 'acme-web'); assert.equal(v.branch, 'feat/x');
+  assert.deepEqual(v.waiting, { text: 'Allow Bash?', since: t });
+  assert.equal(v.mission, 1);
+  assert.deepEqual(v.missions, [{ n: 1, label: 'Add CSV export', state: 'live', done: 0, total: 2 }]);
+  assert.deepEqual(v.tasks.map(x => [x.id, x.subject, x.status, x.blocked, x.blockedBy, x.looping, x.agent]), [
+    ['1', 'Write parser', 'in_progress', false, [], true, null],
+    ['2', 'Wire button', 'pending', true, ['1'], false, null]]);
+  assert.equal(typeof v.tasks[0].stalled, 'boolean');
+  assert.ok(v.tasks[0].started > 0); assert.equal(v.tasks[0].done, null);
+});
+
+test('#87 stateView: no missions gives mission null and empty lists; an unknown mission is null', () => {
+  const st = Core.createState();
+  const v = Core.stateView(st, 5000);
+  assert.equal(v.mission, null); assert.deepEqual(v.missions, []); assert.deepEqual(v.tasks, []); assert.equal(v.waiting, null);
+  assert.equal(Core.stateView(run([task('1', 'a')]), 5000, 9), null);
+});
+
+test('#87 stateView carries no cwd, file or command', () => {
+  const st = run([
+    { kind: 'session_start', cwd: '/home/alex/secret-proj' }, task('1', 'a'), status('1', 'in_progress'),
+    { kind: 'tool', name: 'Edit', summary: '/home/alex/secret-proj/key.js', file: '/home/alex/secret-proj/key.js', ok: true },
+    { kind: 'tool', name: 'Bash', summary: 'curl -H token123 x', fp: 'curl', ok: true },
+    { kind: 'agent_launch', type: 'Explore', desc: 'look (task #1)', prompt: 'read /home/alex/secret-proj' }
+  ]);
+  const s = JSON.stringify(Core.stateView(st, Date.now()));
+  assert.doesNotMatch(s, /\/home\/alex/); assert.doesNotMatch(s, /token123/); assert.doesNotMatch(s, /curl/);
+  assert.match(s, /"agent":"Explore"/);
+});
+
+test('#87: a real stateView has every field docs/api-v1.schema.json requires, and no others', () => {
+  const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/api-v1.schema.json'), 'utf8'));
+  const st = run([{ kind: 'session_start', cwd: '/x/p' }, task('1', 'a'), task('2', 'b'), { kind: 'task_update', id: '2', addBlockedBy: ['1'] }, status('1', 'in_progress')]);
+  const v = Object.assign({ id: 's1' }, Core.stateView(st, Date.now()));
+  const keys = (obj, sch) => { assert.deepEqual(Object.keys(obj).sort(), [...sch.required].sort()); assert.deepEqual(Object.keys(sch.properties).sort(), [...sch.required].sort()); };
+  keys(v, schema);
+  keys(v.missions[0], schema.properties.missions.items);
+  keys(v.tasks[0], schema.properties.tasks.items);
+  assert.equal(schema.properties.api.const, 1);
+});
+
+test('#87 review: blockedBy leaves out deleted blockers, as blocked does', () => {
+  const st = run([task('3', 'gone'), task('4', 'next'), { kind: 'task_update', id: '4', addBlockedBy: ['3'] }, status('3', 'deleted')]);
+  const t4 = Core.stateView(st, Date.now()).tasks.find(x => x.id === '4');
+  assert.equal(t4.blocked, false); assert.deepEqual(t4.blockedBy, []);
+});
+
+test('#87 review: the schema lists every status statusAt can return, waiting included', () => {
+  const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/api-v1.schema.json'), 'utf8'));
+  const st = run([task('1', 'a'), status('1', 'in_progress'), { kind: 'waiting', text: 'ok?' }]);
+  assert.ok(schema.properties.status.enum.includes(Core.stateView(st, Date.now()).status));
+  assert.ok(schema.properties.status.enum.includes('waiting'));
+});

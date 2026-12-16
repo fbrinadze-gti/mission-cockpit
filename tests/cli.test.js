@@ -12,7 +12,9 @@ const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-cli-'));
 const PROJ = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-proj-'));
 const EMPTY = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-empty-'));
 const env = { ...process.env, COCKPIT_DIR: DIR, COCKPIT_PORT: String(46000 + Math.floor(Math.random() * 900)), COCKPIT_NO_BROWSER: '1' };
-test.after(() => { for (const d of [DIR, PROJ, EMPTY]) fs.rmSync(d, { recursive: true, force: true }); });
+// One hook, in order: stop the server wait and status started on this test's port, then remove its folders
+// (Windows refuses to empty a folder a live server is still writing to).
+test.after(() => { cli(['stop']); for (const d of [DIR, PROJ, EMPTY]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 const task = (id, subject) => ({ kind: 'task_create', id, subject });
 const status = (id, s) => ({ kind: 'task_update', id, status: s });
@@ -26,7 +28,7 @@ function saveSession(id, events, mtimeMs) {
   fs.mkdirSync(dir, { recursive: true });
   const f = path.join(dir, id + '.json');
   let t = 1000;
-  fs.writeFileSync(f, JSON.stringify({ id, events: events.map(ev => Object.assign({ t: (t += 1000) }, ev)) }));
+  fs.writeFileSync(f, JSON.stringify({ id, events: events.map(ev => Object.assign({ sid: id, t: (t += 1000) }, ev)) }));
   if (mtimeMs) fs.utimesSync(f, mtimeMs / 1000, mtimeMs / 1000);
 }
 const prompt = text => ({ kind: 'prompt', text });
@@ -84,4 +86,60 @@ test('cli summary explains what is missing', () => {
     assert.match(r.out, re);
     assert.doesNotMatch(r.out, /    at /);
   }
+});
+
+
+test('cli summary --json prints the state view for a saved session', () => {
+  saveSession('j1', [prompt('Ship it'), task('1', 'A'), status('1', 'completed')]);
+  const r = cli(['summary', 'j1', '--json']);
+  assert.equal(r.code, 0, r.out);
+  const v = JSON.parse(r.out);
+  assert.equal(v.api, 1);
+  assert.equal(v.id, 'j1');
+  assert.equal(v.mission, 1);
+  assert.equal(v.missions[0].state, 'done');
+  assert.equal(v.tasks[0].status, 'completed');
+});
+
+test('cli summary --json --mission 9 exits 1 with one line', () => {
+  const r = cli(['summary', 'j1', '--json', '--mission', '9']);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^No mission 9 in this session/);
+  assert.equal(r.out.trim().split('\n').length, 1);
+});
+
+test('cli wait --until done exits 0 at once on a finished mission', () => {
+  const t0 = Date.now();
+  const r = cli(['wait', 'j1', '--until', 'done']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^Mission 1 is done \(1\/1 tasks\)\./);
+  assert.ok(Date.now() - t0 < 10000);
+});
+
+test('cli wait --until done --timeout 2s exits 124 on an open mission', () => {
+  saveSession('j2', [prompt('Open'), task('1', 'A')]);
+  const r = cli(['wait', 'j2', '--until', 'done', '--timeout', '2s'], { env: { COCKPIT_WAIT_MS: '300' } });
+  assert.equal(r.code, 124, r.out);
+  assert.match(r.out, /Timed out/);
+});
+
+test('cli wait keeps waiting for a mission that does not exist yet', () => {
+  const r = cli(['wait', 'j1', '--mission', '5', '--until', 'done', '--timeout', '1s'], { env: { COCKPIT_WAIT_MS: '300' } });
+  assert.equal(r.code, 124, r.out);
+});
+
+test('cli wait rejects bad arguments with exit 2 and an unknown session with exit 1', () => {
+  assert.equal(cli(['wait', 'j1', '--until', 'sideways']).code, 2);
+  assert.equal(cli(['wait', 'j1']).code, 2);
+  assert.equal(cli(['wait', 'j1', '--until', 'done', '--timeout', 'soon']).code, 2);
+  assert.equal(cli(['wait', 'nope', '--until', 'done']).code, 1);
+});
+
+test('cli status --json parses and has api 1', () => {
+  const r = cli(['status', '--json']);
+  assert.equal(r.code, 0, r.out);
+  const v = JSON.parse(r.out);
+  assert.equal(v.api, 1);
+  assert.ok(v.version && v.url.includes('#k='));
+  assert.ok(Array.isArray(v.sessions));
 });

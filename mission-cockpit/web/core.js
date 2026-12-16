@@ -609,6 +609,25 @@
     return now - lastActivity(st, tk) > STALL_MS;
   }
 
+  // The public read view (#87): what /api/v1, `summary --json`, `wait` and the MCP tools return. Labels and
+  // subjects only: no paths, commands, tool calls or prompts. Add fields freely; renaming one needs api 2.
+  // null when mission m doesn't exist.
+  function stateView(st, now, m) {
+    m = m == null ? st.mission : m;
+    if (m && !st.missions.some(function (x) { return x.n === m; })) return null;
+    var tasks = m ? missionTasks(st, m).map(function (tk) {
+      var ag = tk.agentKey && st.agents[tk.agentKey];
+      return { id: tk.id, subject: tk.subject, status: tk.status, blocked: tk.status === 'pending' && isBlocked(st, tk),
+        blockedBy: tk.blockedBy.map(function (k) { return st.tasks[k] && !st.tasks[k].deleted && st.tasks[k].id; }).filter(Boolean),
+        stalled: tk.status === 'in_progress' && isStalled(st, tk, now), looping: tk.status === 'in_progress' && !!st.loops[ownerKey(st, tk)],
+        agent: ag ? ag.type : null, started: tk.started, done: tk.done };
+    }) : [];
+    return { api: 1, project: st.meta.project, branch: st.meta.branch, status: statusAt(st, now),
+      waiting: st.waiting ? { text: st.waiting.text, since: st.waiting.t } : null, mission: m || null,
+      missions: st.missions.map(function (x) { var s = summary(st, x.n, now); return { n: x.n, label: x.label, state: missionState(st, x.n), done: s.done, total: s.total }; }),
+      tasks: tasks };
+  }
+
   // What to tell Claude to get a stuck task moving (#90), or null for a healthy one. Looping beats
   // blocked beats stalled. The text carries task data verbatim: copy it raw, escape it only for display.
   function recoveryPrompt(st, tk, now) {
@@ -1045,6 +1064,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { stateView: stateView, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

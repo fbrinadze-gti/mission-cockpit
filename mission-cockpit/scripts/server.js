@@ -193,8 +193,17 @@ const server = http.createServer(async (req, res) => {
         // Hex nonces only, so a proof can never be the page key, HMAC(token, 'page') (#50).
         proof: nonce && /^[0-9a-f]{1,128}$/.test(nonce) ? cfg.proof(TOKEN, nonce) : undefined });
     }
-    if (/^\/api\/(sessions|stream|s\/[^/]+\/stream)$/.test(p) && !readOk(req, url)) return json(res, 403, { ok: false });
+    if (/^\/api\/(sessions|stream|s\/[^/]+\/stream|v1\/sessions|v1\/s\/[^/]+\/state)$/.test(p) && !readOk(req, url)) return json(res, 403, { ok: false });
     if (p === '/api/sessions') return json(res, 200, listSessions());
+    // The documented read API (#87, docs/api.md).
+    if (p === '/api/v1/sessions') return json(res, 200, { api: 1, sessions: listSessions() });
+    const v1 = /^\/api\/v1\/s\/([^/]+)\/state$/.exec(p);
+    if (v1) {
+      const s = findSession(decodeURIComponent(v1[1])), mq = url.searchParams.get('mission');
+      const n = mq == null ? undefined : Number(mq);
+      const view = s && s.events.length && (n === undefined || (Number.isInteger(n) && n > 0)) && Core.stateView(s.state, Date.now(), n);
+      return view ? json(res, 200, Object.assign({ id: s.id }, view)) : json(res, 404, { ok: false });
+    }
     if (p === '/api/stream') {
       sse(res); hangarClients.add(res); send(res, 'sessions', listSessions()); send(res, 'team', teamStatus());
       res.on('close', () => hangarClients.delete(res));

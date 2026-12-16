@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { normalize, redact, extractId, readUsage, priceFor, notice, LONG_TOOLS } = require('../mission-cockpit/scripts/hook.js');
+const { normalize, redact, extractId, readUsage, priceFor, notice, loopNote, LONG_TOOLS } = require('../mission-cockpit/scripts/hook.js');
 
 const base = { session_id: 's', cwd: '/repo' };
 delete process.env.CLAUDE_PROJECT_DIR; // tests run inside Claude Code may inherit it
@@ -336,4 +336,12 @@ test('review: a cache with the right shape but bad values is rebuilt (#65)', () 
       assert.deepEqual(readUsage(main, cache), readUsage(main), junk);
     }
   });
+});
+
+test('#61: the loop note names who is looping and tells them to change course', () => {
+  assert.equal(loopNote({ loop: { agent: 'main', text: 'x failed 3 times in a row' } }),
+    'Cockpit: you are looping \u2014 x failed 3 times in a row. Stop repeating it: explain what is failing and try a different approach.');
+  assert.match(loopNote({ loop: { agent: 'reviewer', text: 't' } }), /^Cockpit: reviewer is looping \u2014 t\. /);
+  assert.equal(loopNote({ ok: true }), null);
+  assert.equal(loopNote(null), null);
 });

@@ -611,3 +611,57 @@ test('a server whose web files are deleted exits cleanly (#11)', async () => {
     assert.equal(code, 0);
   } finally { child.kill(); fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+// #61: the event that starts a loop gets the note; the page's LOOPING badge stays, Claude is told once.
+const failBash = (sid, cmd, extra = {}) => ({ sid, kind: 'tool', name: 'Bash', summary: cmd, fp: 'fp' + cmd.length, ok: false, error: 'boom', t: Date.now(), ...extra });
+
+test('#61: the event that starts a loop gets the note, later ones don\'t', async () => {
+  const post = async ev => JSON.parse((await req('POST', '/api/event', ev, { 'x-cockpit': TOKEN })).body);
+  const sid = 'loop1' + Date.now();
+  await post({ sid, kind: 'prompt', text: 'go' });
+  assert.equal((await post(failBash(sid, 'npm test'))).loop, undefined);
+  assert.equal((await post(failBash(sid, 'npm test'))).loop, undefined);
+  const third = await post(failBash(sid, 'npm test'));
+  assert.equal(third.loop.agent, 'main');
+  assert.match(third.loop.text, /failed 3 times/);
+  assert.equal((await post(failBash(sid, 'npm test'))).loop, undefined, 'a loop still active is not repeated');
+  for (let i = 0; i < 5; i++) assert.equal((await post(failBash(sid, 'npm test'))).loop, undefined);
+});
+
+test('#61: a loop that cleared and returns is reported again', async () => {
+  const post = async ev => JSON.parse((await req('POST', '/api/event', ev, { 'x-cockpit': TOKEN })).body);
+  const sid = 'loop2' + Date.now();
+  await post({ sid, kind: 'prompt', text: 'go' });
+  for (let i = 0; i < 2; i++) await post(failBash(sid, 'make'));
+  assert.match((await post(failBash(sid, 'make'))).loop.text, /failed 3 times/);
+  await post({ sid, kind: 'tool', name: 'Bash', summary: 'make', fp: failBash(sid, 'make').fp, t: Date.now() }); // it passes: the loop clears
+  for (let i = 0; i < 2; i++) assert.equal((await post(failBash(sid, 'make'))).loop, undefined);
+  assert.match((await post(failBash(sid, 'make'))).loop.text, /failed 3 times/);
+});
+
+test('#61: a looping sub-agent\'s note names the sub-agent, not main', async () => {
+  const post = async ev => JSON.parse((await req('POST', '/api/event', ev, { 'x-cockpit': TOKEN })).body);
+  const sid = 'loop3' + Date.now();
+  await post({ sid, kind: 'prompt', text: 'go' });
+  await post({ sid, kind: 'agent_start', agent_id: 'ag1', agent_type: 'reviewer' });
+  let r;
+  for (let i = 0; i < 3; i++) r = await post(failBash(sid, 'lint', { agent: 'ag1' }));
+  assert.equal(r.loop.agent, 'reviewer');
+  assert.doesNotMatch(r.loop.text, /^reviewer/);
+});
+
+test('#61: the activity hook prints the note and exits 2 when told of a loop, else exits 0 silently', async () => {
+  const sid = 'loop4' + Date.now();
+  const run = payload => new Promise(resolve => {
+    const c = spawn(process.execPath, [HOOK, '--activity'], { env });
+    let out = '', err = ''; c.stdout.on('data', d => (out += d)); c.stderr.on('data', d => (err += d));
+    c.on('close', code => resolve({ code, out, err }));
+    c.stdin.end(JSON.stringify(payload));
+  });
+  const fail = n => run({ session_id: sid, cwd: '/tmp/proj', hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_use_id: 't' + n, tool_input: { command: 'npm run build' }, error: 'boom' });
+  for (let i = 1; i <= 2; i++) assert.deepEqual(Object.assign({}, await fail(i), { err: '' }), { code: 0, out: '', err: '' });
+  const third = await fail(3);
+  assert.equal(third.code, 2);
+  assert.match(third.err, /^Cockpit: you are looping — .*failed 3 times in a row\. Stop repeating it: explain what is failing and try a different approach\./);
+  assert.deepEqual([(await fail(4)).code, (await fail(4)).err], [0, '']);
+});

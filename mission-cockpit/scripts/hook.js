@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Claude Code hook entry point. Reads the hook payload from stdin, turns it into a small
 // cockpit event, and posts it to the local cockpit server (starting the server if needed).
-// It never blocks Claude: every failure path exits 0 with no output.
+// It never blocks Claude: every failure path exits 0 with no output. The one exit 2 is the loop note (#61), which asyncRewake hands to Claude after the tool has run.
 //
 //   node hook.js --tasks     sync hooks: session, prompt, task and agent events
 //   node hook.js --activity  async hook: every other tool call (the COMMS feed)
@@ -330,9 +330,19 @@ async function main() {
     const u = readUsage(input.transcript_path, cfg.usageFile(ev.sid));
     if (u) await post(Object.assign({ kind: 'usage', sid: ev.sid, t: Date.now() }, u)).catch(() => {}); // best effort; the stop already landed
   }
+  // #61: a loop this call started. Exit 2 under asyncRewake hands stderr to Claude; the tool already ran, so nothing is blocked.
+  const note = res && MODE === 'activity' && loopNote(res);
+  if (note) { process.stderr.write(note + '\n'); process.exit(2); }
   const msg = res && MODE === 'tasks' && notice(res);
   if (msg) process.stdout.write(JSON.stringify({ systemMessage: msg }));
   done();
+}
+
+// The note for Claude when the server says this event started a loop, or null.
+function loopNote(res) {
+  const l = res && res.loop;
+  if (!l || !l.text) return null;
+  return 'Cockpit: ' + (l.agent === 'main' ? 'you are' : l.agent + ' is') + ' looping \u2014 ' + l.text + '. Stop repeating it: explain what is failing and try a different approach.';
 }
 
 // The line Claude Code shows the operator when the page opens or is reused, or null.
@@ -347,5 +357,5 @@ if (require.main === module) {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 } else {
-  module.exports = { normalize, redact, extractId, readUsage, priceFor, notice, LONG_TOOLS };
+  module.exports = { normalize, redact, extractId, readUsage, priceFor, notice, loopNote, LONG_TOOLS };
 }

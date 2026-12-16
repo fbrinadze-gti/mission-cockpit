@@ -70,7 +70,7 @@
             "command": "node",
             "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/hook.js", "--activity"],
             "timeout": 10,
-            "async": true
+            "asyncRewake": true
           }
         ]
       }
@@ -132,7 +132,7 @@
             "command": "node",
             "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/hook.js", "--activity"],
             "timeout": 10,
-            "async": true
+            "asyncRewake": true
           }
         ]
       }

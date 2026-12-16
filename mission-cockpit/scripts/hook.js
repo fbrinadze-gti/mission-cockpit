@@ -16,6 +16,10 @@ const { trunc } = require('../web/core.js');
 const MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
 const TASK_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite', 'Task', 'Agent', 'TaskList', 'TaskGet', 'TaskOutput', 'TaskStop']);
 const AGENT_TOOLS = new Set(['Task', 'Agent']);
+// The PreToolUse --activity matcher in hooks.json (#64): only calls that can outlast the stall timer
+// need a start event; Read, Edit, Grep and Glob finish in milliseconds. A test keeps the two equal.
+const LONG_TOOLS = 'Bash|PowerShell|WebFetch|WebSearch|mcp__.*';
+const LONG_RE = new RegExp('^(?:' + LONG_TOOLS + ')$');
 
 function done() { process.exit(0); }
 
@@ -103,7 +107,7 @@ function normalize(input, mode) {
   if ((mode || MODE) === 'activity') {
     const id = input.tool_use_id || null;
     // A call starting, so a long command (a 10-minute build) reads as busy, not stalled.
-    if (ev === 'PreToolUse') return name && id && !TASK_TOOLS.has(name) ? { kind: 'tool_start', id, agent } : null;
+    if (ev === 'PreToolUse') return name && id && LONG_RE.test(name) ? { kind: 'tool_start', id, agent } : null;
     const failed = ev === 'PostToolUseFailure';
     if ((ev !== 'PostToolUse' && !failed) || !name) return null;
     if (failed && input.is_interrupt) return null; // the operator pressed Esc: not an error
@@ -298,5 +302,5 @@ if (require.main === module) {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 } else {
-  module.exports = { normalize, redact, extractId, readUsage, priceFor, notice };
+  module.exports = { normalize, redact, extractId, readUsage, priceFor, notice, LONG_TOOLS };
 }

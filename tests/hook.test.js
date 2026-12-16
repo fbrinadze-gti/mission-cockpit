@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { normalize, redact, extractId, readUsage, priceFor, notice } = require('../mission-cockpit/scripts/hook.js');
+const { normalize, redact, extractId, readUsage, priceFor, notice, LONG_TOOLS } = require('../mission-cockpit/scripts/hook.js');
 
 const base = { session_id: 's', cwd: '/repo' };
 delete process.env.CLAUDE_PROJECT_DIR; // tests run inside Claude Code may inherit it
@@ -232,4 +232,15 @@ test('budget and loop settings ignore junk (#13, #16)', () => {
   assert.equal(budgetSettings({}, {}).missionCost, null);
   assert.deepEqual(loopSettings({ loop: { edits: '6', fails: 0, repeats: 5, editMinutes: -1 } }), { repeats: 5 });
   assert.deepEqual(loopSettings({}), {});
+});
+
+test('#64: the hook starts before a tool call only for tools that can run long', () => {
+  const hooks = require('../mission-cockpit/hooks/hooks.json').hooks;
+  const pre = hooks.PreToolUse.find(h => h.hooks.some(x => JSON.stringify(x).includes('--activity')));
+  assert.equal(typeof LONG_TOOLS, 'string');
+  assert.equal(pre.matcher, LONG_TOOLS);
+  const start = name => normalize({ ...base, hook_event_name: 'PreToolUse', tool_name: name, tool_use_id: 'tu', tool_input: {} }, 'activity');
+  assert.equal(start('Bash').kind, 'tool_start');
+  assert.equal(start('mcp__x__y').kind, 'tool_start');
+  assert.equal(start('Read'), null);
 });

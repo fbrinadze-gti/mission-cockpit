@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.11.0] - 2026-12-16
+
+### Added
+- **Doctor.** `cli.js doctor` (or `/cockpit doctor`) runs eight checks and prints a pass, warning or fail for each with a fix line: node (18 or newer), folder (the cockpit folder and `sessions/` are writable), config (`config.json` parses, has no BOM, no unknown keys, a valid `open`), env (`COCKPIT_DISABLE` and friends), server (running, this version, or an older, pre-1.0.2 or other program on the port, or a token mismatch), token (the token file is there when a server runs), sessions (unreadable saved session files) and hooks (an event from this folder in the last 24 hours). `--json` prints the same as data. It exits 0 when nothing fails and 1 otherwise. A plain run changes nothing. `--fix` makes four repairs: it starts the server if it is not running, replaces an older or pre-1.0.2 cockpit with the current one, creates missing folders, and moves unreadable session files to `sessions/broken/` without overwriting. It never edits `config.json`, never writes or rotates the token, never kills a process and never deletes a file.
+
 ## [1.10.0] - 2026-12-16
 
 ### Added

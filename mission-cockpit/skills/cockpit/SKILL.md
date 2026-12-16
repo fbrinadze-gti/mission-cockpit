@@ -29,6 +29,7 @@ The control script is two folders up from this skill's base directory: `<base>/.
 |---|---|
 | `/cockpit`, "open the cockpit" | `node <base>/../../scripts/cli.js open <current session id if known>` |
 | "cockpit status" | `node <base>/../../scripts/cli.js status` |
+| "cockpit doctor", "is the cockpit ok?", "fix the cockpit" | `node <base>/../../scripts/cli.js doctor` (add `--fix` when the user asks to fix) |
 | "show me a demo" | `node <base>/../../scripts/cli.js demo` |
 | "stop the cockpit" | `node <base>/../../scripts/cli.js stop` |
 | "a PR summary", "summarize the mission" | `node <base>/../../scripts/cli.js summary` |
@@ -57,6 +58,7 @@ If a tool result carries a hook message starting `Cockpit: you are looping` (or 
 
 ## Troubleshooting
 
+- **First, run `/cockpit doctor`.** It checks Node, the folder, `config.json`, settings, the server, the token, saved sessions and recent hook events, and `--fix` repairs what it safely can.
 - **Page never opened**: run `cli.js status`. If no session is listed, the hooks are not running; check `/plugin` shows mission-cockpit enabled and `/hooks` lists its hooks. Node must be on PATH.
 - **Port in use**: set `COCKPIT_PORT` to another port.
 - **Agents not on the right task rows**: the agent description or prompt did not mention `task #N`, and the agent did not update its task itself. Follow rule 4.

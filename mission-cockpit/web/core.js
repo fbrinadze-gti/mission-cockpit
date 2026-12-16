@@ -190,6 +190,23 @@
     return st.mission && missionState(st, st.mission) === 'done' ? 'done' : null;
   }
 
+  // Which lane a session sits in on ALL SESSIONS (#75), and since when (ms). Exactly one of
+  // needs / done / working / idle, checked in that order; a session with no tasks is idle.
+  function lane(st, now) {
+    var last = st.meta.last || 0, done = st.mission && missionState(st, st.mission) === 'done';
+    if (st.waiting) return { lane: 'needs', since: st.waiting.t };
+    if (st.meta.status === 'ended' || done) {
+      var end = done ? missionTasks(st, st.mission).reduce(function (a, tk) { return Math.max(a, tk.done || 0); }, 0) : 0;
+      return { lane: 'done', since: end || last };
+    }
+    if (statusAt(st, now) === 'active') {
+      var since = last;
+      for (var k in st.agents) if (st.agents[k].status === 'running' && st.agents[k].started < since) since = st.agents[k].started;
+      return { lane: 'working', since: since };
+    }
+    return { lane: 'idle', since: last };
+  }
+
   // Desktop notifications (#60): what is worth interrupting the operator for, keyed so each is sent once.
   function alertsFor(st) {
     var out = [];
@@ -582,6 +599,23 @@
     var busy = busySince(st, tk);
     if (busy != null) return now - busy > HUNG_MS;
     return now - lastActivity(st, tk) > STALL_MS;
+  }
+
+  // What to tell Claude to get a stuck task moving (#90), or null for a healthy one. Looping beats
+  // blocked beats stalled. The text carries task data verbatim: copy it raw, escape it only for display.
+  function recoveryPrompt(st, tk, now) {
+    if (tk.status === 'completed' || tk.deleted) return null;
+    var lp = tk.status === 'in_progress' && st.loops[ownerKey(st, tk)]; // the agent on it now, as the LOOPING badge shows
+    if (lp) return 'Task #' + tk.id + ' is looping: ' + lp.text + '. Stop retrying, explain the failure and propose a different fix.';
+    if (isBlocked(st, tk)) {
+      var dep = tk.blockedBy.map(function (k) { return st.tasks[k]; }).filter(function (b) { return b && !b.deleted && b.status !== 'completed'; })[0];
+      return 'Task #' + tk.id + ' is blocked by #' + dep.id + ' (' + dep.status.replace('_', ' ') + '). Start #' + dep.id + ' or explain why it can\'t go first.';
+    }
+    if (isStalled(st, tk, now)) {
+      var la = lastActivity(st, tk), min = la ? Math.floor((now - la) / 60e3) : STALL_MS / 60e3;
+      return 'Task #' + tk.id + ' has had no activity for ' + min + ' minutes. Report its status, and either finish it, mark it blocked with the reason, or hand it back.';
+    }
+    return null;
   }
 
   // Is Claude doing work worth showing? The session is live, something happened recently, and
@@ -992,9 +1026,17 @@
     return st;
   }
 
+  // What happened after time t (#63): finished tasks, failures, loops, a wait on the operator, new missions. Lists cap at 5; doneCount is the true count.
+  function since(st, t) {
+    var done = [], failed = 0, loops = [], missions = [], loopCount = 0, missionCount = 0;
+    st.order.forEach(function (id) { var tk = st.tasks[id]; if (tk && !tk.deleted && tk.status === 'completed' && tk.done > t) done.push({ id: tk.id, subject: tk.subject }); });
+    st.marks.forEach(function (k) { if (k.t > t) { if (k.kind === 'err') failed++; else if (k.kind === 'loop') { loopCount++; if (loops.length < 5) loops.push(k.text); } } });
+    st.missions.forEach(function (m) { if (m.started > t) { missionCount++; if (missions.length < 5) missions.push(m.label); } });
+    return { done: done.slice(0, 5), doneCount: done.length, failed: failed, loops: loops, loopCount: loopCount, waiting: st.waiting && st.waiting.t > t ? st.waiting.text : null, missions: missions, missionCount: missionCount };
+  }
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

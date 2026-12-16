@@ -24,8 +24,9 @@ function create({ cfg, Core, History }) {
     const st = s.state;
     const sum = Core.summary(st);
     const mission = st.missions[st.missions.length - 1];
+    const ln = Core.lane(st, Date.now());
     return { id: s.id, label: (mission && mission.label) || st.meta.label, project: st.meta.project, branch: st.meta.branch,
-      started: st.meta.started, last: st.meta.last, status: Core.statusAt(st, Date.now()), mission: st.mission, watching: s.clients.size, ...sum };
+      started: st.meta.started, last: st.meta.last, status: Core.statusAt(st, Date.now()), mission: st.mission, watching: s.clients.size, lane: ln.lane, laneSince: ln.since, waiting: st.waiting || null, ...sum };
   }
 
   function list() {

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { normalize, redact, extractId, readUsage, priceFor, notice, LONG_TOOLS } = require('../mission-cockpit/scripts/hook.js');
+const { normalize, redact, extractId, readUsage, priceFor, notice, loopNote, LONG_TOOLS } = require('../mission-cockpit/scripts/hook.js');
 
 const base = { session_id: 's', cwd: '/repo' };
 delete process.env.CLAUDE_PROJECT_DIR; // tests run inside Claude Code may inherit it
@@ -336,4 +336,29 @@ test('review: a cache with the right shape but bad values is rebuilt (#65)', () 
       assert.deepEqual(readUsage(main, cache), readUsage(main), junk);
     }
   });
+});
+
+test('#61: the loop note names who is looping and tells them to change course', () => {
+  assert.equal(loopNote({ loop: { agent: 'main', text: 'x failed 3 times in a row' } }),
+    'Cockpit: you are looping \u2014 x failed 3 times in a row. Stop repeating it: explain what is failing and try a different approach.');
+  assert.match(loopNote({ loop: { agent: 'reviewer', text: 't' } }), /^Cockpit: reviewer is looping \u2014 t\. /);
+  assert.equal(loopNote({ ok: true }), null);
+  assert.equal(loopNote(null), null);
+});
+
+test('review: every --activity hook runs in the background (async or asyncRewake) (#61)', () => {
+  const hooks = require('../mission-cockpit/hooks/hooks.json').hooks;
+  for (const groups of Object.values(hooks)) for (const g of groups) for (const h of g.hooks)
+    if (h.args[1] === '--activity') assert.ok(h.async === true || h.asyncRewake === true, JSON.stringify(h));
+});
+
+test('review: the loop note is written before the hook ends, not cut off by process.exit (#61)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../mission-cockpit/scripts/hook.js'), 'utf8');
+  assert.doesNotMatch(src, /stderr\.write\(note[^;]*\);\s*process\.exit\(2\)/);
+  assert.match(src, /process\.exitCode = 2/);
+});
+
+test('review: the skill names the note the main agent actually gets (#61)', () => {
+  const skill = fs.readFileSync(path.join(__dirname, '../mission-cockpit/skills/cockpit/SKILL.md'), 'utf8');
+  assert.match(skill, /Cockpit: you are looping/);
 });

@@ -190,3 +190,52 @@ test('review: the first-run panel says when the page opens for each open mode (#
   assert.ok(html.includes('Open it any time with /cockpit'));
   assert.match(html, /openMode === 'session'/);
 });
+
+test('since-you-left strip: visibilitychange, 60 s threshold, textContent, not in demo', () => {
+  assert.match(html, /addEventListener\('visibilitychange'/);
+  assert.match(html, /Core\.since\(st, hiddenAt\)/);
+  assert.match(html, />=\s*60e3/);
+  assert.match(html, /Since you left/);
+  const fn = /function showSince[\s\S]*?\n\}/.exec(html);
+  assert.ok(fn, 'showSince exists');
+  assert.match(fn[0], /textContent/);
+  assert.doesNotMatch(fn[0], /innerHTML/);
+  assert.match(fn[0], /demo/);
+});
+
+test('the pinned task card offers COPY RECOVERY PROMPT, only when there is a prompt, via copyText', () => {
+  const tip = html.slice(html.indexOf('function taskTip('), html.indexOf('var pinned = null;'));
+  assert.match(tip, /Core\.recoveryPrompt\(st, tk, now\(\)\)/);
+  assert.match(tip, /full && /);
+  assert.ok(tip.includes('COPY RECOVERY PROMPT'));
+  assert.match(html, /Core\.recoveryPrompt\(st, tk, now\(\)\);\s*if \(p\) copyText\(p,/);
+});
+
+test('ALL SESSIONS groups sessions into NEEDS YOU, WORKING, IDLE and DONE lanes (#74, #75)', () => {
+  const fn = html.slice(html.indexOf('function hangarCard('), html.indexOf('function hangar('));
+  assert.ok(fn.length > 0 && /function renderHangar\(/.test(fn), 'hangarCard and renderHangar exist before hangar()');
+  const lanes = /var LANES = (\[.*\]);/.exec(html);
+  assert.ok(lanes, 'LANES list exists');
+  const order = ['NEEDS YOU', 'WORKING', 'IDLE', 'DONE'].map(h => lanes[1].indexOf("'" + h + "'"));
+  assert.ok(order.every(i => i > 0) && order.every((i, n) => !n || i > order[n - 1]), 'lane headings in order');
+  assert.match(fn, /s\.lane/);
+  assert.match(fn, /Nothing needs you/);
+  assert.match(fn, /esc\(Core\.trunc\(s\.waiting\.text/, 'the waiting text is escaped');
+  assert.match(fn, /'waiting ' \+/, 'a needs-you card shows how long it has waited');
+  assert.doesNotMatch(fn, /\+ s\.(label|project|branch|id) \+/, 'no unescaped session fields');
+});
+
+test('ALL SESSIONS counts sessions that need you in the tab title and refreshes the ages (#74)', () => {
+  assert.match(html, /'\(' \+ need \+ '\) Needs you · Mission Cockpit'/);
+  assert.match(html, /setInterval\(function \(\) \{ if \(hangarMode\) renderHangar\(\); \}, 1000\)/);
+});
+
+test('a hangar card labels itself by its lane, so a done mission never reads ACTIVE (#75)', () => {
+  const card = html.slice(html.indexOf('function hangarCard('), html.indexOf('function renderHangar('));
+  assert.match(card, /LANE_TAG\[s\.lane\]/);
+  assert.match(html, /var LANE_TAG = \{ needs: \['WAITING ON YOU'[^}]*done: \['DONE'/);
+});
+
+test('review: the since strip shows the true loop and mission counts (#63)', () => {
+  assert.match(html, /s\.loopCount/); assert.match(html, /s\.missionCount/);
+});

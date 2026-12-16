@@ -97,3 +97,18 @@ test('an expired session file takes its usage cache with it (#65)', () => {
   assert.equal(fs.existsSync(path.join(dir, 'old.json')), false);
   assert.equal(fs.existsSync(uf('old')), false);
 });
+
+test('list() entries carry lane, laneSince and waiting (#75)', () => {
+  const S = store();
+  S.handle({ sid: 'a', kind: 'session_start', cwd: '/w/p', t: B });
+  S.handle({ sid: 'a', kind: 'waiting', text: 'ok?', t: B + 5 });
+  S.handle({ sid: 'b', kind: 'session_start', cwd: '/w/q', t: B });
+  S.handle({ sid: 'b', kind: 'stop', t: B + 1 });
+  const by = Object.fromEntries(S.list().map(e => [e.id, e]));
+  assert.equal(by.a.lane, 'needs');
+  assert.equal(by.a.laneSince, B + 5);
+  assert.deepEqual(by.a.waiting, { t: B + 5, text: 'ok?' });
+  assert.equal(by.b.lane, 'idle');
+  assert.equal(by.b.waiting, null);
+  assert.equal(typeof by.b.laneSince, 'number');
+});

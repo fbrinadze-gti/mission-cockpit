@@ -97,6 +97,8 @@ function broadcastHangar() {
 }
 
 function handleEvent(raw) {
+  const prev = raw && typeof raw.sid === 'string' && store.find(raw.sid);
+  const lastMark = prev && prev.state.marks[prev.state.marks.length - 1];
   const got = store.handle(raw);
   if (!got) return { ok: false };
   lastActivity = Date.now();
@@ -109,7 +111,14 @@ function handleEvent(raw) {
   }
   if (cfg.open === 'session' && raw.kind === 'session_start') open = maybeOpen(s);
   broadcastHangar();
-  return { ok: true, opened: !!open.opened, reused: open.reused, url: cfg.pageUrl(s.id, PAGE_KEY), mission: s.state.mission };
+  // #61: a loop this event started (marks are capped, so compare the newest mark, not the count).
+  const m = got.s.state.marks[got.s.state.marks.length - 1];
+  let loop;
+  if (m && m !== lastMark && m.kind === 'loop') {
+    const ag = got.s.state.agents[m.agent];
+    loop = { agent: !m.agent || m.agent === 'main' ? 'main' : (ag && ag.type) || 'a sub-agent', text: (got.s.state.loops[m.agent || 'main'] || {}).text || m.text };
+  }
+  return { loop, ok: true, opened: !!open.opened, reused: open.reused, url: cfg.pageUrl(s.id, PAGE_KEY), mission: s.state.mission };
 }
 
 function readBody(req, limit = 256 * 1024) {

@@ -889,3 +889,116 @@ test('alertsFor: one entry per finished mission, bodied by its label (#60)', () 
   assert.equal(st.mission, 2);
   assert.deepEqual(Core.alertsFor(st), [{ key: 'd:1', title: 'Mission done', body: 'Build export' }]);
 });
+
+test('since() lists what finished, failed, looped and waits after t, capped at 5', () => {
+  const st = Core.createState();
+  Core.apply(st, { t: 1000, kind: 'session_start' });
+  for (let i = 1; i <= 7; i++) Core.apply(st, { t: 2000 + i, kind: 'task_create', id: String(i), subject: 'Task ' + i });
+  Core.apply(st, { t: 5000, kind: 'task_update', id: '1', status: 'completed' }); // before the user left
+  for (let i = 2; i <= 7; i++) Core.apply(st, { t: 10000 + i, kind: 'task_update', id: String(i), status: 'completed' });
+  st.marks.push({ t: 11000, kind: 'err', text: 'boom' }, { t: 12000, kind: 'loop', text: 'same call x5' }, { t: 500, kind: 'err', text: 'old' });
+  Core.apply(st, { t: 13000, kind: 'waiting', text: 'needs <you>' });
+  const s = Core.since(st, 9000);
+  assert.equal(s.doneCount, 6);
+  assert.equal(s.done.length, 5);
+  assert.deepEqual(s.done[0], { id: '2', subject: 'Task 2' });
+  assert.equal(s.failed, 1);
+  assert.deepEqual(s.loops, ['same call x5']);
+  assert.equal(s.waiting, 'needs <you>');
+  assert.deepEqual(s.missions, []);
+  const none = Core.since(Core.createState(), 0);
+  assert.deepEqual(none, { done: [], doneCount: 0, failed: 0, loops: [], loopCount: 0, waiting: null, missions: [], missionCount: 0 });
+});
+
+// ---- recovery prompts (#90) ----
+test('recoveryPrompt: looping, blocked and stalled texts, with that precedence; null when healthy', () => {
+  const st = Core.createState();
+  apply(st, 0, { kind: 'task_create', id: '1', subject: 'Dep' });
+  apply(st, 0, { kind: 'task_create', id: '2', subject: 'Build' });
+  apply(st, 0, { kind: 'task_update', id: '2', addBlockedBy: ['1'] });
+  const dep = st.tasks['1:1'], tk = st.tasks['1:2'];
+  assert.equal(Core.recoveryPrompt(st, tk, 1000),
+    'Task #2 is blocked by #1 (pending). Start #1 or explain why it can\'t go first.');
+  assert.equal(Core.recoveryPrompt(st, dep, 1000), null);
+  // Stalled: 12 whole minutes quiet.
+  apply(st, 1000, { kind: 'task_update', id: '1', status: 'in_progress' });
+  apply(st, 2000, { kind: 'tool', name: 'Edit', summary: 'a.js' });
+  assert.equal(Core.recoveryPrompt(st, dep, 2000 + 12 * 60e3 + 5),
+    'Task #1 has had no activity for 12 minutes. Report its status, and either finish it, mark it blocked with the reason, or hand it back.');
+  assert.equal(Core.recoveryPrompt(st, dep, 2000 + 60e3), null);
+  // Looping beats stalled, and uses the task's agent (main when none).
+  st.loops.main = { kind: 'fails', text: '‘npm test’ failed 3 times in a row', since: 2000 };
+  assert.equal(Core.recoveryPrompt(st, dep, 2000 + 12 * 60e3),
+    'Task #1 is looping: ‘npm test’ failed 3 times in a row. Stop retrying, explain the failure and propose a different fix.');
+  // Completed: nothing to recover.
+  apply(st, 3000, { kind: 'task_update', id: '1', status: 'completed' });
+  assert.equal(Core.recoveryPrompt(st, dep, 2000 + 12 * 60e3), null);
+});
+
+test('recoveryPrompt: a sub-agent loop belongs to that agent\'s task only; text is verbatim', () => {
+  const st = Core.createState();
+  apply(st, 0, { kind: 'task_create', id: '1', subject: '<b>"x"` y' });
+  apply(st, 1000, { kind: 'task_update', id: '1', status: 'in_progress' });
+  const tk = st.tasks['1:1'];
+  st.loops.a1 = { kind: 'repeats', text: 'Bash <b>"x"`', since: 1 };
+  assert.equal(Core.recoveryPrompt(st, tk, 1500), null); // main is fine
+  tk.agentKey = 'a1'; st.agents.a1 = { key: 'a1', status: 'running' }; // owned while it runs, as the badge shows
+  assert.equal(Core.recoveryPrompt(st, tk, 1500),
+    'Task #1 is looping: Bash <b>"x"`. Stop retrying, explain the failure and propose a different fix.');
+});
+
+// ---- session lanes (#75) ----
+test('lane: needs-you, working, idle and done, one each', () => {
+  const now = 100000;
+  const base = [{ kind: 'prompt', text: 'go' }, task('1', 'A'), { kind: 'task_update', id: '1', status: 'in_progress' }];
+  const w = run(base.concat({ kind: 'waiting', text: 'ok?' }));
+  assert.deepEqual(Core.lane(w, w.meta.last), { lane: 'needs', since: w.waiting.t });
+  const a = run(base);
+  assert.equal(Core.lane(a, a.meta.last + 1000).lane, 'working');
+  assert.equal(Core.lane(a, a.meta.last + 1000).since <= a.meta.last, true);
+  const i = run(base.concat({ kind: 'stop' }));
+  assert.deepEqual(Core.lane(i, now), { lane: 'idle', since: i.meta.last });
+  const d = run([{ kind: 'prompt', text: 'go' }, task('1', 'A'), { kind: 'task_update', id: '1', status: 'completed' }, { kind: 'stop' }]);
+  assert.deepEqual(Core.lane(d, now), { lane: 'done', since: d.tasks[d.order[0]].done });
+});
+test('lane: a hung turn reads idle', () => {
+  const a = run([{ kind: 'prompt', text: 'go' }, task('1', 'A'), { kind: 'task_update', id: '1', status: 'in_progress' }]);
+  assert.equal(Core.lane(a, a.meta.last + Core.HUNG_MS + 1).lane, 'idle');
+});
+test('lane: waiting beats done', () => {
+  const st = run([{ kind: 'prompt', text: 'go' }, task('1', 'A'), { kind: 'task_update', id: '1', status: 'completed' }, { kind: 'waiting', text: 'q' }]);
+  assert.equal(Core.lane(st, st.meta.last).lane, 'needs');
+});
+test('lane: no tasks is idle', () => {
+  const st = run([{ kind: 'prompt', text: 'hi' }, { kind: 'stop' }]);
+  assert.deepEqual(Core.lane(st, 1e6), { lane: 'idle', since: st.meta.last });
+});
+test('lane: ended with open tasks is done', () => {
+  const st = run([{ kind: 'prompt', text: 'go' }, task('1', 'A'), { kind: 'session_end' }]);
+  assert.deepEqual(Core.lane(st, 1e6), { lane: 'done', since: st.meta.last });
+});
+
+test('review: a pending task blocked by another reads blocked, not looping, while main loops (#90)', () => {
+  const st = Core.createState(); let t = 1000;
+  const ap = ev => Core.apply(st, Object.assign({ t: (t += 1000) }, ev));
+  ap({ kind: 'session_start' });
+  ap({ kind: 'task_create', id: '3', subject: 'first' });
+  ap({ kind: 'task_create', id: '5', subject: 'second' });
+  ap({ kind: 'task_update', id: '5', addBlockedBy: ['3'] });
+  ap({ kind: 'task_update', id: '3', status: 'in_progress' });
+  for (let i = 0; i < 3; i++) ap({ kind: 'tool', name: 'Bash', summary: 'npm test', fp: 'npm test', ok: false });
+  assert.ok(st.loops.main, 'main is looping');
+  const p5 = Core.recoveryPrompt(st, st.tasks[Object.keys(st.tasks).find(k => st.tasks[k].id === '5')], t);
+  assert.match(p5, /^Task #5 is blocked by #3/);
+  const p3 = Core.recoveryPrompt(st, st.tasks[Object.keys(st.tasks).find(k => st.tasks[k].id === '3')], t);
+  assert.match(p3, /^Task #3 is looping/);
+});
+
+test('review: since() counts every loop and new mission, not only the 5 it lists (#63)', () => {
+  const st = Core.createState();
+  for (let i = 0; i < 9; i++) st.marks.push({ t: 5000 + i, kind: 'loop', text: 'loop ' + i });
+  for (let i = 0; i < 7; i++) st.missions.push({ n: i + 1, started: 5000 + i, label: 'M' + i });
+  const s = Core.since(st, 1000);
+  assert.equal(s.loops.length, 5); assert.equal(s.loopCount, 9);
+  assert.equal(s.missions.length, 5); assert.equal(s.missionCount, 7);
+});

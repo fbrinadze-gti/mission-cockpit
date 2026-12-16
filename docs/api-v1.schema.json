@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fbrinadze-gti/mission-cockpit/blob/main/docs/api-v1.schema.json",
+  "title": "Mission Cockpit session state, API v1",
+  "description": "GET /api/v1/s/:id/state, `cli.js summary --json`. Fields may be added within api 1; none is renamed or removed.",
+  "type": "object",
+  "required": ["id", "api", "project", "branch", "status", "waiting", "mission", "missions", "tasks"],
+  "properties": {
+    "id": { "type": "string", "description": "Session id" },
+    "api": { "const": 1 },
+    "project": { "type": ["string", "null"], "description": "The project folder's name" },
+    "branch": { "type": ["string", "null"] },
+    "status": { "enum": ["active", "idle", "ended"], "description": "Whether Claude is working in this session" },
+    "waiting": {
+      "description": "Claude is waiting on a permission prompt or question; null when it isn't",
+      "oneOf": [
+        { "type": "null" },
+        { "type": "object", "required": ["text", "since"], "properties": { "text": { "type": "string" }, "since": { "type": "integer", "description": "Epoch ms" } } }
+      ]
+    },
+    "mission": { "type": ["integer", "null"], "description": "The mission the tasks belong to; null before the first one" },
+    "missions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["n", "label", "state", "done", "total"],
+        "properties": {
+          "n": { "type": "integer" },
+          "label": { "type": "string", "description": "The start of the prompt that began it" },
+          "state": { "enum": ["done", "live", ""], "description": "done: every task completed; live: the current mission; empty: neither" },
+          "done": { "type": "integer" },
+          "total": { "type": "integer" }
+        }
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "subject", "status", "blocked", "blockedBy", "stalled", "looping", "agent", "started", "done"],
+        "properties": {
+          "id": { "type": "string", "description": "Task number as Claude filed it" },
+          "subject": { "type": "string" },
+          "status": { "enum": ["pending", "in_progress", "completed"] },
+          "blocked": { "type": "boolean", "description": "Pending, with a blocker not yet completed" },
+          "blockedBy": { "type": "array", "items": { "type": "string" }, "description": "Task ids it waits on" },
+          "stalled": { "type": "boolean", "description": "In progress with no activity for 5 minutes" },
+          "looping": { "type": "boolean", "description": "In progress and its agent is repeating a failure" },
+          "agent": { "type": ["string", "null"], "description": "The sub-agent type on it; null for the main agent" },
+          "started": { "type": ["integer", "null"], "description": "Epoch ms" },
+          "done": { "type": ["integer", "null"], "description": "Epoch ms" }
+        }
+      }
+    }
+  }
+}

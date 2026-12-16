@@ -1069,3 +1069,14 @@ test('#87 stateView carries no cwd, file or command', () => {
   assert.doesNotMatch(s, /\/home\/alex/); assert.doesNotMatch(s, /token123/); assert.doesNotMatch(s, /curl/);
   assert.match(s, /"agent":"Explore"/);
 });
+
+test('#87: a real stateView has every field docs/api-v1.schema.json requires, and no others', () => {
+  const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/api-v1.schema.json'), 'utf8'));
+  const st = run([{ kind: 'session_start', cwd: '/x/p' }, task('1', 'a'), task('2', 'b'), { kind: 'task_update', id: '2', addBlockedBy: ['1'] }, status('1', 'in_progress')]);
+  const v = Object.assign({ id: 's1' }, Core.stateView(st, Date.now()));
+  const keys = (obj, sch) => { assert.deepEqual(Object.keys(obj).sort(), [...sch.required].sort()); assert.deepEqual(Object.keys(sch.properties).sort(), [...sch.required].sort()); };
+  keys(v, schema);
+  keys(v.missions[0], schema.properties.missions.items);
+  keys(v.tasks[0], schema.properties.tasks.items);
+  assert.equal(schema.properties.api.const, 1);
+});

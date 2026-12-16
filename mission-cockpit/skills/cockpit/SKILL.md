@@ -32,6 +32,8 @@ The control script is two folders up from this skill's base directory: `<base>/.
 | "show me a demo" | `node <base>/../../scripts/cli.js demo` |
 | "stop the cockpit" | `node <base>/../../scripts/cli.js stop` |
 | "a PR summary", "summarize the mission" | `node <base>/../../scripts/cli.js summary` |
+| "what's blocked?", the plan state as data | `node <base>/../../scripts/cli.js summary --json` |
+| "wait until the mission is done" | `node <base>/../../scripts/cli.js wait --until done --timeout 30m` (exit 0 done, 124 timeout) |
 
 When you open a pull request for work tracked in the cockpit, run `cli.js summary` and use its output in the PR body.
 

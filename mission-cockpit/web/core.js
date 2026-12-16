@@ -190,6 +190,15 @@
     return st.mission && missionState(st, st.mission) === 'done' ? 'done' : null;
   }
 
+  // Desktop notifications (#60): what is worth interrupting the operator for, keyed so each is sent once.
+  function alertsFor(st) {
+    var out = [];
+    if (st.waiting) out.push({ key: 'w:' + st.waiting.t, title: 'Claude needs you', body: st.waiting.text });
+    st.marks.forEach(function (k) { if (k.kind === 'loop') out.push({ key: 'l:' + k.t, title: 'Agent looping', body: k.text }); });
+    st.missions.forEach(function (m) { if (missionState(st, m.n) === 'done') out.push({ key: 'd:' + m.n, title: 'Mission done', body: m.label }); });
+    return out;
+  }
+
   // A new mission (feature) begins when tasks are created after every task of the
   // current mission is finished. The very first task or agent starts mission 1.
   function maybeStartMission(st, t, kind) {
@@ -986,6 +995,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

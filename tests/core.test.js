@@ -864,3 +864,28 @@ test('a usage event keeps the names of models with no price (#66)', () => {
   Core.apply(st, { t: 2000, kind: 'usage', input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 1 });
   assert.equal(st.usage.unpriced, null);
 });
+
+// ---- desktop notifications (#60) ----
+test('alertsFor: nothing for an empty or quiet state (#60)', () => {
+  assert.deepEqual(Core.alertsFor(Core.createState()), []);
+  assert.deepEqual(Core.alertsFor(run([task('1', 'a')])), []);
+});
+
+test('alertsFor: one entry while waiting, keyed by when it started (#60)', () => {
+  const st = run([task('1', 'a'), { kind: 'waiting', text: 'permission to run rm' }]);
+  assert.deepEqual(Core.alertsFor(st), [{ key: 'w:' + st.waiting.t, title: 'Claude needs you', body: 'permission to run rm' }]);
+});
+
+test('alertsFor: one entry per loop mark (#60)', () => {
+  const st = run(threeFails);
+  const m = st.marks.filter(k => k.kind === 'loop');
+  assert.equal(m.length, 1);
+  assert.deepEqual(Core.alertsFor(st), [{ key: 'l:' + m[0].t, title: 'Agent looping', body: m[0].text }]);
+});
+
+test('alertsFor: one entry per finished mission, bodied by its label (#60)', () => {
+  const fin = id => ({ kind: 'task_update', id, status: 'completed' });
+  const st = run([{ kind: 'prompt', text: 'Build export' }, task('1', 'a'), fin('1'), task('2', 'b')]);
+  assert.equal(st.mission, 2);
+  assert.deepEqual(Core.alertsFor(st), [{ key: 'd:1', title: 'Mission done', body: 'Build export' }]);
+});

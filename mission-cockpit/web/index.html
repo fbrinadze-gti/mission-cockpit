@@ -240,7 +240,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
   <div class="mission"><div class="lbl">Mission</div><div id="mission-name">Awaiting flight plan…</div><div class="pb"><span id="project" title="Project">—</span><span class="at"> @ </span><span id="branch" title="Branch">—</span></div></div>
   <div><div class="lbl">Mission clock</div><div id="clock">T+00:00</div></div>
   <div title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><div class="lbl" id="eta-lbl">ETA (est.)</div><div id="eta">—</div></div>
-  <div style="flex-direction:row;align-items:center;gap:10px"><div><div class="lbl">Status</div><div id="status">—</div></div><button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button></div>
+  <div style="flex-direction:row;align-items:center;gap:10px"><div><div class="lbl">Status</div><div id="status">—</div></div><button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button><button class="btn" id="notify-btn" aria-label="Turn desktop notifications on" hidden></button></div>
   <div id="picker-cell"><select id="picker" title="Switch session"></select><a class="btn" id="hangar-btn" href="/">ALL SESSIONS</a><button class="btn" id="replay-btn" title="Play this session back from the start">REPLAY</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">COPY SUMMARY</button></div>
 </header>
 <nav id="missions"></nav>
@@ -341,6 +341,7 @@ function renderTop() {
   if (st.waiting) { w.style.display = 'block'; w.innerHTML = '<b>⚠ WAITING ON YOU</b>' + esc(st.waiting.text) + ' · ' + dur(now() - st.waiting.t) + ' — answer in Claude Code'; }
   else w.style.display = 'none';
   setFavicon(Core.iconState(st));
+  renderNotify();
   document.title = (st.waiting ? '⚠ Waiting · ' : '') + 'Mission Cockpit';
   renderClock();
 
@@ -605,6 +606,41 @@ function renderLog() {
   if (atBottom) el.scrollTop = el.scrollHeight;
 }
 
+/* ---------- desktop notifications (#60) ---------- */
+// Off until the operator turns it on with the bell; permission is asked only from that click.
+var BELL = '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.5 11.5h9l-1.2-1.8V7a3.3 3.3 0 0 0-6.6 0v2.7zM6.5 13.5a1.5 1.5 0 0 0 3 0"/></svg>';
+var alertsSeen = {};         // keys already notified, or present when the session was loaded
+function notifyOn() { return typeof Notification !== 'undefined' && localStorage.getItem('cockpit-notify') === '1' && Notification.permission === 'granted'; }
+function seedAlerts() { alertsSeen = {}; Core.alertsFor(st).forEach(function (a) { alertsSeen[a.key] = 1; }); }
+function renderNotify() {
+  var b = $('notify-btn');
+  b.hidden = !!demo || typeof Notification === 'undefined';
+  if (b.hidden) return;
+  var denied = Notification.permission === 'denied', on = notifyOn();
+  b.innerHTML = BELL;
+  b.style.opacity = on ? '1' : '.5';
+  b.title = denied ? 'Notifications are blocked by the browser' : on ? 'Desktop notifications on' : 'Notify me when Claude needs me';
+  b.setAttribute('aria-label', denied ? 'Notifications are blocked by the browser' : on ? 'Turn desktop notifications off' : 'Turn desktop notifications on');
+  b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  notifyNew();
+}
+function notifyNew() {
+  var quiet = demo || !notifyOn() || !(document.hidden || !document.hasFocus());
+  Core.alertsFor(st).forEach(function (a) {
+    if (alertsSeen[a.key]) return;
+    alertsSeen[a.key] = 1;
+    if (quiet || typeof Notification === 'undefined') return;
+    var n = new Notification(a.title, { body: a.body, tag: a.key });
+    n.onclick = function () { window.focus(); n.close(); };
+  });
+}
+$('notify-btn').addEventListener('click', function () {
+  if (typeof Notification === 'undefined') return;
+  if (notifyOn()) { localStorage.setItem('cockpit-notify', '0'); dirty = true; return; }
+  if (Notification.permission === 'denied') return;
+  Notification.requestPermission().then(function (p) { if (p === 'granted') localStorage.setItem('cockpit-notify', '1'); dirty = true; });
+});
+
 /* ---------- loop ---------- */
 function renderAll() { renderTop(); renderGantt(); renderAgents(); renderLog(); }
 var hangarMode = false;
@@ -733,7 +769,7 @@ function connectSession(id) {
     var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false; openMode = d.open || openMode;
     coreOpts = d.opts; showTeam(d.team);
     if (/[?&]replay\b/.test(location.search)) return startReplay();
-    st = Core.replay(d.events, coreOpts); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
+    st = Core.replay(d.events, coreOpts); seedAlerts(); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
   });
   es.addEventListener('ev', function (m) { var ev = JSON.parse(m.data); recorded.push(ev); feed(ev); });
   es.addEventListener('team', function (m) { showTeam(JSON.parse(m.data)); });

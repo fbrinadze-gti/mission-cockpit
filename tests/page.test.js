@@ -165,3 +165,16 @@ test('an empty Flight Plan explains what will appear, outside demo and replay (#
   for (const p of ['Tasks appear here as Claude files them', 'Crew, Comms and the KPIs fill in as it works', 'opens by itself when the first task is filed', 'Try /cockpit demo to see a full mission.']) assert.ok(html.includes(p), p);
   assert.match(html, /demo \? '<div class="empty"><b>NO FLIGHT PLAN FILED<\/b>Waiting for Claude/);
 });
+
+test('desktop notifications are opt-in, guarded and ask only from the bell (#60)', () => {
+  assert.match(html, /id="notify-btn"[^>]*aria-label=/);
+  assert.match(html, /cockpit-notify/);
+  assert.match(html, /Core\.alertsFor\(/);
+  assert.equal((html.match(/new Notification\(/g) || []).length, 1);
+  assert.equal((html.match(/requestPermission\(/g) || []).length, 1);
+  assert.ok(/typeof Notification/.test(html.slice(html.indexOf('function notifyNew'), html.indexOf('new Notification('))), 'new Notification( sits behind a typeof guard');
+  const click = /\$\('notify-btn'\)\.addEventListener\('click', function \(\) \{[\s\S]*?\n\}\);/.exec(html);
+  assert.ok(click && /requestPermission\(/.test(click[0]), 'requestPermission is called from the bell click handler');
+  assert.match(html, /blocked by the browser/);
+  assert.match(html, /document\.hidden \|\| !document\.hasFocus\(\)/);
+});

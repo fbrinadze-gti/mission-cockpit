@@ -6,6 +6,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.js\" --agent codex --tasks",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()\" -- --agent codex --tasks",
             "timeout": 10
           }
         ]
@@ -17,6 +18,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.js\" --agent codex --tasks",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()\" -- --agent codex --tasks",
             "timeout": 10
           }
         ]
@@ -29,6 +31,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.js\" --agent codex --tasks",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()\" -- --agent codex --tasks",
             "timeout": 10
           }
         ]
@@ -39,6 +42,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.js\" --agent codex --activity",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()\" -- --agent codex --activity",
             "async": true
           }
         ]
@@ -51,6 +55,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.js\" --agent codex --tasks",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()\" -- --agent codex --tasks",
             "timeout": 10
           }
         ]
@@ -61,6 +66,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.js\" --agent codex --activity",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()\" -- --agent codex --activity",
             "async": true
           }
         ]
@@ -72,6 +78,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.js\" --agent codex --tasks",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()\" -- --agent codex --tasks",
             "timeout": 10
           }
         ]
@@ -83,6 +90,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.js\" --agent codex --tasks",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()\" -- --agent codex --tasks",
             "timeout": 10
           }
         ]
@@ -94,6 +102,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.js\" --agent codex --tasks",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()\" -- --agent codex --tasks",
             "timeout": 10
           }
         ]
@@ -105,6 +114,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.js\" --agent codex --tasks",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()\" -- --agent codex --tasks",
             "timeout": 10
           }
         ]
@@ -116,7 +126,8 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.js\" --agent codex --tasks",
-            "timeout": 10
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()\" -- --agent codex --tasks",
+            "timeout": 3
           }
         ]
       }
@@ -127,6 +138,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/scripts/hook.js\" --agent codex --tasks",
+            "commandWindows": "node -e \"require(process.env.PLUGIN_ROOT+'/scripts/hook.js').run()\" -- --agent codex --tasks",
             "timeout": 10
           }
         ]

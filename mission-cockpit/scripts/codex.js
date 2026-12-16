@@ -24,7 +24,7 @@ function fromCodex(input) {
     if (i.hook_event_name === 'PermissionRequest') {
       i.hook_event_name = 'Notification';
       i.notification_type = 'permission_prompt';
-      i.message = 'Codex wants to run ' + (i.tool_name === 'exec_command' ? 'Bash' : i.tool_name) +
+      i.message = 'Codex wants to run ' + (i.tool_name === 'exec_command' ? 'Bash' : i.tool_name || 'a tool') +
         (typeof ti.description === 'string' && ti.description ? ': ' + ti.description : '');
       return { input: i, more };
     }
@@ -39,7 +39,7 @@ function fromCodex(input) {
       }
       case 'update_plan':
         i.tool_name = 'TodoWrite';
-        i.tool_input = { todos: (Array.isArray(ti.plan) ? ti.plan : []).map(p => ({ content: p && p.step, status: p && STATUS.has(p.status) ? p.status : 'pending', activeForm: p && p.step })) };
+        i.tool_input = { todos: (Array.isArray(ti.plan) ? ti.plan : []).filter(p => p && typeof p === 'object').map(p => { const step = typeof p.step === 'string' ? redact(p.step) : ''; return { content: step, status: STATUS.has(p.status) ? p.status : 'pending', activeForm: step }; }) };
         break;
       case 'spawn_agent': {
         const msg = first(ti.prompt, ti.message);

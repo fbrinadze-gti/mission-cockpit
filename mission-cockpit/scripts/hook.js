@@ -319,10 +319,10 @@ async function main() {
   let raw = '';
   process.stdin.setEncoding('utf8');
   for await (const c of process.stdin) raw += c;
+  if (process.env.COCKPIT_DISABLE === '1') return done(); // disabled means no writes at all, not even capture
   capture(raw, AGENT);
   let input, more = 0;
   try { input = JSON.parse(raw); } catch (_) { return done(); }
-  if (process.env.COCKPIT_DISABLE === '1') return done();
   if (AGENT === 'codex') ({ input, more } = require('./codex.js').fromCodex(input));
   const ev = normalize(input);
   if (!ev || !input.session_id) return done();
@@ -346,7 +346,7 @@ async function main() {
     if (u) await post(Object.assign({ kind: 'usage', sid: ev.sid, t: Date.now() }, u)).catch(() => {}); // best effort; the stop already landed
   }
   // #61: a loop this call started. Exit 2 under asyncRewake hands stderr to Claude; the tool already ran, so nothing is blocked.
-  const out = output(res, MODE, AGENT);
+  const out = output(res, MODE, AGENT, input.hook_event_name);
   if (out.stdout) process.stdout.write(out.stdout);
   if (out.stderr) { process.exitCode = 2; process.stderr.write(out.stderr + '\n', () => process.exit()); return; } // exit once the note is flushed
   done();
@@ -368,18 +368,20 @@ function notice(res) {
 }
 
 // What the hook prints and exits with. Claude reads the loop note from stderr on exit 2; Codex takes it as additionalContext on exit 0.
-function output(res, mode, agent) {
+function output(res, mode, agent, eventName) {
   const note = res && mode === 'activity' && loopNote(res);
   if (note) return agent === 'codex'
-    ? { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } }), stderr: null, exitCode: 0 }
+    ? { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: eventName || 'PostToolUse', additionalContext: note } }), stderr: null, exitCode: 0 }
     : { stdout: null, stderr: note, exitCode: 2 };
   const msg = res && mode === 'tasks' && notice(res);
   return { stdout: msg ? JSON.stringify({ systemMessage: msg }) : null, stderr: null, exitCode: 0 };
 }
 
 // Exported even when run as the hook: codex.js requires this file back for redact().
-module.exports = { capture, normalize, redact, extractId, readUsage, priceFor, notice, loopNote, output, LONG_TOOLS };
-if (require.main === module) {
+// The entry path: the 4 s hard stop, then main(). Codex's commandWindows form calls this through node -e.
+function run() {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 }
+module.exports = { run, capture, normalize, redact, extractId, readUsage, priceFor, notice, loopNote, output, LONG_TOOLS };
+if (require.main === module) run();

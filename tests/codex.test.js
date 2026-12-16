@@ -198,6 +198,15 @@ test('the real hook script translates a Codex payload end to end, and Stop write
     assert.ok(launch, 'the spawn_agent payload was translated');
     assert.equal(launch.type, 'worker');
     assert.doesNotMatch(JSON.stringify(launch), /abc123secret/);
+    // the Windows form (node -e ... -- args) translates the same way
+    const w = spawnSync(codexHooks.PostToolUse[0].hooks[0].commandWindows, { shell: true, env: { ...env, PLUGIN_ROOT: path.dirname(path.dirname(HOOK)) }, input: JSON.stringify({ session_id: 'cx1', cwd, hook_event_name: 'PostToolUse', tool_name: 'update_plan', tool_input: { plan: [{ step: 'Via cmd form', status: 'pending' }] } }), encoding: 'utf8', timeout: 10000 });
+    assert.equal(w.status, 0);
+    let todo;
+    for (let i = 0; i < 40 && !todo; i++) {
+      try { todo = JSON.parse(fs.readFileSync(f, 'utf8')).events.find(e => e.kind === 'todo_write'); } catch (_) {}
+      if (!todo) await new Promise(r => setTimeout(r, 150));
+    }
+    assert.ok(todo, 'commandWindows form delivered the plan');
     const s = run(['--tasks'], { session_id: 'cx1', cwd, hook_event_name: 'Stop', transcript_path: path.join(DIR, 'nope.jsonl') });
     assert.equal(s.status, 0);
     assert.equal(s.stdout, '');

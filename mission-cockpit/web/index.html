@@ -368,7 +368,8 @@ function renderTop() {
   $('k-blocked').textContent = k.blocked; $('k-queued').textContent = k.queued; $('k-agents').textContent = k.agentsActive;
   $('k-tools').textContent = k.tools; $('k-files').textContent = k.files; $('k-stalled').textContent = k.stalled;
   var u = k.usage;
-  put($('k-usage'), !u ? '—' : u.cost != null ? esc(money(u.cost)) + '<span class="sub">' + esc(compact(u.tokens)) + ' tok</span>' : esc(compact(u.tokens)) + '<span class="sub">tok</span>');
+  put($('k-usage'), !u ? '—' : u.cost != null ? esc(money(u.cost)) + '<span class="sub">' + esc(compact(u.tokens)) + ' tok</span>' : esc(compact(u.tokens)) + '<span class="sub">' + (st.usage && st.usage.unpriced ? 'tok · cost ?' : 'tok') + '</span>');
+  $('k-usage').title = u && u.cost == null && st.usage && st.usage.unpriced ? 'No price for: ' + st.usage.unpriced.join(', ') : '';
   ['k-total', 'k-done', 'k-run', 'k-queued', 'k-blocked', 'k-stalled', 'k-agents', 'k-tools', 'k-files'].forEach(function (id) {
     $(id).parentNode.classList.toggle('zero', $(id).textContent === '0');
   });

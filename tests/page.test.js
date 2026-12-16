@@ -147,3 +147,9 @@ test('the tab icon is a link with an id and gets a status dot (#62)', () => {
   assert.match(html, /function setFavicon\(/);
   assert.ok(html.includes('Core.iconState(st)'));
 });
+
+test('the usage KPI names unpriced models through the title property, not innerHTML (#66)', () => {
+  assert.match(html, /\$\('k-usage'\)\.title = [^;]*No price for/);
+  assert.doesNotMatch(html, /innerHTML[^;\n]*No price for/);
+  assert.match(html, /tok · cost \?/);
+});

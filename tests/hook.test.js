@@ -315,3 +315,14 @@ test('a corrupt or foreign cache file is ignored and rebuilt (#65)', () => {
     }
   });
 });
+
+test('readUsage names the models with no price, only when there are some (#66)', () => {
+  usageFixture(({ line, main }) => {
+    fs.writeFileSync(main, line('m1', { input_tokens: 5, output_tokens: 5 }) + '\n');
+    assert.equal('unpriced' in readUsage(main), false);
+    const odd = ['zeta-model', 'alpha-model', 'm3', 'm4', 'm5', 'm6'];
+    odd.forEach((m, i) => fs.appendFileSync(main, line('x' + i, { input_tokens: 1, output_tokens: 1 }, m) + '\n'));
+    fs.appendFileSync(main, line('y', { input_tokens: 1, output_tokens: 1 }, 'alpha-model') + '\n');
+    assert.deepEqual(readUsage(main).unpriced, ['alpha-model', 'm3', 'm4', 'm5', 'm6']);
+  });
+});

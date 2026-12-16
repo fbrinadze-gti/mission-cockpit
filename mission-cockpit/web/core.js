@@ -483,7 +483,7 @@
         break;
       }
       case 'usage': {
-        st.usage = { input: ev.input || 0, output: ev.output || 0, cacheRead: ev.cacheRead || 0, cacheWrite: ev.cacheWrite || 0, cost: ev.cost == null ? null : ev.cost };
+        st.usage = { input: ev.input || 0, output: ev.output || 0, cacheRead: ev.cacheRead || 0, cacheWrite: ev.cacheWrite || 0, cost: ev.cost == null ? null : ev.cost, unpriced: Array.isArray(ev.unpriced) && ev.unpriced.length ? ev.unpriced : null };
         // Per agent: match by real agent id, else by description (agents whose id never arrived).
         var subT = 0, subC = 0;
         (ev.agents || []).forEach(function (a) {

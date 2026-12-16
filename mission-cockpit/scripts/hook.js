@@ -249,13 +249,14 @@ function readUsage(transcriptPath, cacheFile) {
   if (!Object.keys(byId).length) return null;
   const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
   const per = new Map(); // agent id -> {id, tokens, cost}
+  const unpriced = new Set();
   let priced = true;
   for (const [agent, model, i, o, r, w, w1h] of Object.values(byId)) {
     const tokens = i + o + r + w;
     tot.input += i; tot.output += o; tot.cacheRead += r; tot.cacheWrite += w;
     const p = priceFor(model);
     const cost = p ? (i * p[0] + o * p[1] + r * p[2] + (w - w1h) * p[0] * 1.25 + w1h * p[0] * 2) / 1e6 : null;
-    if (cost == null) priced = false; else tot.cost += cost;
+    if (cost == null) { priced = false; if (model) unpriced.add(model); } else tot.cost += cost;
     if (agent) {
       const a = per.get(agent) || { id: agent, tokens: 0, cost: 0 };
       a.tokens += tokens;
@@ -264,6 +265,7 @@ function readUsage(transcriptPath, cacheFile) {
     }
   }
   tot.cost = priced ? Math.round(tot.cost * 10000) / 10000 : null;
+  if (unpriced.size) tot.unpriced = [...unpriced].sort().slice(0, 5).map(m => trunc(m, 60));
   tot.agents = [...per.values()].map(a => {
     let desc = '';
     try { desc = JSON.parse(fs.readFileSync(path.join(subagentDir(transcriptPath), 'agent-' + a.id + '.meta.json'), 'utf8')).description || ''; }

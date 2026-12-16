@@ -919,3 +919,11 @@ test('iconState: waiting beats over budget beats done, else null (#62)', () => {
   const overDone = over.concat({ kind: 'task_update', id: '1', status: 'completed' });
   assert.equal(Core.iconState(run(overDone)), 'done', 'a finished mission is no longer over budget');
 });
+
+test('a usage event keeps the names of models with no price (#66)', () => {
+  const st = Core.createState();
+  Core.apply(st, { t: 1000, kind: 'usage', input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: null, unpriced: ['x'] });
+  assert.deepEqual(st.usage.unpriced, ['x']);
+  Core.apply(st, { t: 2000, kind: 'usage', input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 1 });
+  assert.equal(st.usage.unpriced, null);
+});

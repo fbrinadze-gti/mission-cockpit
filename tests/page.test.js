@@ -202,3 +202,11 @@ test('since-you-left strip: visibilitychange, 60 s threshold, textContent, not i
   assert.doesNotMatch(fn[0], /innerHTML/);
   assert.match(fn[0], /demo/);
 });
+
+test('the pinned task card offers COPY RECOVERY PROMPT, only when there is a prompt, via copyText', () => {
+  const tip = html.slice(html.indexOf('function taskTip('), html.indexOf('var pinned = null;'));
+  assert.match(tip, /Core\.recoveryPrompt\(st, tk, now\(\)\)/);
+  assert.match(tip, /full && /);
+  assert.ok(tip.includes('COPY RECOVERY PROMPT'));
+  assert.match(html, /Core\.recoveryPrompt\(st, tk, now\(\)\);\s*if \(p\) copyText\(p,/);
+});

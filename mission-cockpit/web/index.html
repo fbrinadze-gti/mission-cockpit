@@ -517,7 +517,7 @@ function filesHtml(tk) {
 }
 function taskTip(tk, full) {
   var s = lastSch && lastSch[tk.key];
-  var own = ownerOf(tk);
+  var own = ownerOf(tk), rp = full && Core.recoveryPrompt(st, tk, now());
   var rows = [['STATUS', Core.isBlocked(st, tk) ? 'BLOCKED' : tk.status.replace('_', ' ').toUpperCase()], ['OWNER', own ? own.name : 'unassigned'], ['FILED', hhmmss(tk.created)]];
   if (tk.started) rows.push(['STARTED', hhmmss(tk.started)]);
   if (tk.done) rows.push(['DONE', hhmmss(tk.done) + '  (' + dur(tk.done - tk.started) + ')']);
@@ -528,8 +528,13 @@ function taskTip(tk, full) {
   if (tk.blocks.length) rows.push(['UNBLOCKS', tk.blocks.map(function (k) { return '#' + (st.tasks[k] ? st.tasks[k].id : k); }).join('  ')]);
   return '<div class="t1">#' + esc(tk.id) + ' ' + esc(tk.subject) + '</div>' + (tk.description ? '<div class="t2">' + esc(tk.description) + '</div>' : '') +
     '<table>' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
-    (full ? filesHtml(tk) : '<div style="color:var(--dim);margin-top:6px">click for files</div>');
+    (full ? filesHtml(tk) + (rp ? '<button class="btn" id="rp-btn" style="margin-top:8px" title="' + esc(rp) + '">COPY RECOVERY PROMPT</button>' : '') : '<div style="color:var(--dim);margin-top:6px">click for files</div>');
 }
+// The prompt is copied raw (never through innerHTML); the pinned card re-renders live, so look it up again on click.
+tip.addEventListener('click', function (e) {
+  var b = e.target.closest('#rp-btn'), tk = b && pinned && st.tasks[pinned], p = tk && Core.recoveryPrompt(st, tk, now());
+  if (p) copyText(p, function (ok) { b.textContent = ok ? 'COPIED ✓' : 'COPY FAILED'; });
+});
 var pinned = null;
 function unpin() { pinned = null; tip.classList.remove('pinned'); hideTip(); }
 $('gantt').addEventListener('click', function (e) {

@@ -909,3 +909,40 @@ test('since() lists what finished, failed, looped and waits after t, capped at 5
   const none = Core.since(Core.createState(), 0);
   assert.deepEqual(none, { done: [], doneCount: 0, failed: 0, loops: [], waiting: null, missions: [] });
 });
+
+// ---- recovery prompts (#90) ----
+test('recoveryPrompt: looping, blocked and stalled texts, with that precedence; null when healthy', () => {
+  const st = Core.createState();
+  apply(st, 0, { kind: 'task_create', id: '1', subject: 'Dep' });
+  apply(st, 0, { kind: 'task_create', id: '2', subject: 'Build' });
+  apply(st, 0, { kind: 'task_update', id: '2', addBlockedBy: ['1'] });
+  const dep = st.tasks['1:1'], tk = st.tasks['1:2'];
+  assert.equal(Core.recoveryPrompt(st, tk, 1000),
+    'Task #2 is blocked by #1 (pending). Start #1 or explain why it can\'t go first.');
+  assert.equal(Core.recoveryPrompt(st, dep, 1000), null);
+  // Stalled: 12 whole minutes quiet.
+  apply(st, 1000, { kind: 'task_update', id: '1', status: 'in_progress' });
+  apply(st, 2000, { kind: 'tool', name: 'Edit', summary: 'a.js' });
+  assert.equal(Core.recoveryPrompt(st, dep, 2000 + 12 * 60e3 + 5),
+    'Task #1 has had no activity for 12 minutes. Report its status, and either finish it, mark it blocked with the reason, or hand it back.');
+  assert.equal(Core.recoveryPrompt(st, dep, 2000 + 60e3), null);
+  // Looping beats stalled, and uses the task's agent (main when none).
+  st.loops.main = { kind: 'fails', text: '‘npm test’ failed 3 times in a row', since: 2000 };
+  assert.equal(Core.recoveryPrompt(st, dep, 2000 + 12 * 60e3),
+    'Task #1 is looping: ‘npm test’ failed 3 times in a row. Stop retrying, explain the failure and propose a different fix.');
+  // Completed: nothing to recover.
+  apply(st, 3000, { kind: 'task_update', id: '1', status: 'completed' });
+  assert.equal(Core.recoveryPrompt(st, dep, 2000 + 12 * 60e3), null);
+});
+
+test('recoveryPrompt: a sub-agent loop belongs to that agent\'s task only; text is verbatim', () => {
+  const st = Core.createState();
+  apply(st, 0, { kind: 'task_create', id: '1', subject: '<b>"x"` y' });
+  apply(st, 1000, { kind: 'task_update', id: '1', status: 'in_progress' });
+  const tk = st.tasks['1:1'];
+  st.loops.a1 = { kind: 'repeats', text: 'Bash <b>"x"`', since: 1 };
+  assert.equal(Core.recoveryPrompt(st, tk, 1500), null); // main is fine
+  tk.agentKey = 'a1';
+  assert.equal(Core.recoveryPrompt(st, tk, 1500),
+    'Task #1 is looping: Bash <b>"x"`. Stop retrying, explain the failure and propose a different fix.');
+});

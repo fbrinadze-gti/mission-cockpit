@@ -584,6 +584,23 @@
     return now - lastActivity(st, tk) > STALL_MS;
   }
 
+  // What to tell Claude to get a stuck task moving (#90), or null for a healthy one. Looping beats
+  // blocked beats stalled. The text carries task data verbatim: copy it raw, escape it only for display.
+  function recoveryPrompt(st, tk, now) {
+    if (tk.status === 'completed' || tk.deleted) return null;
+    var lp = st.loops[tk.agentKey || 'main'];
+    if (lp) return 'Task #' + tk.id + ' is looping: ' + lp.text + '. Stop retrying, explain the failure and propose a different fix.';
+    if (isBlocked(st, tk)) {
+      var dep = tk.blockedBy.map(function (k) { return st.tasks[k]; }).filter(function (b) { return b && !b.deleted && b.status !== 'completed'; })[0];
+      return 'Task #' + tk.id + ' is blocked by #' + dep.id + ' (' + dep.status.replace('_', ' ') + '). Start #' + dep.id + ' or explain why it can\'t go first.';
+    }
+    if (isStalled(st, tk, now)) {
+      var la = lastActivity(st, tk), min = la ? Math.floor((now - la) / 60e3) : STALL_MS / 60e3;
+      return 'Task #' + tk.id + ' has had no activity for ' + min + ' minutes. Report its status, and either finish it, mark it blocked with the reason, or hand it back.';
+    }
+    return null;
+  }
+
   // Is Claude doing work worth showing? The session is live, something happened recently, and
   // either a sub-agent is running or the current mission still has work to do. The recency rule
   // also retires agents whose SubagentStop never arrived. Gates every browser open (server.js).
@@ -1003,6 +1020,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

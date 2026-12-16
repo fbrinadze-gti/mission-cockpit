@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.9.0] - Unreleased
+
+### Added
+- **Attention inbox (#74, #75).** ALL SESSIONS sorts sessions into Needs you, Working, Idle and Done. A waiting session shows what Claude asked and how long it has waited, and the tab title counts the sessions that need you.
+- **Claude hears about its own loops (#61).** When loop detection fires, the agent that is looping gets a one-line note right after the call that started it, once per loop. It never blocks a call.
+- **Since you left (#63).** Back on a page after a minute or more away, a strip lists what finished, failed, looped or is waiting.
+- **Recovery prompts (#90).** A looping, blocked or stalled task's card has COPY RECOVERY PROMPT, filled in from what the cockpit knows.
+
 ## [1.8.0] - 2026-12-16
 
 ### Added

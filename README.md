@@ -65,8 +65,15 @@ A live, color-coded feed of prompts, task changes, agent launches and tool calls
 ### 🗂 Missions
 Each feature you build in a session gets its own tab: ✓ once every task is done, 🚀 for the one in flight. All sessions are listed at `localhost:47777`.
 
+### 📥 Attention inbox
+`localhost:47777` sorts every session into four lanes: **Needs you** (waiting on a permission prompt or a question, with what Claude asked and how long it has waited), **Working**, **Idle** and **Done**. The tab title counts the sessions that need you, so one pinned tab tells you when to look.
+
+<img src="docs/media/hangar.png" alt="ALL SESSIONS: a NEEDS YOU lane with a session waiting on a Bash permission, then WORKING and DONE lanes">
+
 ### ⚠ Waiting on you
 When Claude stops for a permission prompt or a question, the cockpit says so: an amber banner with a timer, "⚠ Waiting" in the tab title, and an amber dot on the tab icon. The dot turns green when the mission is done.
+
+Come back to a page after a minute or more away and a strip says what happened meanwhile: "Since you left 14m ago: 3 tasks done, 1 failure, Claude is waiting on you".
 
 ### 💰 Tokens and cost
 Tokens used by each mission and by each agent on the crew, and what they would cost at API list prices. On a Claude subscription you aren't billed per token, so read it as a measure of work.
@@ -100,6 +107,10 @@ An agent going in circles gets an amber **LOOPING** badge on its crew card and i
 - the same tool call with the same result 4 times in a row
 
 The badge clears as soon as the pattern breaks (the command passes, say), and when the agent finishes.
+
+Claude is told too: right after the call that started the loop, the agent that is looping gets a one-line note ("Cockpit: you are looping — 'npm test' failed 3 times in a row. Stop repeating it…"), once per loop. Claude Code labels it a hook error; nothing is blocked.
+
+Click a looping, blocked or stalled task and press **COPY RECOVERY PROMPT** for a message to paste into Claude Code, such as "Task #4 is looping: 'npm test' failed 3 times in a row. Stop retrying, explain the failure and propose a different fix."
 
 ### 🔔 Desktop notifications
 Press the bell in the header to turn them on; your browser asks once. You then get a notification when Claude is waiting on you, when an agent starts looping, and when a mission is done, but only while you're not looking at the cockpit (its tab is in the background or its window isn't focused), so nothing pops up while you're watching. Opening the page never replays old ones. Press the bell again to turn them off.

@@ -8,13 +8,14 @@ A live command-and-control page for Claude Code. When Claude starts building som
 - **KPIs**: tasks, done, in flight, blocked, stalled, ready, active agents, tool calls, files changed, and tokens and cost.
 - **Signals**: a "waiting on you" banner during permission prompts, a status dot on the tab icon, red markers for failures and violet ones for context compaction.
 - **Desktop notifications (opt-in)**: press the bell in the header. You're notified when Claude is waiting on you, an agent is looping, or a mission is done, while you're not looking at the cockpit.
-- **Loop detection**: an amber LOOPING badge on an agent that edits the same file over and over, runs the same failing command 3 times, or repeats the same call 4 times.
+- **Loop detection**: an amber LOOPING badge on an agent that edits the same file over and over, runs the same failing command 3 times, or repeats the same call 4 times. The looping agent also gets a one-line note, and a stuck task's card offers COPY RECOVERY PROMPT.
 - **Replay**: play any recorded session back from the start.
 - **AGENTS view**: switch the Flight Plan to one lane per agent, with its busy time, idle gaps, tasks and marks, and a strip showing how many agents were busy at once.
 - **Plan vs. actual**: once a mission is done, each task's forecast shows as a dashed ghost behind what really happened, and the header gives the verdict against the ETA at the start.
 - **Team board (opt-in)**: share an allowlisted summary of your missions with a board your team hosts, so PMs, POs, executives and QA can see who is on which project and catch two people on the same one. Off by default.
 - **Light theme**: follows the system setting; the ☀/☾ header button overrides it.
-- **Missions**: each new feature in a session gets its own tab, marked ✓ when done and 🚀 while in flight. `http://127.0.0.1:47777/` lists every session.
+- **Missions**: each new feature in a session gets its own tab, marked ✓ when done and 🚀 while in flight. `http://127.0.0.1:47777/` sorts every session into Needs you, Working, Idle and Done, and the tab title counts the ones that need you.
+- **Since you left**: back on a page after a minute or more, a strip lists what finished, failed or is waiting.
 
 ## Install
 

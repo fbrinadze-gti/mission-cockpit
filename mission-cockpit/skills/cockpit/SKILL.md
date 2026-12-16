@@ -51,6 +51,8 @@ Environment variables, or `~/.claude/cockpit/config.json` with the same keys in 
 
 The page can send desktop notifications (the bell in its header, off by default) when Claude is waiting on the user, an agent is looping, or a mission is done. Session history is in `~/.claude/cockpit/sessions/` for 14 days.
 
+If a tool result carries a hook message starting `Cockpit: … is looping`, the cockpit saw the same failure, call or file edit repeat. Claude Code shows it as a hook error, but the call ran and nothing was blocked. Stop repeating the step: say what is failing and try a different approach, or mark the task blocked with the reason.
+
 ## Troubleshooting
 
 - **Page never opened**: run `cli.js status`. If no session is listed, the hooks are not running; check `/plugin` shows mission-cockpit enabled and `/hooks` lists its hooks. Node must be on PATH.

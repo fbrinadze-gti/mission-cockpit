@@ -7,7 +7,7 @@ A live command-and-control page for Claude Code. When Claude starts building som
 - **Comms**: a live feed of prompts, task changes, agent launches and tool calls.
 - **KPIs**: tasks, done, in flight, blocked, stalled, ready, active agents, tool calls, files changed, and tokens and cost.
 - **Signals**: a "waiting on you" banner during permission prompts, a status dot on the tab icon, red markers for failures and violet ones for context compaction.
-- **Desktop notifications (opt-in)**: press the bell in the header. You're notified when Claude is waiting on you, an agent is looping, or a mission is done, while the tab is in the background.
+- **Desktop notifications (opt-in)**: press the bell in the header. You're notified when Claude is waiting on you, an agent is looping, or a mission is done, while you're not looking at the cockpit.
 - **Loop detection**: an amber LOOPING badge on an agent that edits the same file over and over, runs the same failing command 3 times, or repeats the same call 4 times.
 - **Replay**: play any recorded session back from the start.
 - **AGENTS view**: switch the Flight Plan to one lane per agent, with its busy time, idle gaps, tasks and marks, and a strip showing how many agents were busy at once.

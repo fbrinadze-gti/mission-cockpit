@@ -178,3 +178,15 @@ test('desktop notifications are opt-in, guarded and ask only from the bell (#60)
   assert.match(html, /blocked by the browser/);
   assert.match(html, /document\.hidden \|\| !document\.hasFocus\(\)/);
 });
+
+test('review: notifications go out as events arrive, not only from the paused render loop (#60)', () => {
+  const feed = /function feed\(ev\) \{[^\n]*\}/.exec(html);
+  assert.ok(feed && /notifyNew\(\)/.test(feed[0]), 'feed() calls notifyNew(): requestAnimationFrame stops in a background tab');
+});
+
+test('review: the first-run panel says when the page opens for each open mode (#71)', () => {
+  assert.ok(html.includes('opens by itself when the first task is filed'));
+  assert.ok(html.includes('opens by itself when a session starts'));
+  assert.ok(html.includes('Open it any time with /cockpit'));
+  assert.match(html, /openMode === 'session'/);
+});

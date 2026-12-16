@@ -5,7 +5,7 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 ## [1.8.0] - Unreleased
 
 ### Added
-- **Desktop notifications (#60).** A bell in the header turns them on; the browser asks once. You're notified when Claude is waiting on you, an agent starts looping, or a mission is done, only while the tab is in the background. Opening the page never replays old ones.
+- **Desktop notifications (#60).** A bell in the header turns them on; the browser asks once. You're notified when Claude is waiting on you, an agent starts looping, or a mission is done, only while you're not looking at the cockpit. Opening the page never replays old ones.
 - **First-run panel (#71).** A session with no tasks yet explains what will appear on the Flight Plan, Crew and Comms, and points to `/cockpit demo`.
 - **Status dot on the tab icon (#62).** Amber while Claude is waiting on you, green when the mission is done.
 - **Unpriced models named (#66).** When a model has no price, the usage KPI shows `tok · cost ?` and its tooltip names the models.

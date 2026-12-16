@@ -469,7 +469,7 @@ function renderGantt() {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, '');
     put($('eta'), '—');
     renderLegend({});
-    if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', (demo ? '<div class="empty"><b>NO FLIGHT PLAN FILED</b>Waiting for Claude to break the work into tasks…</div>' : '<div class="empty"><b>NO FLIGHT PLAN FILED</b><p>Tasks appear here as Claude files them.</p><p>Crew, Comms and the KPIs fill in as it works.</p><p>This page opens by itself when the first task is filed.</p><p class="try">Try /cockpit demo to see a full mission.</p></div>'));
+    if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', (demo ? '<div class="empty"><b>NO FLIGHT PLAN FILED</b>Waiting for Claude to break the work into tasks…</div>' : '<div class="empty"><b>NO FLIGHT PLAN FILED</b><p>Tasks appear here as Claude files them.</p><p>Crew, Comms and the KPIs fill in as it works.</p><p>' + (openMode === 'session' ? 'This page opens by itself when a session starts.' : openMode === 'never' ? 'Open it any time with /cockpit.' : 'This page opens by itself when the first task is filed.') + '</p><p class="try">Try /cockpit demo to see a full mission.</p></div>'));
     return;
   }
   var em = wrap.querySelector('.empty'); if (em) em.remove();
@@ -655,7 +655,8 @@ setInterval(function () { if (hangarMode) return; renderClock(); var cur = Core.
 window.addEventListener('resize', function () { dirty = true; });
 // Live events only: the init replay applies history with Core.apply directly, so past
 // missions don't each fire a liftoff when the page loads.
-function feed(ev) { var m = st.mission; Core.apply(st, ev); dirty = true; if (st.mission > m) Launch.liftoff(st.mission); }
+// Notify here too: requestAnimationFrame stops in a background tab, but stream events still arrive (#60).
+function feed(ev) { var m = st.mission; Core.apply(st, ev); dirty = true; notifyNew(); if (st.mission > m) Launch.liftoff(st.mission); }
 
 /* ---------- launch board (1.3.0) ---------- */
 var Launch = (function () {
@@ -769,7 +770,7 @@ function connectSession(id) {
     var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false; openMode = d.open || openMode;
     coreOpts = d.opts; showTeam(d.team);
     if (/[?&]replay\b/.test(location.search)) return startReplay();
-    st = Core.replay(d.events, coreOpts); seedAlerts(); logSig = ''; dirty = true; setLink('ok', 'Live link to Claude Code');
+    st = Core.replay(d.events, coreOpts); seedAlerts(); logSig = ''; var em = $('gantt-wrap').querySelector('.empty'); if (em) em.remove(); // redraw the first-run text for this open mode dirty = true; setLink('ok', 'Live link to Claude Code');
   });
   es.addEventListener('ev', function (m) { var ev = JSON.parse(m.data); recorded.push(ev); feed(ev); });
   es.addEventListener('team', function (m) { showTeam(JSON.parse(m.data)); });

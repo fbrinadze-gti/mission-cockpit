@@ -102,7 +102,7 @@ An agent going in circles gets an amber **LOOPING** badge on its crew card and i
 The badge clears as soon as the pattern breaks (the command passes, say), and when the agent finishes.
 
 ### 🔔 Desktop notifications
-Press the bell in the header to turn them on; your browser asks once. You then get a notification when Claude is waiting on you, when an agent starts looping, and when a mission is done, but only while the cockpit tab is in the background, so nothing pops up while you're watching. Opening the page never replays old ones. Press the bell again to turn them off.
+Press the bell in the header to turn them on; your browser asks once. You then get a notification when Claude is waiting on you, when an agent starts looping, and when a mission is done, but only while you're not looking at the cockpit (its tab is in the background or its window isn't focused), so nothing pops up while you're watching. Opening the page never replays old ones. Press the bell again to turn them off.
 
 </td>
 </tr>

@@ -324,3 +324,9 @@ test(`local cockpit /api/event: 500 seeded random events with the right token (s
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('review: SECURITY.md no longer names the removed budget route (#72)', () => {
+  const fs = require('fs'), path = require('path');
+  const doc = fs.readFileSync(path.join(__dirname, '..', 'SECURITY.md'), 'utf8');
+  assert.doesNotMatch(doc, /budget/i);
+});

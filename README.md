@@ -4,12 +4,12 @@
 
 # Mission Cockpit
 
-**Mission control for Claude Code.** See every task, dependency and sub-agent on a live Gantt chart that opens the moment Claude starts building.
+**Mission control for Claude Code or Codex.** See every task, dependency and sub-agent on a live Gantt chart that opens the moment your agent starts building.
 
 [![CI](https://github.com/fbrinadze-gti/mission-cockpit/actions/workflows/ci.yml/badge.svg)](https://github.com/fbrinadze-gti/mission-cockpit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fbrinadze-gti/mission-cockpit?color=4fd1ff)](https://github.com/fbrinadze-gti/mission-cockpit/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3ee08f.svg)](LICENSE)
-[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-ffb347.svg)](#install)
+[![Works with Claude Code · Codex](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex-ffb347.svg)](#install)
 ![Node 18+](https://img.shields.io/badge/node-%E2%89%A518-4fd1ff.svg)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-a78bfa.svg)
 
@@ -21,7 +21,7 @@
 
 ## Why
 
-Claude Code can plan a feature, fan it out to five sub-agents and finish while you get coffee. The terminal shows you a scrolling wall of text. You can't easily tell:
+Claude Code or Codex can plan a feature, fan it out to five sub-agents and finish while you get coffee. The terminal shows you a scrolling wall of text. You can't easily tell:
 
 - what's done, what's running and what's stuck,
 - which agent is working on what,
@@ -121,11 +121,11 @@ Press the bell in the header to turn them on; your browser asks once. You then g
 
 **It opens by itself.** No command to remember. When Claude files the first task of a feature, your browser opens on that session's cockpit. If it's already open, it switches to the new mission instead of opening another tab. Start a new session and an open cockpit page is reused rather than joined by another window: a page whose session has ended moves to the new one, and a page on a session that's still going offers a **FOLLOW IT →** link. When a session ends, its page says so. It never opens when nothing is happening: only once a feature has tasks and while there's been activity in the last 10 minutes. Open a session that has no tasks yet and the page explains what will appear, with a pointer to `/cockpit demo`.
 
-**Zero setup, zero dependencies.** It's plain Node, which Claude Code already needs, and everything runs on your machine. The one thing that can leave it is the opt-in [team board](#team-board-opt-in).
+**Zero setup, zero dependencies.** It's plain Node (18 or later, on your PATH), and everything runs on your machine. The one thing that can leave it is the opt-in [team board](#team-board-opt-in).
 
 ## Install
 
-In Claude Code:
+### Claude Code
 
 ```
 /plugin marketplace add fbrinadze-gti/mission-cockpit
@@ -133,6 +133,23 @@ In Claude Code:
 ```
 
 Restart Claude Code, then ask it to build something with a few steps. That's it.
+
+### Codex
+
+```
+codex plugin marketplace add fbrinadze-gti/mission-cockpit
+```
+
+Needs Node 18 or later on your PATH: Codex doesn't need Node itself, but without it every hook fails. Enable Mission Cockpit in `/plugins`, approve its hooks in `/hooks` (again after each update), then restart Codex.
+
+### Codex: what's different
+
+- No task dependencies: Codex plans come from `update_plan`, so the Gantt shows tasks without arrows.
+- No token or cost panel.
+- Failed tool calls aren't marked red, and loop detection catches repeated edits and repeated calls but not a command failing over and over (Codex sends no failure state).
+- Web search doesn't appear in comms.
+- Hooks need your approval in `/hooks` before anything shows.
+- Not yet checked in a real Codex session on any platform (CLI or desktop app); being verified before release.
 
 <details>
 <summary>Try it first without installing</summary>
@@ -148,6 +165,8 @@ claude --plugin-dir ./mission-cockpit   # one-off session with the plugin loaded
 </details>
 
 ## How it works
+
+Each agent has its own hooks file. Codex's goes through `hook.js --agent codex`, which translates Codex's events; both feed the same local server and page.
 
 ```mermaid
 flowchart LR
@@ -190,6 +209,8 @@ Set these as environment variables, or put them in `~/.claude/cockpit/config.jso
 | `COCKPIT_NO_BROWSER` | off | `1` never launches a browser; the page still works at its URL |
 | `COCKPIT_DISABLE` | off | `1` turns the hooks off for that session |
 | `COCKPIT_SUMMARY_FOOTER` | on | `0` drops the "Tracked with Mission Cockpit" line from PR summaries |
+
+The cockpit folder is `~/.claude/cockpit` for both Claude Code and Codex.
 
 In `config.json` only: `"history": false` stops the duration history (on by default), and `"historyDays": 90` sets how many days of it are kept.
 
@@ -280,6 +301,9 @@ It needs Claude Code's hooks, `node` and your browser on the same machine.
 - **Claude Desktop, Code tab** (local sessions): yes. It runs Claude Code on your machine, so its sessions show up on the same dashboard.
 - **Cowork**: not supported yet. Cowork runs commands in a VM, so the dashboard server would start where your browser can't reach it.
 - **Regular Claude chat**: no. Chat has no hooks to listen to.
+
+**Does it work with Cursor or Antigravity?**
+Not yet. Both have hooks; support is planned.
 
 **What if my sessions use TodoWrite instead of the Task tools?**
 Todos show up as tasks too. They just don't have dependency arrows.

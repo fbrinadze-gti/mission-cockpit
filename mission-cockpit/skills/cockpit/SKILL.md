@@ -1,11 +1,11 @@
 ---
 name: cockpit
-description: Live mission-control page for Claude Code work - a Gantt of tasks with dependency arrows, the agents on each task, and a live activity feed. Use whenever you start building a feature or any change with 3+ steps or sub-agents (plan it as tasks so the cockpit can show it), and on /cockpit to open, check, demo or stop the dashboard.
+description: Live mission-control page for Claude Code or Codex work - a Gantt of tasks (with dependency arrows in Claude Code), the agents on each task, and a live activity feed. Use whenever you start building a feature or any change with 3+ steps or sub-agents (plan it as tasks so the cockpit can show it), and on /cockpit to open, check, demo or stop the dashboard.
 ---
 
 # Cockpit
 
-A local web page that shows what Claude Code is doing: every task on a live Gantt with its dependencies (flight plan), the main agent and its sub-agents (crew), a live feed (comms), and a tab per feature (missions).
+A local web page that shows what Claude Code or Codex is doing: every task on a live Gantt, with dependencies in Claude Code (flight plan), the main agent and its sub-agents (crew), a live feed (comms), and a tab per feature (missions).
 
 ## How it opens (you do not need to do anything)
 
@@ -15,10 +15,10 @@ The plugin's hooks send session, task, agent and tool events to a server on `htt
 
 The cockpit can only draw what you record. When you build anything with more than two steps:
 
-1. **File the plan first.** Before writing code, create one task per verifiable unit of work with TaskCreate (short imperative `subject`, one-line `description`, `activeForm` for the in-flight label). Use TodoWrite only if the Task tools are not available; it has no dependencies.
-2. **Wire the dependencies.** For every task that must wait for another, call TaskUpdate with `addBlockedBy` (or `addBlocks`). These become the arrows and the blocked state. Leave tasks that can run in parallel unlinked so the chart shows the parallelism.
+1. **File the plan first.** Before writing code, create one task per verifiable unit of work with TaskCreate in Claude Code (short imperative `subject`, one-line `description`, `activeForm` for the in-flight label). Use TodoWrite only if the Task tools are not available; it has no dependencies. In Codex, call `update_plan` instead, one step per verifiable unit of work.
+2. **Wire the dependencies.** For every task that must wait for another, call TaskUpdate with `addBlockedBy` (or `addBlocks`). These become the arrows and the blocked state. Leave tasks that can run in parallel unlinked so the chart shows the parallelism. Codex plans have no dependencies, so skip this step there.
 3. **Keep status honest.** Set a task to `in_progress` right before starting it and `completed` right after it is verified. Never batch status updates at the end; the timeline is built from these moments.
-4. **Tag delegated work.** When launching a sub-agent for a task, put the task number in its description, for example `Backend endpoints (task #3)`, and tell the agent to mark that task `in_progress` and `completed` itself. Optionally set the task `owner` to the agent's role. This puts the agent on the right row.
+4. **Tag delegated work.** When launching a sub-agent for a task (the Agent tool in Claude Code, `spawn_agent` in Codex), put the task number in its description, for example `Backend endpoints (task #3)`, and tell the agent to mark that task `in_progress` and `completed` itself. Optionally set the task `owner` to the agent's role. This puts the agent on the right row.
 5. **New feature, new mission.** When every task of the current feature is complete and the user asks for something new, create a fresh set of tasks; the cockpit starts a new mission tab automatically.
 
 ## /cockpit commands

@@ -172,7 +172,9 @@ text{font-family:var(--mono)}
 #tip td:first-child{color:var(--dim);letter-spacing:.12em;font-size:11px}
 
 /* hangar */
-#hangar{display:none;padding:24px;gap:14px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));align-content:start;flex:1}
+#hangar{display:none;padding:24px;flex:1}
+.lane{margin-bottom:22px}.lane h3{font-size:11px;letter-spacing:.16em;color:var(--dim);margin:0 0 10px;font-weight:600}.lane.needs h3{color:var(--amber)}
+.lane .cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}.lane .none{color:var(--dim);font-size:12px}.card .wt{color:var(--amber);margin-top:8px;font-size:12px}
 .card{border:1px solid var(--line2);background:var(--panel);padding:14px;text-decoration:none;color:inherit;display:block}
 .card:hover{border-color:var(--ink)}
 .card .p{display:flex;justify-content:space-between;color:var(--dim);font-size:11px;letter-spacing:.1em}
@@ -833,13 +835,42 @@ $('copy-btn').addEventListener('click', function () {
   copyText(md, function (ok) { b.textContent = ok ? 'COPIED ✓' : 'COPY FAILED'; setTimeout(function () { b.textContent = 'COPY SUMMARY'; }, 1500); });
 });
 
+/* ---------- ALL SESSIONS: attention inbox and status lanes (#74, #75) ---------- */
+var hangarList = null, hangarHtml = '';
+var LANE_TAG = { needs: ['WAITING ON YOU', 'var(--amber)'], working: ['ACTIVE', 'var(--green)'], idle: ['IDLE', 'var(--dim)'], done: ['DONE', 'var(--green)'] };
+var LANES = [['needs', 'NEEDS YOU'], ['working', 'WORKING'], ['idle', 'IDLE'], ['done', 'DONE']];
+function waitAge(t) { var m = Math.floor((now() - t) / 60000); return m < 1 ? '<1m' : m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; }
+function hangarCard(s) {
+  var T = Math.max(1, s.total), tag = LANE_TAG[s.lane] || LANE_TAG.idle;
+  return '<a class="card" href="/s/' + encodeURIComponent(s.id) + '"><div class="p"><span>' + esc((s.project || 'SESSION').toUpperCase()) + (s.branch ? ' @ ' + esc(s.branch) : '') + '</span><span style="color:' + tag[1] + '">' + tag[0] + '</span></div>' +
+    '<div class="lb">' + esc(Core.trunc(s.label || 'Untitled session', 110)) + '</div>' +
+    (s.lane === 'needs' && s.waiting ? '<div class="wt">⚠ ' + esc(Core.trunc(s.waiting.text || 'Claude needs your input', 140)) + ' · ' + 'waiting ' + waitAge(s.waiting.t) + '</div>' : '') +
+    '<div class="bar"><i style="width:' + (s.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (s.running / T * 100) + '%;background:var(--amber)"></i></div>' +
+    '<div class="p"><span>' + s.done + '/' + s.total + ' TASKS · ' + s.agentsActive + ' AGENTS · M' + (s.mission || 0) + '</span><span>' + (s.laneSince || s.last ? ago(s.laneSince || s.last) : '') + '</span></div></a>';
+}
+function renderHangar() {
+  var list = hangarList, h = $('hangar'), html;
+  if (!list) return;
+  var need = list.filter(function (s) { return s.lane === 'needs'; }).length;
+  document.title = need ? '(' + need + ') Needs you · Mission Cockpit' : 'Mission Cockpit';
+  if (!list.length) html = '<div class="empty"><b>HANGAR EMPTY</b>Start building something in Claude Code and its cockpit appears here.</div>';
+  else html = LANES.map(function (l) {
+    var cards = list.filter(function (s) { return (s.lane || 'idle') === l[0]; });
+    if (!cards.length && l[0] !== 'needs') return '';
+    return '<section class="lane ' + l[0] + '"><h3>' + l[1] + ' · ' + cards.length + '</h3>' +
+      (cards.length ? '<div class="cards">' + cards.map(hangarCard).join('') + '</div>' : '<div class="none">Nothing needs you.</div>') + '</section>';
+  }).join('');
+  if (html === hangarHtml) return; // unchanged: keep keyboard focus on the cards
+  hangarHtml = html; h.innerHTML = html;
+}
+setInterval(function () { if (hangarMode) renderHangar(); }, 1000);
 function hangar() {
   hangarMode = true;
   document.querySelectorAll('#top>div').forEach(function (d, i) { if (i > 1 && d.querySelector('#status') == null) d.style.display = 'none'; });
   $('cockpit').style.display = 'none'; $('kpis').style.display = 'none'; $('progress').style.display = 'none';
   $('picker-cell').style.display = 'none';
   $('mission-name').textContent = 'Hangar — all Claude Code sessions';
-  var h = $('hangar'); h.style.display = 'grid';
+  $('hangar').style.display = 'block';
   var src = hangarSrc = new EventSource('/api/stream?k=' + key);
   src.onopen = function () { setLink('ok', 'Live'); };
   src.onerror = function () { setLink('warn pulse', 'Reconnecting…'); checkKey(src); };
@@ -849,14 +880,7 @@ function hangar() {
     var list = JSON.parse(m.data);
     var act = list.filter(function (s) { return s.status === 'active' || s.status === 'waiting'; }).length;
     $('status').className = act ? 'active' : 'idle'; $('status').textContent = act + ' ACTIVE';
-    if (!list.length) { h.innerHTML = '<div class="empty" style="grid-column:1/-1"><b>HANGAR EMPTY</b>Start building something in Claude Code and its cockpit appears here.</div>'; return; }
-    h.innerHTML = list.map(function (s) {
-      var T = Math.max(1, s.total);
-      return '<a class="card" href="/s/' + encodeURIComponent(s.id) + '"><div class="p"><span>' + esc((s.project || 'SESSION').toUpperCase()) + (s.branch ? ' @ ' + esc(s.branch) : '') + '</span><span style="color:' + (s.status === 'active' ? 'var(--green)' : s.status === 'waiting' ? 'var(--amber)' : 'var(--dim)') + '">' + esc(s.status === 'waiting' ? 'WAITING ON YOU' : s.status.toUpperCase()) + '</span></div>' +
-        '<div class="lb">' + esc(Core.trunc(s.label || 'Untitled session', 110)) + '</div>' +
-        '<div class="bar"><i style="width:' + (s.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (s.running / T * 100) + '%;background:var(--amber)"></i></div>' +
-        '<div class="p"><span>' + s.done + '/' + s.total + ' TASKS · ' + s.agentsActive + ' AGENTS · M' + (s.mission || 0) + '</span><span>' + (s.last ? ago(s.last) : '') + '</span></div></a>';
-    }).join('');
+    hangarList = list; renderHangar();
   });
 }
 

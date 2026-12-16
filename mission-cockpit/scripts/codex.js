@@ -4,6 +4,8 @@
 const path = require('path');
 
 const STATUS = new Set(['pending', 'in_progress', 'completed']);
+// Lazy: Task 4 makes hook.js require this file, so a top-level require would be circular.
+const redact = s => (s == null ? s : require('./hook.js').redact(s));
 const first = (...v) => v.find(x => typeof x === 'string' && x) || undefined;
 
 function patchPaths(patch) {
@@ -42,7 +44,7 @@ function fromCodex(input) {
       case 'spawn_agent': {
         const msg = first(ti.prompt, ti.message);
         i.tool_name = 'Agent';
-        i.tool_input = { description: first(ti.description, ti.name, msg && msg.split('\n')[0]), prompt: msg, subagent_type: first(ti.agent_type, ti.subagent_type) };
+        i.tool_input = { description: redact(first(ti.description, ti.name, msg && msg.split('\n')[0])), prompt: msg, subagent_type: first(ti.agent_type, ti.subagent_type) };
         break;
       }
     }

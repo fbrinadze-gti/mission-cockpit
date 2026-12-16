@@ -116,3 +116,8 @@ test('fromCodex never throws and never mutates its input', () => {
   const i = fx('apply-patch-two-files'); const copy = JSON.stringify(i);
   fromCodex(i); assert.equal(JSON.stringify(i), copy);
 });
+test('a secret on the first line of a spawn_agent message never reaches the launch event', () => {
+  const { ev } = run('spawn-agent', 'tasks', i => { i.tool_input = { message: 'use ghp_abcdefghijklmnop1234 now\nmore' }; });
+  assert.equal(ev.kind, 'agent_launch');
+  assert.ok(!JSON.stringify(ev).includes('ghp_abcdefghijklmnop1234'));
+});

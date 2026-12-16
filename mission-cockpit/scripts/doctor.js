@@ -78,9 +78,39 @@ async function env() {
   return ok(set.length ? set.join(', ') : 'no COCKPIT_* settings');
 }
 
-// Task 2 replaces these two.
-async function server() { return ok('not checked'); }
-async function token() { return ok('not checked'); }
+// What holds the port: none | current | older | legacy | foreign | unproven. Only asks /api/health.
+async function probe() {
+  let id;
+  try { id = await cfg.identify(1500); }
+  catch (e) { return { state: e.code === 'ECONNREFUSED' ? 'none' : 'foreign' }; }
+  const h = id.h || {};
+  if (h.app !== 'mission-cockpit') return { state: 'foreign' };
+  if (id.legacy) return { state: 'legacy', version: h.version };
+  if (!id.token) return { state: 'unproven', version: h.version, pid: h.pid };
+  return { state: cfg.isOlder(h.version, cfg.version) ? 'older' : 'current', version: h.version, token: id.token };
+}
+
+async function server(ctx) {
+  const s = ctx.server = await probe();
+  const p = cfg.port;
+  switch (s.state) {
+    case 'none': return warn('nothing on port ' + p + ": the server isn't running (it starts on the next event)", 'run doctor --fix, or /cockpit');
+    case 'current': return ok('cockpit v' + s.version + ' on port ' + p + (cfg.isOlder(cfg.version, s.version) ? ' (newer than this plugin v' + cfg.version + ')' : ''));
+    case 'older': return fail('cockpit v' + s.version + ' is running, older than this plugin (v' + cfg.version + ')', 'run doctor --fix, or: node cli.js stop');
+    case 'legacy': return fail('a cockpit from before v1.0.2 holds port ' + p, 'run doctor --fix, or: node cli.js stop');
+    case 'unproven': return fail('a cockpit (pid ' + s.pid + ') holds port ' + p + " but doesn't match the token file", 'end process ' + s.pid + ', then run /cockpit');
+    default: return fail('port ' + p + ' is used by another program', 'set COCKPIT_PORT to a free port');
+  }
+}
+
+async function token(ctx) {
+  const s = ctx.server || {};
+  if (s.state === 'none') return ok('no server running; the token is created on start');
+  if (s.state !== 'foreign' && !cfg.readToken()) {
+    return fail("token file missing or unreadable, so hooks can't post", 'end the server process' + (s.pid ? ' (pid ' + s.pid + ')' : '') + ' and run /cockpit');
+  }
+  return ok(s.state === 'foreign' ? 'not checked (no cockpit on the port)' : 'present');
+}
 
 async function sessions() {
   const files = sessionFiles();

@@ -112,3 +112,94 @@ test('the token and page key are never printed', async () => {
     assert.ok(!r.out.includes(token) && !r.out.includes(key), r.out);
   }
 });
+
+// --- server and token (Task 2) ---
+const http = require('http');
+const net = require('net');
+const VERSION = require('../mission-cockpit/.claude-plugin/plugin.json').version;
+const { proof } = require('../mission-cockpit/scripts/config');
+const TOKEN = 'e'.repeat(64);
+
+// A stand-in for whatever holds the port. health(nonce) is the /api/health reply; shutdowns counts POST /api/shutdown.
+async function fakeServer(health, opts = {}) {
+  const fake = { shutdowns: 0 };
+  fake.server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/api/shutdown') {
+      fake.shutdowns++;
+      res.end('{"ok":true}');
+      if (opts.closeOnShutdown) { fake.server.close(); fake.server.closeAllConnections(); }
+      return;
+    }
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(u.pathname === '/api/health' ? health(u.searchParams.get('nonce')) : {}));
+  });
+  await new Promise(r => fake.server.listen(Number(PORT), '127.0.0.1', r));
+  fake.close = () => new Promise(r => { fake.server.closeAllConnections(); fake.server.close(() => r()); });
+  return fake;
+}
+const cockpit = (version, key = TOKEN) => nonce => ({ app: 'mission-cockpit', version, pid: 4242, sessions: 0, open: 'first-task', proof: proof(key, nonce) });
+
+test('no server: warns, token ok', async () => {
+  const r = await doctor([], { dir: makeDir() });
+  assert.match(line(r.out, 'server'), /^⚠.*isn't running/, r.out);
+  assert.match(line(r.out, 'token'), /^✓/, r.out);
+});
+
+test('current server passes', async () => {
+  const fake = await fakeServer(cockpit(VERSION));
+  try {
+    const r = await doctor([], { dir: makeDir({ token: TOKEN }) });
+    assert.match(line(r.out, 'server'), new RegExp('^✓.*v' + VERSION.replace(/\./g, '\\.')), r.out);
+    assert.match(line(r.out, 'token'), /^✓/, r.out);
+  } finally { await fake.close(); }
+});
+
+test('older server fails', async () => {
+  const fake = await fakeServer(cockpit('1.0.5'));
+  try {
+    const r = await doctor([], { dir: makeDir({ token: TOKEN }) });
+    assert.equal(r.code, 1, r.out);
+    assert.match(line(r.out, 'server'), /^✗.*older than this plugin/, r.out);
+    assert.equal(fake.shutdowns, 0, 'a plain run must not stop the server');
+  } finally { await fake.close(); }
+});
+
+test('pre-1.0.2 cockpit fails', async () => {
+  const fake = await fakeServer(() => ({ app: 'mission-cockpit', version: '1.0.0' }));
+  try { assert.match(line((await doctor([], { dir: makeDir() })).out, 'server'), /^✗.*before v1\.0\.2/); }
+  finally { await fake.close(); }
+});
+
+test('foreign port fails', async () => {
+  const fake = await fakeServer(() => ({}));
+  try { assert.match(line((await doctor([], { dir: makeDir() })).out, 'server'), /^✗.*another program/); }
+  finally { await fake.close(); }
+});
+
+test('silent port fails without hanging', async () => {
+  const sockets = new Set();
+  const srv = net.createServer(s => sockets.add(s));
+  await new Promise(r => srv.listen(Number(PORT), '127.0.0.1', r));
+  try {
+    const t = Date.now();
+    const r = await doctor([], { dir: makeDir() });
+    assert.match(line(r.out, 'server'), /^✗.*another program/, r.out);
+    assert.ok(Date.now() - t < 10000);
+  } finally { for (const s of sockets) s.destroy(); await new Promise(r => srv.close(r)); }
+});
+
+test('cockpit that does not match the token file fails and names its pid', async () => {
+  const fake = await fakeServer(cockpit(VERSION, 'f'.repeat(64)));
+  try {
+    const r = await doctor([], { dir: makeDir({ token: TOKEN }) });
+    assert.match(line(r.out, 'server'), /^✗.*doesn't match the token file/, r.out);
+    assert.match(r.out, /4242/);
+  } finally { await fake.close(); }
+});
+
+test('running server with no token file fails the token check', async () => {
+  const fake = await fakeServer(cockpit(VERSION));
+  try { assert.match(line((await doctor([], { dir: makeDir() })).out, 'token'), /^✗.*missing/); }
+  finally { await fake.close(); }
+});

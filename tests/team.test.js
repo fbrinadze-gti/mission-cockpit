@@ -404,7 +404,7 @@ async function spawnServer({ team, env = {}, preload } = {}) {
     pageKey: () => require('../mission-cockpit/scripts/config').proof(srv.key(), 'page'),
     get: (p, headers = { 'x-cockpit': srv.key() }) => call(port, 'GET', p, null, headers),
     event: async ev => call(port, 'POST', '/api/event', ev, { 'x-cockpit': fs.readFileSync(path.join(dir, 'token'), 'utf8') }),
-    stop() { child.kill(); fs.closeSync(out); fs.rmSync(dir, { recursive: true, force: true }); }
+    stop() { child.kill(); fs.closeSync(out); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } // Windows: the killed server can hold files for a moment
   };
   await until(() => { try { return fs.existsSync(path.join(dir, 'token')); } catch (_) { return false; } }, 8000);
   return srv;

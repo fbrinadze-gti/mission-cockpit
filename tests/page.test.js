@@ -239,3 +239,10 @@ test('a hangar card labels itself by its lane, so a done mission never reads ACT
 test('review: the since strip shows the true loop and mission counts (#63)', () => {
   assert.match(html, /s\.loopCount/); assert.match(html, /s\.missionCount/);
 });
+
+test('#96: finished missions collapse into one native menu; a tab click ignores it', () => {
+  assert.match(html, /Core\.missionTabs\(st\)/);
+  assert.match(html, /<select class="shelf[^"]*" aria-label="Finished missions"/);
+  assert.match(html, /\$\('missions'\)\.addEventListener\('change'/);
+  assert.match(html, /closest\('button\.tab'\)/);
+});

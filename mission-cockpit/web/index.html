@@ -79,6 +79,8 @@ a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(
 
 /* kpis */
 #kpis{display:flex;border-bottom:1px solid var(--line)}
+#since{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:6px 14px;border-bottom:1px solid var(--line);background:var(--panel2,var(--panel));font-size:12px}
+#since[hidden]{display:none}
 /* Four groups, in reading order: progress, attention, crew, spend (D9). */
 .kgroup{display:flex;flex:4 1 0;min-width:0;border-right:2px solid var(--line2)} .kgroup:last-child{border-right:0}
 .kgroup.attention{flex:2 1 0} .kgroup.crew{flex:3 1 0} .kgroup.spend{flex:1.7 1 0}
@@ -264,6 +266,7 @@ body.powerup #kpis{animation-delay:.08s} body.powerup #gantt-panel{animation-del
     <div class="kpi c" id="k-usage-cell" title="Cost at API list prices, and tokens this mission (input + output + cache). Updated each time Claude stops."><div class="lbl">Cost</div><div class="num" id="k-usage">—</div></div>
   </div>
 </section>
+<div id="since" role="status" hidden><span id="since-text"></span><button class="btn" id="since-x" aria-label="Dismiss">✕</button></div>
 <div id="progress"></div>
 <div id="waiting" role="alert"></div>
 <main id="cockpit">
@@ -537,6 +540,28 @@ $('gantt').addEventListener('click', function (e) {
 });
 document.addEventListener('click', function (e) { if (pinned && !tip.contains(e.target)) unpin(); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && pinned) unpin(); });
+// "Since you left" (#63): remember when the tab hid; on return after a minute or more, say what happened.
+var hiddenAt = null;
+function hideSince() { $('since').hidden = true; }
+function showSince(away) {
+  if (demo) return;
+  var s = Core.since(st, hiddenAt), p = [];
+  if (s.doneCount) p.push(s.doneCount + (s.doneCount === 1 ? ' task' : ' tasks') + ' done');
+  if (s.failed) p.push(s.failed + (s.failed === 1 ? ' failure' : ' failures'));
+  if (s.loops.length) p.push(s.loops.length + (s.loops.length === 1 ? ' loop' : ' loops'));
+  if (s.missions.length) p.push(s.missions.length + (s.missions.length === 1 ? ' new mission' : ' new missions'));
+  if (s.waiting) p.push('Claude is waiting on you');
+  if (!p.length) return;
+  $('since-text').textContent = 'Since you left ' + dur(away) + ' ago: ' + p.join(', ');
+  $('since').hidden = false;
+}
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) { hideSince(); hiddenAt = Date.now(); return; }
+  if (hiddenAt != null && Date.now() - hiddenAt >= 60e3) showSince(Date.now() - hiddenAt);
+});
+$('since-x').addEventListener('click', hideSince);
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hideSince(); });
+
 $('gantt').addEventListener('mousemove', function (e) {
   if (pinned) return;
   var g = e.target.closest('.row');

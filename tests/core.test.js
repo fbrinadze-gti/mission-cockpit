@@ -889,3 +889,23 @@ test('alertsFor: one entry per finished mission, bodied by its label (#60)', () 
   assert.equal(st.mission, 2);
   assert.deepEqual(Core.alertsFor(st), [{ key: 'd:1', title: 'Mission done', body: 'Build export' }]);
 });
+
+test('since() lists what finished, failed, looped and waits after t, capped at 5', () => {
+  const st = Core.createState();
+  Core.apply(st, { t: 1000, kind: 'session_start' });
+  for (let i = 1; i <= 7; i++) Core.apply(st, { t: 2000 + i, kind: 'task_create', id: String(i), subject: 'Task ' + i });
+  Core.apply(st, { t: 5000, kind: 'task_update', id: '1', status: 'completed' }); // before the user left
+  for (let i = 2; i <= 7; i++) Core.apply(st, { t: 10000 + i, kind: 'task_update', id: String(i), status: 'completed' });
+  st.marks.push({ t: 11000, kind: 'err', text: 'boom' }, { t: 12000, kind: 'loop', text: 'same call x5' }, { t: 500, kind: 'err', text: 'old' });
+  Core.apply(st, { t: 13000, kind: 'waiting', text: 'needs <you>' });
+  const s = Core.since(st, 9000);
+  assert.equal(s.doneCount, 6);
+  assert.equal(s.done.length, 5);
+  assert.deepEqual(s.done[0], { id: '2', subject: 'Task 2' });
+  assert.equal(s.failed, 1);
+  assert.deepEqual(s.loops, ['same call x5']);
+  assert.equal(s.waiting, 'needs <you>');
+  assert.deepEqual(s.missions, []);
+  const none = Core.since(Core.createState(), 0);
+  assert.deepEqual(none, { done: [], doneCount: 0, failed: 0, loops: [], waiting: null, missions: [] });
+});

@@ -190,3 +190,15 @@ test('review: the first-run panel says when the page opens for each open mode (#
   assert.ok(html.includes('Open it any time with /cockpit'));
   assert.match(html, /openMode === 'session'/);
 });
+
+test('since-you-left strip: visibilitychange, 60 s threshold, textContent, not in demo', () => {
+  assert.match(html, /addEventListener\('visibilitychange'/);
+  assert.match(html, /Core\.since\(st, hiddenAt\)/);
+  assert.match(html, />=\s*60e3/);
+  assert.match(html, /Since you left/);
+  const fn = /function showSince[\s\S]*?\n\}/.exec(html);
+  assert.ok(fn, 'showSince exists');
+  assert.match(fn[0], /textContent/);
+  assert.doesNotMatch(fn[0], /innerHTML/);
+  assert.match(fn[0], /demo/);
+});

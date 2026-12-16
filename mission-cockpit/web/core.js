@@ -992,9 +992,17 @@
     return st;
   }
 
+  // What happened after time t (#63): finished tasks, failures, loops, a wait on the operator, new missions. Lists cap at 5; doneCount is the true count.
+  function since(st, t) {
+    var done = [], failed = 0, loops = [], missions = [];
+    st.order.forEach(function (id) { var tk = st.tasks[id]; if (tk && !tk.deleted && tk.status === 'completed' && tk.done > t) done.push({ id: tk.id, subject: tk.subject }); });
+    st.marks.forEach(function (k) { if (k.t > t) { if (k.kind === 'err') failed++; else if (k.kind === 'loop' && loops.length < 5) loops.push(k.text); } });
+    st.missions.forEach(function (m) { if (m.started > t && missions.length < 5) missions.push(m.label); });
+    return { done: done.slice(0, 5), doneCount: done.length, failed: failed, loops: loops, waiting: st.waiting && st.waiting.t > t ? st.waiting.text : null, missions: missions };
+  }
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

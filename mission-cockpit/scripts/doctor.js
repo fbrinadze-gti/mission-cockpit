@@ -34,6 +34,23 @@ function readSession(f) {
   try { const d = JSON.parse(fs.readFileSync(path.join(cfg.sessionsDir, f), 'utf8')); return d && Array.isArray(d.events) ? d : null; }
   catch (_) { return null; }
 }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(test, ms) { for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (await test()) return true; return false; }
+
+// Start this plugin's server and wait until it proves it holds the token.
+async function startCurrent() {
+  cfg.startServer();
+  let s;
+  if (!(await until(async () => (s = await probe()).state === 'current', 5000))) throw new Error('the server did not start; see ' + path.join(cfg.dir, 'server.log'));
+  return s;
+}
+// Stop an older or pre-1.0.2 cockpit the way ensureServer() does, wait for the port to free, start ours.
+async function replace(s) {
+  await cfg.call('POST', '/api/shutdown', null, s.state === 'legacy' ? '1' : s.token);
+  if (!(await until(async () => (await probe()).state === 'none', 3000))) throw new Error('the old server did not stop');
+  return startCurrent();
+}
+
 const ago = ms => (ms < 3600e3 ? Math.max(0, Math.round(ms / 60e3)) + ' min' : Math.round(ms / 3600e3) + ' h') + ' ago';
 
 async function node() {
@@ -94,10 +111,13 @@ async function server(ctx) {
   const s = ctx.server = await probe();
   const p = cfg.port;
   switch (s.state) {
-    case 'none': return warn('nothing on port ' + p + ": the server isn't running (it starts on the next event)", 'run doctor --fix, or /cockpit');
+    case 'none': return warn('nothing on port ' + p + ": the server isn't running (it starts on the next event)", 'run doctor --fix, or /cockpit',
+      async () => 'started cockpit v' + (await startCurrent()).version);
     case 'current': return ok('cockpit v' + s.version + ' on port ' + p + (cfg.isOlder(cfg.version, s.version) ? ' (newer than this plugin v' + cfg.version + ')' : ''));
-    case 'older': return fail('cockpit v' + s.version + ' is running, older than this plugin (v' + cfg.version + ')', 'run doctor --fix, or: node cli.js stop');
-    case 'legacy': return fail('a cockpit from before v1.0.2 holds port ' + p, 'run doctor --fix, or: node cli.js stop');
+    case 'older': return fail('cockpit v' + s.version + ' is running, older than this plugin (v' + cfg.version + ')', 'run doctor --fix, or: node cli.js stop',
+      async () => 'replaced v' + s.version + ' with v' + (await replace(s)).version);
+    case 'legacy': return fail('a cockpit from before v1.0.2 holds port ' + p, 'run doctor --fix, or: node cli.js stop',
+      async () => 'replaced the pre-1.0.2 cockpit with v' + (await replace(s)).version);
     case 'unproven': return fail('a cockpit (pid ' + s.pid + ') holds port ' + p + " but doesn't match the token file", 'end process ' + s.pid + ', then run /cockpit');
     default: return fail('port ' + p + ' is used by another program', 'set COCKPIT_PORT to a free port');
   }
@@ -117,7 +137,16 @@ async function sessions() {
   if (!files.length) return ok('no saved sessions');
   const bad = files.filter(f => !readSession(f));
   if (!bad.length) return ok(files.length + ' saved, all readable');
-  return warn(bad.length + ' of ' + files.length + " saved sessions can't be read: " + bad.join(', '), 'run doctor --fix to move them to sessions/broken/');
+  return warn(bad.length + ' of ' + files.length + " saved sessions can't be read: " + bad.join(', '), 'run doctor --fix to move them to sessions/broken/', async () => {
+    const dest = path.join(cfg.sessionsDir, 'broken');
+    fs.mkdirSync(dest, { recursive: true });
+    for (const f of bad) {
+      let to = path.join(dest, f);
+      if (fs.existsSync(to)) to = path.join(dest, path.basename(f, '.json') + '-' + Date.now() + '.json'); // never overwrite
+      fs.renameSync(path.join(cfg.sessionsDir, f), to);
+    }
+    return 'moved ' + bad.length + ' to sessions/broken/';
+  });
 }
 
 async function hooks(ctx) {
@@ -145,8 +174,21 @@ async function pass(ctx) {
   return out;
 }
 
+// The order --fix repairs in: the folder first, since the server writes its token there.
+const FIX_ORDER = ['folder', 'sessions', 'server'];
+
 async function run({ fix = false, cwd = process.cwd() } = {}) {
-  return pass({ cwd });
+  const first = await pass({ cwd });
+  if (!fix) return first;
+  const fixed = {};
+  for (const id of FIX_ORDER) {
+    const c = first.find(x => x.id === id);
+    if (!c || !c.repair) continue;
+    try { fixed[id] = await c.repair(); } catch (e) { fixed[id] = 'fix failed: ' + e.message; }
+  }
+  const second = await pass({ cwd });
+  for (const c of second) { if (fixed[c.id]) c.fixed = fixed[c.id]; delete c.repair; }
+  return second;
 }
 
 const ICON = { ok: '✓', warn: '⚠', fail: '✗' };

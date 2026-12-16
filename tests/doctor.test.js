@@ -203,3 +203,85 @@ test('running server with no token file fails the token check', async () => {
   try { assert.match(line((await doctor([], { dir: makeDir() })).out, 'token'), /^✗.*missing/); }
   finally { await fake.close(); }
 });
+
+// --- --fix (Task 3) ---
+// Stop a real server a --fix run started, so the next test has the port to itself.
+// `stop` returns before the server exits, so wait until the port refuses connections.
+async function stopServer(dir) {
+  require('child_process').spawnSync(process.execPath, [CLI, 'stop'], { env: { ...baseEnv(), COCKPIT_DIR: dir, COCKPIT_PORT: PORT }, timeout: 10000 });
+  const free = () => new Promise(r => { const s = net.connect(Number(PORT), '127.0.0.1'); s.on('connect', () => { s.destroy(); r(false); }); s.on('error', () => r(true)); });
+  for (let i = 0; i < 40 && !(await free()); i++) await new Promise(r => setTimeout(r, 100));
+}
+
+test('--fix starts the server', async () => {
+  const dir = makeDir();
+  try {
+    const r = await doctor(['--fix'], { dir });
+    assert.equal(r.code, 0, r.out);
+    assert.match(line(r.out, 'server'), /^✓/, r.out);
+    assert.match(r.out, /fixed: started cockpit v/);
+  } finally { await stopServer(dir); }
+});
+
+test('--fix replaces an older server', async () => {
+  const dir = makeDir({ token: TOKEN });
+  const fake = await fakeServer(cockpit('1.0.5'), { closeOnShutdown: true });
+  try {
+    const r = await doctor(['--fix'], { dir });
+    assert.equal(fake.shutdowns, 1, r.out);
+    assert.match(line(r.out, 'server'), new RegExp('^✓.*v' + VERSION.replace(/\./g, '\\.')), r.out);
+    assert.match(r.out, /fixed: replaced v1\.0\.5 with v/);
+  } finally { await fake.close().catch(() => {}); await stopServer(dir); }
+});
+
+test('--fix leaves a foreign port alone', async () => {
+  const fake = await fakeServer(() => ({}));
+  try {
+    const r = await doctor(['--fix'], { dir: makeDir() });
+    assert.equal(r.code, 1, r.out);
+    assert.match(line(r.out, 'server'), /^✗.*another program/, r.out);
+    assert.equal(fake.shutdowns, 0);
+  } finally { await fake.close(); }
+});
+
+test('--fix creates the folder', async () => {
+  const dir = freshDir();
+  try {
+    const r = await doctor(['--fix'], { dir });
+    assert.ok(fs.existsSync(path.join(dir, 'sessions')), r.out);
+    assert.match(line(r.out, 'folder'), /^✓/, r.out);
+  } finally { await stopServer(dir); }
+});
+
+test('--fix quarantines broken sessions', async () => {
+  const dir = makeDir({ 'sessions/bad.json': '{' });
+  try {
+    const r = await doctor(['--fix'], { dir });
+    assert.ok(fs.existsSync(path.join(dir, 'sessions', 'broken', 'bad.json')), r.out);
+    assert.ok(!fs.existsSync(path.join(dir, 'sessions', 'bad.json')));
+    assert.match(line(r.out, 'sessions'), /^✓/, r.out);
+  } finally { await stopServer(dir); }
+});
+
+test('quarantine never overwrites', async () => {
+  const dir = makeDir({ 'sessions/bad.json': '{' });
+  fs.mkdirSync(path.join(dir, 'sessions', 'broken'));
+  fs.writeFileSync(path.join(dir, 'sessions', 'broken', 'bad.json'), 'old');
+  try {
+    await doctor(['--fix'], { dir });
+    assert.equal(fs.readFileSync(path.join(dir, 'sessions', 'broken', 'bad.json'), 'utf8'), 'old');
+    assert.ok(fs.readdirSync(path.join(dir, 'sessions', 'broken')).some(f => /^bad-\d+\.json$/.test(f)));
+  } finally { await stopServer(dir); }
+});
+
+test('--fix never touches config.json or the token', async () => {
+  const dir = makeDir({ 'config.json': '{open:', token: TOKEN });
+  const fake = await fakeServer(cockpit(VERSION));
+  const snap = f => { const p = path.join(dir, f); return fs.readFileSync(p, 'utf8') + '|' + fs.statSync(p).mtimeMs; };
+  const before = [snap('config.json'), snap('token')];
+  try {
+    const r = await doctor(['--fix'], { dir });
+    assert.equal(r.code, 1, r.out);
+    assert.deepEqual([snap('config.json'), snap('token')], before);
+  } finally { await fake.close(); }
+});

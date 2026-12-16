@@ -326,3 +326,21 @@ test('readUsage names the models with no price, only when there are some (#66)',
     assert.deepEqual(readUsage(main).unpriced, ['alpha-model', 'm3', 'm4', 'm5', 'm6']);
   });
 });
+
+test('review: tools that wait on the operator still count as busy (#64)', () => {
+  for (const name of ['AskUserQuestion', 'ExitPlanMode', 'Monitor']) {
+    assert.equal(normalize({ ...base, hook_event_name: 'PreToolUse', tool_name: name, tool_use_id: 'tu', tool_input: {} }, 'activity').kind, 'tool_start', name);
+  }
+});
+
+test('review: a cache with the right shape but bad values is rebuilt (#65)', () => {
+  usageFixture(({ line, main, cache }) => {
+    fs.writeFileSync(main, line('m1', { input_tokens: 10, output_tokens: 5 }) + '\n');
+    for (const junk of ['{"v":1,"files":{},"msgs":{"x":5}}', '{"v":1,"files":{},"msgs":{"x":"abc"}}',
+      JSON.stringify({ v: 1, files: { [main]: -1 }, msgs: {} }), JSON.stringify({ v: 1, files: { [main]: 1.5 }, msgs: {} })]) {
+      fs.mkdirSync(path.dirname(cache), { recursive: true });
+      fs.writeFileSync(cache, junk);
+      assert.deepEqual(readUsage(main, cache), readUsage(main), junk);
+    }
+  });
+});

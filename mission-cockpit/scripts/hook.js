@@ -18,7 +18,7 @@ const TASK_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite', 'Task', 'Ag
 const AGENT_TOOLS = new Set(['Task', 'Agent']);
 // The PreToolUse --activity matcher in hooks.json (#64): only calls that can outlast the stall timer
 // need a start event; Read, Edit, Grep and Glob finish in milliseconds. A test keeps the two equal.
-const LONG_TOOLS = 'Bash|PowerShell|WebFetch|WebSearch|mcp__.*';
+const LONG_TOOLS = 'Bash|PowerShell|WebFetch|WebSearch|AskUserQuestion|ExitPlanMode|Monitor|mcp__.*';
 const LONG_RE = new RegExp('^(?:' + LONG_TOOLS + ')$');
 
 function done() { process.exit(0); }
@@ -195,7 +195,12 @@ function loadUsageCache(cacheFile, files) {
     if (!c || c.v !== 1 || !c.files || !c.msgs || typeof c.files !== 'object' || typeof c.msgs !== 'object') return null;
     for (const k of Object.keys(c.files)) {
       // a file gone, or shorter than we read: the transcript was rewritten (compaction, /clear)
-      if (typeof c.files[k] !== 'number' || !files.includes(k) || fs.statSync(k).size < c.files[k]) return null;
+      const off = c.files[k];
+      if (!Number.isInteger(off) || off < 0 || !files.includes(k) || fs.statSync(k).size < off) return null;
+    }
+    // Rows the totals loop can't read (a hand-edited or future cache): rebuild rather than fail every Stop.
+    for (const row of Object.values(c.msgs)) {
+      if (!Array.isArray(row) || row.length !== 7 || !row.slice(2).every(n => typeof n === 'number' && isFinite(n))) return null;
     }
     return c;
   } catch (e) { return null; }

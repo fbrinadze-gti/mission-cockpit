@@ -38,7 +38,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell|WebFetch|WebSearch|mcp__.*",
+        "matcher": "Bash|PowerShell|WebFetch|WebSearch|AskUserQuestion|ExitPlanMode|Monitor|mcp__.*",
         "hooks": [
           {
             "type": "command",

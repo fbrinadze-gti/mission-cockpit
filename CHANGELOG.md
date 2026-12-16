@@ -2,6 +2,23 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.8.0] - Unreleased
+
+### Added
+- **Desktop notifications (#60).** A bell in the header turns them on; the browser asks once. You're notified when Claude is waiting on you, an agent starts looping, or a mission is done, only while the tab is in the background. Opening the page never replays old ones.
+- **First-run panel (#71).** A session with no tasks yet explains what will appear on the Flight Plan, Crew and Comms, and points to `/cockpit demo`.
+- **Status dot on the tab icon (#62).** Amber while Claude is waiting on you, green when the mission is done.
+- **Unpriced models named (#66).** When a model has no price, the usage KPI shows `tok · cost ?` and its tooltip names the models.
+- **Test-file guard (#68).** A test fails when a file in `tests/` is missing from `npm test`.
+
+### Changed
+- **Fewer hook processes (#64).** The before-tool-call hook runs only for tools that can take a while or wait on you (Bash, PowerShell, web fetch and search, questions, plan approval, Monitor, MCP tools), so Read, Edit, Grep and Glob start Node once instead of twice.
+- **Incremental token counts (#65).** Each Stop reads the transcripts from where the last one stopped, using a small per-session cache in `~/.claude/cockpit/usage/`, deleted with the session after 14 days.
+- **Exec-form hooks (#67).** The hooks run `node` directly with arguments instead of through a shell, so they behave the same under any shell on Windows.
+
+### Removed
+- **Budgets (#72).** The Budget box and its form, the budget marks and legend, the "⚠ Budget" tab title, the note Claude Code showed when a turn crossed a budget, and the `COCKPIT_BUDGET_COST` / `COCKPIT_BUDGET_TOKENS` settings and `budget` key in `config.json`. Old settings and saved sessions with budgets load as before; the budget parts are ignored. This also removes the one server route that took a request without the token. Token and cost tracking stay.
+
 ## [1.7.2] - 2026-12-15
 
 ### Fixed

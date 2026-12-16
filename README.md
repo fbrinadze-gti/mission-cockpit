@@ -41,7 +41,7 @@ A Gantt chart of every task on a live timeline.
 - Arrows for every dependency
 - A **NOW** line and forecast bars for work not started
 - Blocked tasks outlined in red, and **stalled** ones flagged when nothing has happened for 5 minutes
-- Marks on the row of the task whose agent caused them: red where a tool call or sub-agent failed or a budget ran over, amber where an agent started looping or a budget reached its warning line, violet where Claude Code compacted the context
+- Marks on the row of the task whose agent caused them: red where a tool call or sub-agent failed, amber where an agent started looping, violet where Claude Code compacted the context
 - The **critical path** (the chain that decides when the mission ends) underlined in cyan, and an **ETA** in the header
 - Hover a task, or Tab to it, to light up its whole chain; **click** it or press Enter to see the files it read and edited
 - **Plan vs. actual:** once a mission is done, each task's forecast appears as a dashed ghost behind what really happened, with the difference, and the header compares the finish with the ETA at the start
@@ -66,7 +66,7 @@ A live, color-coded feed of prompts, task changes, agent launches and tool calls
 Each feature you build in a session gets its own tab: ✓ once every task is done, 🚀 for the one in flight. All sessions are listed at `localhost:47777`.
 
 ### ⚠ Waiting on you
-When Claude stops for a permission prompt or a question, the cockpit says so: an amber banner with a timer, and "⚠ Waiting" in the tab title.
+When Claude stops for a permission prompt or a question, the cockpit says so: an amber banner with a timer, "⚠ Waiting" in the tab title, and an amber dot on the tab icon. The dot turns green when the mission is done.
 
 ### 💰 Tokens and cost
 Tokens used by each mission and by each agent on the crew, and what they would cost at API list prices. On a Claude subscription you aren't billed per token, so read it as a measure of work.
@@ -90,7 +90,7 @@ Press **COPY SUMMARY** to copy the mission as Markdown for a pull request: tasks
 </td>
 </tr>
 <tr>
-<td><img src="docs/media/loops-and-budget.png" alt="A sub-agent flagged LOOPING on the crew panel and the flight plan, and the budget meter in amber"></td>
+<td><img src="docs/media/loops-and-budget.png" alt="A sub-agent flagged LOOPING on the crew panel and the flight plan"></td>
 <td>
 
 ### 🔁 Loop detection
@@ -101,14 +101,14 @@ An agent going in circles gets an amber **LOOPING** badge on its crew card and i
 
 The badge clears as soon as the pattern breaks (the command passes, say), and when the agent finishes.
 
-### 🎯 Budgets
-Give a mission a budget in dollars, tokens or both: press **✎** in the **Budget** box, or set a default for every new mission (see Settings). The meter turns amber at 80% and red when it's over. Crossing either line marks the time axis, puts "⚠ Budget" in the tab title while the mission is in flight, and adds a line to Claude Code, such as `Cockpit: mission 2 has used 84% of its $5.00 budget ($4.21).` It warns; it never stops Claude.
+### 🔔 Desktop notifications
+Press the bell in the header to turn them on; your browser asks once. You then get a notification when Claude is waiting on you, when an agent starts looping, and when a mission is done, but only while the cockpit tab is in the background, so nothing pops up while you're watching. Opening the page never replays old ones. Press the bell again to turn them off.
 
 </td>
 </tr>
 </table>
 
-**It opens by itself.** No command to remember. When Claude files the first task or launches the first agent of a feature, your browser opens on that session's cockpit. If it's already open, it switches to the new mission instead of opening another tab. Start a new session and an open cockpit page is reused rather than joined by another window: a page whose session has ended moves to the new one, and a page on a session that's still going offers a **FOLLOW IT →** link. When a session ends, its page says so. It never opens when nothing is happening: only while a sub-agent is running or the current feature still has open tasks, with activity in the last 10 minutes.
+**It opens by itself.** No command to remember. When Claude files the first task of a feature, your browser opens on that session's cockpit. If it's already open, it switches to the new mission instead of opening another tab. Start a new session and an open cockpit page is reused rather than joined by another window: a page whose session has ended moves to the new one, and a page on a session that's still going offers a **FOLLOW IT →** link. When a session ends, its page says so. It never opens when nothing is happening: only once a feature has tasks and while there's been activity in the last 10 minutes. Open a session that has no tasks yet and the page explains what will appear, with a pointer to `/cockpit demo`.
 
 **Zero setup, zero dependencies.** It's plain Node, which Claude Code already needs, and everything runs on your machine. The one thing that can leave it is the opt-in [team board](#team-board-opt-in).
 
@@ -179,21 +179,18 @@ Set these as environment variables, or put them in `~/.claude/cockpit/config.jso
 | `COCKPIT_NO_BROWSER` | off | `1` never launches a browser; the page still works at its URL |
 | `COCKPIT_DISABLE` | off | `1` turns the hooks off for that session |
 | `COCKPIT_SUMMARY_FOOTER` | on | `0` drops the "Tracked with Mission Cockpit" line from PR summaries |
-| `COCKPIT_BUDGET_COST` | none | a default budget in dollars for every new mission, such as `5` |
-| `COCKPIT_BUDGET_TOKENS` | none | a default budget in tokens for every new mission, such as `2000000` |
 
 In `config.json` only: `"history": false` stops the duration history (on by default), and `"historyDays": 90` sets how many days of it are kept.
 
-In `config.json`, the same defaults go under `budget`, with the warning line and the loop thresholds:
+In `config.json`, the loop thresholds (the defaults shown):
 
 ```json
 {
-  "budget": { "missionCost": 5, "missionTokens": 2000000, "warnAt": 0.8 },
   "loop": { "edits": 6, "editMinutes": 10, "fails": 3, "repeats": 4 }
 }
 ```
 
-`warnAt` is a fraction between 0 and 1. The loop counts must be whole numbers of 2 or more; anything else falls back to the default. Budgets must be numbers too: `"5"` in quotes is ignored. A budget set on the page replaces the default for that mission.
+The loop counts must be whole numbers of 2 or more; anything else falls back to the default. Budgets were removed in 1.8.0: an old `budget` key or `COCKPIT_BUDGET_*` variable is ignored.
 
 **Team board** (opt-in, in `config.json` only). Nothing is sent unless `url`, `name` and `postToken` are all set:
 
@@ -219,13 +216,7 @@ In `config.json`, the same defaults go under `budget`, with the warning line and
 
 These come only from your user-level `config.json`, never from environment variables or a repo's `.claude/settings.json`, so a repo can't turn sharing on. Environment variables can only tighten: `COCKPIT_TEAM=off` stops publishing, and `COCKPIT_TEAM_SHARE_LABELS=0` stops sharing labels. There is no setting that turns certificate checking off.
 
-Settings are read when the cockpit server starts. After changing them, run `cli.js stop`; the next event starts it again. To drop a default from `config.json`, remove it there: `COCKPIT_BUDGET_COST=0` doesn't override it.
-
-**About budgets.**
-- They're checked each time Claude stops, so a long turn can run past the line before you hear about it.
-- On a Claude subscription the cost is notional: what the tokens would cost at API list prices.
-- A model with no known price has no cost, so only a token budget applies to it.
-- The token count includes cache reads, which are most of the tokens on a long session but cost little. To cap spending, a cost budget is the better measure.
+Settings are read when the cockpit server starts. After changing them, run `cli.js stop`; the next event starts it again.
 
 Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop | summary | team-board`. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway. `summary [sessionId] [--mission N]` prints a mission as Markdown for a PR body (default: the newest session in the current folder, its current mission), the same text as the **COPY SUMMARY** button. `team-board` is for the person who hosts a team board; see [docs/team-board.md](docs/team-board.md).
 
@@ -255,7 +246,6 @@ By default Mission Cockpit is for you alone. The team board is the one feature t
 - **Nothing leaves the machine unless you turn on a feature that says it will.** The one such feature is the [team board](#team-board-opt-in), which is off by default. With no `team` setting the cockpit makes no outbound request. The local server binds to `127.0.0.1`.
 - **The team board shares an allowlist, and only when you turn it on.** The list is under [Team board](#team-board-opt-in). Posts are signed with a key that is yours alone, travel over HTTPS (plain HTTP only to a loopback address), and never follow redirects. Your cockpit always shows when it is sharing.
 - **Only the plugin can post events.** Each event carries a random token that the server writes to `~/.claude/cockpit/token`, a file only your user can read. Reading the cockpit needs a key too: the page gets a read-only page key (derived from the token, never the token itself) in the `#k=` part of the link the cockpit opens, keeps it in the browser, and the `/api/sessions` and stream routes refuse requests without it. A web page can't send either one, or any custom header, to another site. Requests addressed to any host other than `127.0.0.1` or `localhost` are refused, which blocks DNS-rebinding pages, and events of unknown kinds are dropped.
-- **One exception: the page's budget form.** The page can't read the token, so the server takes a budget change without it, but only as JSON with checked values and only from the cockpit page's own origin. Browsers won't let another site send that, though a program on your machine could. It can set or clear a budget and nothing else.
 - **Nothing goes to a stranger on the port.** Before sending, the hook sends the server a random challenge, and the server must answer it with an HMAC computed from the token. A program that holds the port without the token gets nothing, even if it claims to be Mission Cockpit.
 - **Secrets are masked.** Tokens, keys and passwords in shell commands are hidden before they're stored.
 - **Bounded.** It keeps 14 days of sessions and stops itself after 8 quiet hours.
@@ -298,7 +288,6 @@ It only opens while there is active work (see above), so a quick question with n
 Ideas for future versions ([CHANGELOG](CHANGELOG.md) has what's shipped). [Pick one up](CONTRIBUTING.md)!
 
 - [ ] Replay speed control
-- [ ] Desktop notifications when a task gets blocked or a mission finishes
 - [ ] Gamification of the page
 - [ ] Show when local CI and GitHub Actions runs are in progress
 

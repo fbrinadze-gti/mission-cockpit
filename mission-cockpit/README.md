@@ -5,10 +5,10 @@ A live command-and-control page for Claude Code. When Claude starts building som
 - **Flight plan**: a Gantt chart of every task on a live timeline, with dependency arrows, a NOW line, forecast bars for work not started, and blocked tasks outlined in red. The critical path is outlined in cyan, with an ETA in the header. Hover a task to light up everything upstream and downstream of it; click it to see the files it read and edited.
 - **Crew**: the main agent and every sub-agent, the task each one is on, run time, last action, and tokens and cost.
 - **Comms**: a live feed of prompts, task changes, agent launches and tool calls.
-- **KPIs**: tasks, done, in flight, blocked, stalled, ready, active agents, tool calls, files changed, tokens and cost, and the mission's budget.
-- **Signals**: a "waiting on you" banner during permission prompts, red markers for failures and violet ones for context compaction.
+- **KPIs**: tasks, done, in flight, blocked, stalled, ready, active agents, tool calls, files changed, and tokens and cost.
+- **Signals**: a "waiting on you" banner during permission prompts, a status dot on the tab icon, red markers for failures and violet ones for context compaction.
+- **Desktop notifications (opt-in)**: press the bell in the header. You're notified when Claude is waiting on you, an agent is looping, or a mission is done, while the tab is in the background.
 - **Loop detection**: an amber LOOPING badge on an agent that edits the same file over and over, runs the same failing command 3 times, or repeats the same call 4 times.
-- **Budgets**: a dollar or token budget per mission, set with ✎ on the page or as a default. The meter turns amber at 80% and red when over, and Claude Code gets a one-line note when a turn crosses either line.
 - **Replay**: play any recorded session back from the start.
 - **AGENTS view**: switch the Flight Plan to one lane per agent, with its busy time, idle gaps, tasks and marks, and a strip showing how many agents were busy at once.
 - **Plan vs. actual**: once a mission is done, each task's forecast shows as a dashed ghost behind what really happened, and the header gives the verdict against the ETA at the start.
@@ -40,10 +40,8 @@ Environment variables, or `~/.claude/cockpit/config.json` (`{"open":"session","p
 | `COCKPIT_NO_BROWSER=1` | never launch a browser |
 | `COCKPIT_DISABLE=1` | turn the hooks off for this session |
 | `COCKPIT_SUMMARY_FOOTER=0` | drop the "Tracked with Mission Cockpit" line from PR summaries |
-| `COCKPIT_BUDGET_COST` | default budget in dollars for each new mission |
-| `COCKPIT_BUDGET_TOKENS` | default budget in tokens for each new mission |
 
-In `config.json` only: `"history": false` turns off the local duration history behind the first ETA, and `"historyDays"` (default 90) sets how long it's kept. In `config.json`: `"budget": {"missionCost": 5, "missionTokens": 2000000, "warnAt": 0.8}` and `"loop": {"edits": 6, "editMinutes": 10, "fails": 3, "repeats": 4}` (the defaults shown, except the budgets, which default to none). Budgets are checked each time Claude stops, cost is notional on a subscription, and the token count includes cache reads. Settings are read when the server starts: run `cli.js stop` after changing them.
+In `config.json` only: `"history": false` turns off the local duration history behind the first ETA, and `"historyDays"` (default 90) sets how long it's kept. In `config.json`: `"loop": {"edits": 6, "editMinutes": 10, "fails": 3, "repeats": 4}` (the defaults shown). Budgets were removed in 1.8.0; an old `budget` key or `COCKPIT_BUDGET_*` variable is ignored. Settings are read when the server starts: run `cli.js stop` after changing them.
 
 **Team board** (opt-in, `config.json` only; nothing is sent unless `url`, `name` and `postToken` are all set):
 
@@ -55,7 +53,7 @@ In `config.json` only: `"history": false` turns off the local duration history b
 
 ## Privacy and safety
 
-Nothing leaves the machine unless you turn on a feature that says it will. The one such feature is the team board, off by default. Without it the server binds to 127.0.0.1, only accepts events carrying its token, and only serves its session list and streams to a page that holds the read-only page key from the link the cockpit opens (the token persists across restarts; a web page can't send either; the one exception is a budget change from the cockpit page itself), masks obvious secrets in shell commands, keeps 14 days of history and stops after 8 quiet hours, and makes no outbound request.
+Nothing leaves the machine unless you turn on a feature that says it will. The one such feature is the team board, off by default. Without it the server binds to 127.0.0.1, only accepts events carrying its token, and only serves its session list and streams to a page that holds the read-only page key from the link the cockpit opens (the token persists across restarts; a web page can't send either), masks obvious secrets in shell commands, keeps 14 days of history and stops after 8 quiet hours, and makes no outbound request.
 
 With the team board on, per session the board gets the project id (git remote, or folder name; with `shareLabels: false` and no remote, a `local:` hash instead of the folder name), the branch name (only when labels are shared) with a branch hash, the status and the last activity time. Per mission it gets the label (the first 80 characters of the prompt that started it, scrubbed), task subjects, statuses, times, dependencies, counts, the ETA, tokens and cost, and agent types. It never gets agent descriptions, tool calls, commands, file paths, your working folder, session ids or the activity log. Anyone with the board's view link can see when you are working. The cockpit footer shows **Sharing with** the board's host name and the last result while it is on. See the repository's `docs/team-board.md`.
 

@@ -47,9 +47,9 @@ Environment variables, or `~/.claude/cockpit/config.json` with the same keys in 
 - The server accepts events only with its token (kept in `~/.claude/cockpit/token`, and it survives restarts so open tabs keep working) and serves reads only to a page holding the read-only page key from the `#k=` link. To rotate both, stop the cockpit first (`cli.js stop` or `/cockpit stop`), then delete that file; the next event starts a server with a new token, and open tabs need the new link from `/cockpit`.
 - `COCKPIT_DISABLE=1` turns the hooks off for one session
 - `COCKPIT_SUMMARY_FOOTER=0` drops the "Tracked with Mission Cockpit" line from PR summaries
-- `COCKPIT_BUDGET_COST` / `COCKPIT_BUDGET_TOKENS` = a default budget (dollars / tokens) for every new mission. `config.json` also takes `budget.warnAt` (default 0.8) and the `loop` thresholds; see `<base>/../../README.md`.
+- `config.json` also takes the `loop` thresholds; see `<base>/../../README.md`.
 
-A budget can also be set from the page (✎ in the Budget box). When a turn crosses 80% or the budget, the user sees a one-line note in Claude Code; you don't receive it, and a budget never stops work. Session history is in `~/.claude/cockpit/sessions/` for 14 days.
+The page can send desktop notifications (the bell in its header, off by default) when Claude is waiting on the user, an agent is looping, or a mission is done. Session history is in `~/.claude/cockpit/sessions/` for 14 days.
 
 ## Troubleshooting
 

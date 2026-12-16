@@ -13,7 +13,7 @@
 ![Node 18+](https://img.shields.io/badge/node-%E2%89%A518-4fd1ff.svg)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-a78bfa.svg)
 
-[**Live demo**](https://fbrinadze-gti.github.io/mission-cockpit/) · [Install](#install) · [How it works](#how-it-works) · [Team board](#team-board-opt-in) · [Settings](#settings) · [FAQ](#faq)
+[**Live demo**](https://fbrinadze-gti.github.io/mission-cockpit/) · [Install](#install) · [How it works](#how-it-works) · [Attention inbox](#-attention-inbox) · [Team board](#team-board-opt-in) · [Settings](#settings) · [FAQ](#faq)
 
 <img src="docs/media/demo.gif" alt="Mission Cockpit playing a build session: tasks turn green on a Gantt chart while sub-agents pick up work in parallel" width="100%">
 
@@ -161,8 +161,8 @@ flowchart LR
 
 | Part | What it does |
 |---|---|
-| `hooks/hooks.json` | Listens to `SessionStart`, `UserPromptSubmit`, `Pre/PostToolUse` (TaskCreate, TaskUpdate, TodoWrite, Agent), `SubagentStart/Stop`, `Stop` and `SessionEnd`. Every other tool call (its start and its end), `PostToolUseFailure`, `Notification` (blocking prompts only) and `PreCompact` go through **async** hooks, so Claude never waits for them. On `Stop` the hook adds up token usage from the session transcript. |
-| `scripts/hook.js` | Turns each hook payload into a small event, masks secrets and posts it. Starts the server if it isn't running. Always exits 0, so it can never block or break Claude. |
+| `hooks/hooks.json` | Listens to `SessionStart`, `UserPromptSubmit`, `Pre/PostToolUse` (TaskCreate, TaskUpdate, TodoWrite, Agent), `SubagentStart/Stop`, `Stop` and `SessionEnd`. Every other tool call's end (and the start of the ones that can take a while or wait on you: shell, web, questions, plan approval, Monitor, MCP tools), `PostToolUseFailure`, `Notification` (blocking prompts only) and `PreCompact` go through **background** hooks, so Claude never waits for them. On `Stop` the hook adds up token usage from the session transcript, reading only what's new since the last turn. |
+| `scripts/hook.js` | Turns each hook payload into a small event, masks secrets and posts it. Starts the server if it isn't running. It never blocks or breaks Claude: it exits 0, except to hand a looping agent its one-line note after the call has already run. |
 | `scripts/server.js` | HTTP, authentication and routing for the local cockpit: streams events to open pages and opens the browser. |
 | `scripts/sessions.js` | Keeps one event log per session, saves it to disk and applies the retention rules. |
 | `scripts/gitremote.js` | Reads the repository's git remote from its git config (no `git` needed) to give each session a project id. |
@@ -171,7 +171,7 @@ flowchart LR
 | `web/core.js` | One reducer that turns events into state, plus the function that builds the team summary. The server and the page both run it, so they always agree. |
 | `web/gantt.js` | The Flight Plan renderer (TASKS and AGENTS views), shared by the cockpit page and the team board page. |
 | `web/board.html`, `board.css`, `board-page.js` | The team board page. |
-| `skills/cockpit` | Teaches Claude to plan in tasks, wire dependencies, keep status honest and tag sub-agents with task numbers. It also adds `/cockpit` (open, status, demo, stop). |
+| `skills/cockpit` | Teaches Claude to plan in tasks, wire dependencies, keep status honest and tag sub-agents with task numbers, and what the loop note means. It also adds `/cockpit` (open, status, demo, stop, summary). |
 
 ## Get the most out of it
 
@@ -259,10 +259,10 @@ By default Mission Cockpit is for you alone. The team board is the one feature t
 - **Only the plugin can post events.** Each event carries a random token that the server writes to `~/.claude/cockpit/token`, a file only your user can read. Reading the cockpit needs a key too: the page gets a read-only page key (derived from the token, never the token itself) in the `#k=` part of the link the cockpit opens, keeps it in the browser, and the `/api/sessions` and stream routes refuse requests without it. A web page can't send either one, or any custom header, to another site. Requests addressed to any host other than `127.0.0.1` or `localhost` are refused, which blocks DNS-rebinding pages, and events of unknown kinds are dropped.
 - **Nothing goes to a stranger on the port.** Before sending, the hook sends the server a random challenge, and the server must answer it with an HMAC computed from the token. A program that holds the port without the token gets nothing, even if it claims to be Mission Cockpit.
 - **Secrets are masked.** Tokens, keys and passwords in shell commands are hidden before they're stored.
-- **Bounded.** It keeps 14 days of sessions and stops itself after 8 quiet hours.
+- **Bounded.** It keeps 14 days of sessions and stops itself after 8 quiet hours with no cockpit page open.
 - **Duration history, durations only.** To give a new session a sensible first ETA, `~/.claude/cockpit/history.json` keeps one line per finished task: the day, the project folder's name with a short hash of its path (so two repos with the same folder name don't mix), the agent type and how long it took. No task names, prompts, file paths or session ids. Tasks open longer than 12 hours aren't recorded. 90 days and 5,000 lines at most; `"history": false` in `config.json` turns it off.
 - **AGENTS view and unpaired agents.** A sub-agent the cockpit couldn't pair with its launch has its tool calls left out, so its lane can show less busy time than it had.
-- **Fail-safe.** If anything goes wrong, the hooks exit quietly and Claude carries on.
+- **Fail-safe.** If anything goes wrong, the hooks exit quietly and Claude carries on. The only message a hook ever gives Claude is the loop note, and it never blocks a call.
 
 ## FAQ
 
@@ -289,10 +289,10 @@ Not unless you set up the team board. With no `team` setting, nothing is sent an
 Only if your team runs a board and you set `team` in your `config.json`. Anyone with the board's view link then sees which project you're on, your mission and task names (unless `shareLabels` is `false`), your progress, and when you're active. You can switch it off any time with `COCKPIT_TEAM=off` or by removing `team` from `config.json`.
 
 **Can I watch several sessions at once?**
-Yes. Each session has its own page, and `http://127.0.0.1:47777/` lists them all.
+Yes. Each session has its own page, and `http://127.0.0.1:47777/` sorts them all into Needs you, Working, Idle and Done, with the count that need you in the tab title. Pin that tab.
 
 **The page never opened.**
-It only opens while there is active work (see above), so a quick question with no tasks or agents never opens it. Run `/cockpit status`. If no sessions are listed, check that `/plugin` shows mission-cockpit enabled and that `node` is on your PATH. Server errors are written to `~/.claude/cockpit/server.log`.
+It only opens once a feature has tasks and there's been activity in the last 10 minutes (see above), so a quick question, or a sub-agent run without a task list, never opens it. Run `/cockpit status`. If no sessions are listed, check that `/plugin` shows mission-cockpit enabled and that `node` is on your PATH. Server errors are written to `~/.claude/cockpit/server.log`.
 
 ## Roadmap
 

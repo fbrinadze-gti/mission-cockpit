@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cockpit control:  node cli.js <open [sessionId] [--force] | status [--json] | stop | demo [--team] | url | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m]>
+// Cockpit control:  node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m]>
 // wait exits 0 when met, 124 on timeout, 1 on error, 2 on bad arguments. COCKPIT_WAIT_MS sets its poll interval (default 2000; for tests).
 'use strict';
 const fs = require('fs');
@@ -139,6 +139,8 @@ async function main() {
   if (cmd === 'summary') return summary(arg, mission, json);
   if (cmd === 'wait') return wait(arg, mission, until, timeout);
   if (cmd === 'mcp') return require('./mcp.js').run(); // read-only MCP server on stdio (#87)
+  // Before ensureServer(): a plain doctor run must never start the server.
+  if (cmd === 'doctor') { process.exitCode = await require('./doctor.js').cli(args); return; }
   const h = await ensureServer();
   if (cmd === 'status') {
     if (json) { const r = await call('GET', '/api/v1/sessions'); return console.log(JSON.stringify({ api: 1, version: h.version, url: cfg.pageUrl(null, pageKey(auth)), sessions: r.sessions })); }
@@ -184,7 +186,7 @@ async function main() {
     console.log('Demo finished.');
     return;
   }
-  console.log('Usage: node cli.js <open [sessionId] [--force] | status [--json] | stop | demo [--team] | url [sessionId] | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m] | team-board <init | add | remove | rotate | show | serve>>');
+  console.log('Usage: node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url [sessionId] | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m] | team-board <init | add | remove | rotate | show | serve>>');
 }
 
 module.exports = { pickSession };

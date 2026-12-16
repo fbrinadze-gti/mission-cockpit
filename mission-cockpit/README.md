@@ -70,6 +70,7 @@ node scripts/cli.js summary [id] [--mission N]  # a mission as Markdown for a PR
 node scripts/cli.js status --json | summary --json   # the same as JSON
 node scripts/cli.js wait [id] --until done|blocked|waiting [--timeout 30m]   # exit 0 when it gets there, 124 on timeout
 node scripts/cli.js mcp                # read-only MCP server (opt-in: claude mcp add cockpit -- node <this folder>/scripts/cli.js mcp)
+node scripts/cli.js doctor [--fix] [--json]   # check the install; --fix repairs what it safely can
 node scripts/cli.js team-board init | add <name> | remove <name> | rotate view | rotate master | show | serve   # host a team board
 ```
 

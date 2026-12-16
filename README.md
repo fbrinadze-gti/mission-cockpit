@@ -229,7 +229,7 @@ These come only from your user-level `config.json`, never from environment varia
 
 Settings are read when the cockpit server starts. After changing them, run `cli.js stop`; the next event starts it again.
 
-Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop | summary | wait | mcp | team-board`. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway. `summary [sessionId] [--mission N]` prints a mission as Markdown for a PR body (default: the newest session in the current folder, its current mission), the same text as the **COPY SUMMARY** button. `team-board` is for the person who hosts a team board; see [docs/team-board.md](docs/team-board.md).
+Commands: `/cockpit` inside Claude Code, or `node mission-cockpit/scripts/cli.js open | status | demo | stop | summary | wait | mcp | doctor | team-board`. `doctor [--fix] [--json]` checks Node, the cockpit folder, `config.json`, settings, the server, the token, saved sessions and recent hook events, and `--fix` repairs what it safely can; a plain run changes nothing. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway. `summary [sessionId] [--mission N]` prints a mission as Markdown for a PR body (default: the newest session in the current folder, its current mission), the same text as the **COPY SUMMARY** button. `team-board` is for the person who hosts a team board; see [docs/team-board.md](docs/team-board.md).
 
 **Scripts, CI and MCP.** `status --json` and `summary --json` print the session state as JSON, and `wait --until done|blocked|waiting [--timeout 30m]` exits 0 when a mission gets there (124 on timeout), so a script or CI job can wait on Claude. The same state is served read-only at `/api/v1` with the page key, and `cli.js mcp` is an opt-in MCP server so Claude can check its own plan. See [docs/api.md](docs/api.md).
 
@@ -294,7 +294,7 @@ Only if your team runs a board and you set `team` in your `config.json`. Anyone 
 Yes. Each session has its own page, and `http://127.0.0.1:47777/` sorts them all into Needs you, Working, Idle and Done, with the count that need you in the tab title. Pin that tab.
 
 **The page never opened.**
-It only opens once a feature has tasks and there's been activity in the last 10 minutes (see above), so a quick question, or a sub-agent run without a task list, never opens it. Run `/cockpit status`. If no sessions are listed, check that `/plugin` shows mission-cockpit enabled and that `node` is on your PATH. Server errors are written to `~/.claude/cockpit/server.log`.
+It only opens once a feature has tasks and there's been activity in the last 10 minutes (see above), so a quick question, or a sub-agent run without a task list, never opens it. Run `/cockpit doctor`. Or run `/cockpit status`. If no sessions are listed, check that `/plugin` shows mission-cockpit enabled and that `node` is on your PATH. Server errors are written to `~/.claude/cockpit/server.log`.
 
 ## Roadmap
 

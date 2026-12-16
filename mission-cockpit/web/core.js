@@ -190,6 +190,23 @@
     return st.mission && missionState(st, st.mission) === 'done' ? 'done' : null;
   }
 
+  // Which lane a session sits in on ALL SESSIONS (#75), and since when (ms). Exactly one of
+  // needs / done / working / idle, checked in that order; a session with no tasks is idle.
+  function lane(st, now) {
+    var last = st.meta.last || 0, done = st.mission && missionState(st, st.mission) === 'done';
+    if (st.waiting) return { lane: 'needs', since: st.waiting.t };
+    if (st.meta.status === 'ended' || done) {
+      var end = done ? missionTasks(st, st.mission).reduce(function (a, tk) { return Math.max(a, tk.done || 0); }, 0) : 0;
+      return { lane: 'done', since: end || last };
+    }
+    if (statusAt(st, now) === 'active') {
+      var since = last;
+      for (var k in st.agents) if (st.agents[k].status === 'running' && st.agents[k].started < since) since = st.agents[k].started;
+      return { lane: 'working', since: since };
+    }
+    return { lane: 'idle', since: last };
+  }
+
   // Desktop notifications (#60): what is worth interrupting the operator for, keyed so each is sent once.
   function alertsFor(st) {
     var out = [];
@@ -1020,6 +1037,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

@@ -946,3 +946,34 @@ test('recoveryPrompt: a sub-agent loop belongs to that agent\'s task only; text 
   assert.equal(Core.recoveryPrompt(st, tk, 1500),
     'Task #1 is looping: Bash <b>"x"`. Stop retrying, explain the failure and propose a different fix.');
 });
+
+// ---- session lanes (#75) ----
+test('lane: needs-you, working, idle and done, one each', () => {
+  const now = 100000;
+  const base = [{ kind: 'prompt', text: 'go' }, task('1', 'A'), { kind: 'task_update', id: '1', status: 'in_progress' }];
+  const w = run(base.concat({ kind: 'waiting', text: 'ok?' }));
+  assert.deepEqual(Core.lane(w, w.meta.last), { lane: 'needs', since: w.waiting.t });
+  const a = run(base);
+  assert.equal(Core.lane(a, a.meta.last + 1000).lane, 'working');
+  assert.equal(Core.lane(a, a.meta.last + 1000).since <= a.meta.last, true);
+  const i = run(base.concat({ kind: 'stop' }));
+  assert.deepEqual(Core.lane(i, now), { lane: 'idle', since: i.meta.last });
+  const d = run([{ kind: 'prompt', text: 'go' }, task('1', 'A'), { kind: 'task_update', id: '1', status: 'completed' }, { kind: 'stop' }]);
+  assert.deepEqual(Core.lane(d, now), { lane: 'done', since: d.tasks[d.order[0]].done });
+});
+test('lane: a hung turn reads idle', () => {
+  const a = run([{ kind: 'prompt', text: 'go' }, task('1', 'A'), { kind: 'task_update', id: '1', status: 'in_progress' }]);
+  assert.equal(Core.lane(a, a.meta.last + Core.HUNG_MS + 1).lane, 'idle');
+});
+test('lane: waiting beats done', () => {
+  const st = run([{ kind: 'prompt', text: 'go' }, task('1', 'A'), { kind: 'task_update', id: '1', status: 'completed' }, { kind: 'waiting', text: 'q' }]);
+  assert.equal(Core.lane(st, st.meta.last).lane, 'needs');
+});
+test('lane: no tasks is idle', () => {
+  const st = run([{ kind: 'prompt', text: 'hi' }, { kind: 'stop' }]);
+  assert.deepEqual(Core.lane(st, 1e6), { lane: 'idle', since: st.meta.last });
+});
+test('lane: ended with open tasks is done', () => {
+  const st = run([{ kind: 'prompt', text: 'go' }, task('1', 'A'), { kind: 'session_end' }]);
+  assert.deepEqual(Core.lane(st, 1e6), { lane: 'done', since: st.meta.last });
+});

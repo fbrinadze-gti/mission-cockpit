@@ -184,6 +184,14 @@
     return n === st.mission && st.meta.status !== 'ended' ? 'live' : '';
   }
 
+  // The tab icon's status dot: the same tests as the page title, plus done.
+  function iconState(st) {
+    if (st.waiting) return 'waiting';
+    var live = st.missions[st.mission - 1];
+    if (live && live.budgetLevel === 'over' && missionState(st, live.n) === 'live') return 'over';
+    return st.mission && missionState(st, st.mission) === 'done' ? 'done' : null;
+  }
+
   // A new mission (feature) begins when tasks are created after every task of the
   // current mission is finished. The very first task or agent starts mission 1.
   function maybeStartMission(st, t, kind) {
@@ -1030,6 +1038,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

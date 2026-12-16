@@ -140,3 +140,10 @@ test('the page sends the key on every read and shows the notice without one (#50
   // The Pages demo returns before any of this: no key is read or needed there.
   assert.match(html, /\|\| !\/\^\(127[^\n]*return startDemo\(\);\r?\n  key = pageKey\(\);/, 'demo path first');
 });
+
+test('the tab icon is a link with an id and gets a status dot (#62)', () => {
+  assert.match(html, /<link rel="icon" id="favicon"|<link id="favicon" rel="icon"/);
+  for (const c of ['#ffb347', '#ff5d5d', '#3ee08f']) assert.ok(html.includes(c), c);
+  assert.match(html, /function setFavicon\(/);
+  assert.ok(html.includes('Core.iconState(st)'));
+});

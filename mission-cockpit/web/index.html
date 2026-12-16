@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mission Cockpit</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c1117'/%3E%3Crect x='4' y='7' width='12' height='5' rx='1.5' fill='%233ee08f'/%3E%3Cpath d='M16 9.5h2.5V17' stroke='%233ee08f' stroke-width='1.6' fill='none'/%3E%3Crect x='16' y='15' width='12' height='5' rx='1.5' fill='%23ffb347'/%3E%3Cpath d='M22.5 3v26' stroke='%234fd1ff' stroke-width='1.6' stroke-dasharray='2.2 1.6'/%3E%3Crect x='4' y='23' width='5' height='4' rx='1' fill='%234fd1ff'/%3E%3C/svg%3E">
+<link rel="icon" id="favicon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c1117'/%3E%3Crect x='4' y='7' width='12' height='5' rx='1.5' fill='%233ee08f'/%3E%3Cpath d='M16 9.5h2.5V17' stroke='%233ee08f' stroke-width='1.6' fill='none'/%3E%3Crect x='16' y='15' width='12' height='5' rx='1.5' fill='%23ffb347'/%3E%3Cpath d='M22.5 3v26' stroke='%234fd1ff' stroke-width='1.6' stroke-dasharray='2.2 1.6'/%3E%3Crect x='4' y='23' width='5' height='4' rx='1' fill='%234fd1ff'/%3E%3C/svg%3E">
 <meta name="claude:search" content="A dark mission-control dashboard for Claude Code sessions. It shows a live Gantt chart of tasks with dependency arrows, the sub-agents working on each task, KPI counters and a scrolling activity log. Opened without a local server it plays a simulated build session. Also known as a command-and-control screen, task timeline or agent monitor.">
 <style>
 :root{
@@ -325,6 +325,15 @@ function loopOf(key) { return key ? st.loops[key] : null; }
 function loopBadge(key) { var lp = loopOf(key); return lp ? '<span class="loopbadge" title="' + esc(lp.text) + '">LOOPING</span>' : ''; }
 function loopLine(key) { var lp = loopOf(key); return lp ? '<div class="ln loop" title="' + esc(lp.text) + '">⟲ ' + esc(lp.text) + '</div>' : ''; }
 
+var iconHref = $('favicon').getAttribute('href'), iconShown = null, ICON_DOT = { waiting: '#ffb347', over: '#ff5d5d', done: '#3ee08f' };
+function setFavicon(state) {
+  if (state === iconShown) return;
+  iconShown = state;
+  var href = iconHref;
+  if (state) href = href.replace('%3C/svg%3E', "%3Ccircle cx='25' cy='25' r='6' fill='" + ICON_DOT[state].replace('#', '%23') + "' stroke='%230c1117' stroke-width='2'/%3E%3C/svg%3E");
+  $('favicon').setAttribute('href', href);
+}
+
 /* ---------- header, missions, kpis ---------- */
 function renderTop() {
   var m = st.missions[curMission() - 1];
@@ -339,6 +348,7 @@ function renderTop() {
   if (st.waiting) { w.style.display = 'block'; w.innerHTML = '<b>⚠ WAITING ON YOU</b>' + esc(st.waiting.text) + ' · ' + dur(now() - st.waiting.t) + ' — answer in Claude Code'; }
   else w.style.display = 'none';
   var live = st.missions[st.mission - 1], overLive = live && live.budgetLevel === 'over' && Core.missionState(st, live.n) === 'live';
+  setFavicon(Core.iconState(st));
   document.title = (st.waiting ? '⚠ Waiting · ' : overLive ? '⚠ Budget · ' : '') + 'Mission Cockpit';
   renderClock();
 

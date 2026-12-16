@@ -906,3 +906,16 @@ test('versionLink builds a release link only for plain semver (#42)', () => {
   assert.deepEqual(Core.versionLink('1.7.1'), { text: 'v1.7.1', href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v1.7.1' });
   for (const bad of ['1.7', '1.7.1"><x', null, 'demo', undefined, 171]) assert.equal(Core.versionLink(bad), null);
 });
+
+// ---- status favicon (#62) ----
+test('iconState: waiting beats over budget beats done, else null (#62)', () => {
+  const over = [task('1', 'a'), budget(5, null), usage(1, 6)];
+  const done = [task('1', 'a'), { kind: 'task_update', id: '1', status: 'completed' }];
+  assert.equal(Core.iconState(run([task('1', 'a')])), null);
+  assert.equal(Core.iconState(run(done)), 'done');
+  assert.equal(Core.iconState(run(over)), 'over');
+  assert.equal(Core.iconState(run(over.concat({ kind: 'waiting', text: 'permission' }))), 'waiting');
+  assert.equal(Core.iconState(run(done.concat({ kind: 'waiting', text: 'permission' }))), 'waiting');
+  const overDone = over.concat({ kind: 'task_update', id: '1', status: 'completed' });
+  assert.equal(Core.iconState(run(overDone)), 'done', 'a finished mission is no longer over budget');
+});

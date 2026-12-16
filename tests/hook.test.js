@@ -203,13 +203,11 @@ test('Bash events carry a short fingerprint of the command, never the command (#
   assert.equal(normalize({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: '/repo/a.js' } }, 'activity').fp, undefined);
 });
 
-test('notice combines the open message and the budget note (#16)', () => {
-  assert.equal(notice({ opened: true, url: 'u' }, null), 'Cockpit opened: u');
+test('notice says only whether the page opened or was reused (#72: no budget note)', () => {
+  assert.equal(notice({ opened: true, url: 'u' }), 'Cockpit opened: u');
   assert.equal(notice({ reused: 'switched', url: 'u' }), 'Cockpit: the open page switched to this session (u)');
-  assert.equal(notice({}, { budget: { text: 'Cockpit: b.' } }), 'Cockpit: b.');
-  assert.equal(notice({ opened: true, url: 'u' }, { budget: { text: 'Cockpit: b.' } }), 'Cockpit opened: u · Cockpit: b.');
-  assert.equal(notice({}, {}), null);
-  assert.equal(notice({}, new Error('down')), null);
+  assert.equal(notice({ budget: { text: 'Cockpit: b.' } }), null);
+  assert.equal(notice({}), null);
 });
 
 // ---- config version ----
@@ -223,13 +221,8 @@ test('config knows the plugin version and compares versions numerically', () => 
   assert.equal(cfg.isOlder(undefined, '1.3.0'), true);
 });
 
-test('budget and loop settings ignore junk (#13, #16)', () => {
-  const { budgetSettings, loopSettings } = require('../mission-cockpit/scripts/config');
-  assert.deepEqual(budgetSettings({ budget: { missionCost: 5, warnAt: 3 } }, {}), { missionCost: 5, missionTokens: null, warnAt: 0.8 });
-  assert.equal(budgetSettings({ budget: { missionCost: 5 } }, { COCKPIT_BUDGET_COST: '2.5' }).missionCost, 2.5);
-  assert.equal(budgetSettings({ budget: { missionTokens: 2e6 } }, { COCKPIT_BUDGET_TOKENS: 'lots' }).missionTokens, 2e6);
-  assert.deepEqual(budgetSettings({ budget: { missionCost: '5', missionTokens: -1, warnAt: 0.5 } }, {}), { missionCost: null, missionTokens: null, warnAt: 0.5 });
-  assert.equal(budgetSettings({}, {}).missionCost, null);
+test('loop settings ignore junk (#13)', () => {
+  const { loopSettings } = require('../mission-cockpit/scripts/config');
   assert.deepEqual(loopSettings({ loop: { edits: '6', fails: 0, repeats: 5, editMinutes: -1 } }), { repeats: 5 });
   assert.deepEqual(loopSettings({}), {});
 });

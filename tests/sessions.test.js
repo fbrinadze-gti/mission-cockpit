@@ -13,7 +13,7 @@ const B = 1e6;
 function store() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-sess-'));
   const cfg = { sessionsDir: dir, sessionFile: id => path.join(dir, id + '.json'), coreOpts: {}, retentionDays: 14,
-    history: false, historyFile: path.join(dir, 'history.json'), historyDays: 90, budget: {} };
+    history: false, historyFile: path.join(dir, 'history.json'), historyDays: 90 };
   return Sessions.create({ cfg, Core, History });
 }
 
@@ -50,7 +50,7 @@ function storeWithFile(name, data) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-sess-'));
   fs.writeFileSync(path.join(dir, name + '.json'), JSON.stringify(data));
   const cfg = { sessionsDir: dir, sessionFile: id => path.join(dir, id + '.json'), coreOpts: {}, retentionDays: 14,
-    history: false, historyFile: path.join(dir, 'history.json'), historyDays: 90, budget: {} };
+    history: false, historyFile: path.join(dir, 'history.json'), historyDays: 90 };
   return Sessions.create({ cfg, Core, History });
 }
 
@@ -91,7 +91,7 @@ test('an expired session file takes its usage cache with it (#65)', () => {
   const old = new Date(Date.now() - 30 * 864e5);
   fs.utimesSync(path.join(dir, 'old.json'), old, old);
   const cfg = { sessionsDir: dir, sessionFile: id => path.join(dir, id + '.json'), usageFile: uf, coreOpts: {}, retentionDays: 14,
-    history: false, historyFile: path.join(dir, 'history.json'), historyDays: 90, budget: {} };
+    history: false, historyFile: path.join(dir, 'history.json'), historyDays: 90 };
   const S = Sessions.create({ cfg, Core, History });
   assert.equal(S.find('old'), undefined);
   assert.equal(fs.existsSync(path.join(dir, 'old.json')), false);

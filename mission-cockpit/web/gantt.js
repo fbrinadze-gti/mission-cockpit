@@ -51,14 +51,12 @@
     return r;
   }
   // One event mark: a small glyph at (xm, cy); its full-height line [y1, y2] shows on hover or focus (D11).
-  // Failures are a red triangle, an agent looping an amber circle, a budget crossing a hollow square
-  // (amber at the heads-up, red over), a context compaction a violet diamond.
+  // Failures are a red triangle, an agent looping an amber circle, a context compaction a violet diamond.
   function markGlyph(mk, xm, cy, y1, y2) {
-    var k = mk.kind, c = k === 'err' || mk.level === 'over' ? '#ff5d5d' : k === 'compact' ? '#a78bfa' : '#ffb347'; // only budget marks carry a level
+    var k = mk.kind, c = k === 'err' ? '#ff5d5d' : k === 'compact' ? '#a78bfa' : '#ffb347';
     var sq = '<rect x="' + (xm - 3.5) + '" y="' + (cy - 3.5) + '" width="7" height="7" ';
     var shape = k === 'err' ? '<path d="M' + (xm - 4.5) + ',' + (cy - 3) + ' l4.5,7 l4.5,-7 z" fill="' + c + '"/>'
       : k === 'loop' ? '<circle cx="' + xm + '" cy="' + cy + '" r="4" fill="' + c + '"/>'
-      : k === 'budget' ? sq + 'fill="none" stroke="' + c + '" stroke-width="2"/>'
       : sq + 'fill="' + c + '" transform="rotate(45 ' + xm + ' ' + cy + ')"/>';
     var label = hhmmss(mk.t) + '  ' + mk.text;
     return '<g class="mark" tabindex="0" role="img" aria-label="' + esc(label) + '"><title>' + esc(label) + '</title><line class="mline" x1="' + xm + '" y1="' + y1 + '" x2="' + xm + '" y2="' + y2 +

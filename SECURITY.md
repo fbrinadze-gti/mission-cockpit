@@ -1,6 +1,6 @@
 # Security policy
 
-Mission Cockpit's local cockpit runs on your machine: the server binds to `127.0.0.1`, accepts events only with a token from a file only your user can read and a local `Host` (the one exception is a budget change from the cockpit page, which is checked by origin and can only set or clear a budget), proves it holds that token before the hook sends anything, and masks common secrets in shell commands before storing them.
+Mission Cockpit's local cockpit runs on your machine: the server binds to `127.0.0.1`, accepts events only with a token from a file only your user can read and a local `Host`, proves it holds that token before the hook sends anything, and masks common secrets in shell commands before storing them.
 
 Reading the cockpit also needs a key (since 1.7.1, [#50](https://github.com/fbrinadze-gti/mission-cockpit/issues/50)). `/api/sessions`, `/api/stream` and `/api/s/:id/stream` answer 403 without it. The page gets a read-only page key (an HMAC derived from the token) in the `#k=` part of the link the cockpit opens or prints, keeps it in `localStorage`, and sends it with its requests. The page key can read but cannot post events or pass the hooks' proof, and the master token is never put in a link. `/api/health` answers only hex nonces. The token is kept in `~/.claude/cockpit/token` and survives server restarts, so open tabs keep working.
 

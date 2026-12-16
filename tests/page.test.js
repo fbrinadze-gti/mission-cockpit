@@ -143,13 +143,50 @@ test('the page sends the key on every read and shows the notice without one (#50
 
 test('the tab icon is a link with an id and gets a status dot (#62)', () => {
   assert.match(html, /<link rel="icon" id="favicon"|<link id="favicon" rel="icon"/);
-  for (const c of ['#ffb347', '#ff5d5d', '#3ee08f']) assert.ok(html.includes(c), c);
+  for (const c of ['#ffb347', '#3ee08f']) assert.ok(html.includes(c), c);
   assert.match(html, /function setFavicon\(/);
   assert.ok(html.includes('Core.iconState(st)'));
+});
+
+test('#72: the page has no budget box, form, title or icon state', () => {
+  assert.doesNotMatch(html, /k-budget|budget-edit|\/budget'|Budget ·|renderBudget/);
+  assert.doesNotMatch(html, /ICON_DOT = \{[^}]*over/);
+  assert.doesNotMatch(gantt, /'budget'/);
 });
 
 test('the usage KPI names unpriced models through the title property, not innerHTML (#66)', () => {
   assert.match(html, /\$\('k-usage'\)\.title = [^;]*No price for/);
   assert.doesNotMatch(html, /innerHTML[^;\n]*No price for/);
   assert.match(html, /tok · cost \?/);
+});
+
+test('an empty Flight Plan explains what will appear, outside demo and replay (#71)', () => {
+  assert.ok(html.includes('NO FLIGHT PLAN FILED'));
+  for (const p of ['Tasks appear here as Claude files them', 'Crew, Comms and the KPIs fill in as it works', 'opens by itself when the first task is filed', 'Try /cockpit demo to see a full mission.']) assert.ok(html.includes(p), p);
+  assert.match(html, /demo \? '<div class="empty"><b>NO FLIGHT PLAN FILED<\/b>Waiting for Claude/);
+});
+
+test('desktop notifications are opt-in, guarded and ask only from the bell (#60)', () => {
+  assert.match(html, /id="notify-btn"[^>]*aria-label=/);
+  assert.match(html, /cockpit-notify/);
+  assert.match(html, /Core\.alertsFor\(/);
+  assert.equal((html.match(/new Notification\(/g) || []).length, 1);
+  assert.equal((html.match(/requestPermission\(/g) || []).length, 1);
+  assert.ok(/typeof Notification/.test(html.slice(html.indexOf('function notifyNew'), html.indexOf('new Notification('))), 'new Notification( sits behind a typeof guard');
+  const click = /\$\('notify-btn'\)\.addEventListener\('click', function \(\) \{[\s\S]*?\n\}\);/.exec(html);
+  assert.ok(click && /requestPermission\(/.test(click[0]), 'requestPermission is called from the bell click handler');
+  assert.match(html, /blocked by the browser/);
+  assert.match(html, /document\.hidden \|\| !document\.hasFocus\(\)/);
+});
+
+test('review: notifications go out as events arrive, not only from the paused render loop (#60)', () => {
+  const feed = /function feed\(ev\) \{[^\n]*\}/.exec(html);
+  assert.ok(feed && /notifyNew\(\)/.test(feed[0]), 'feed() calls notifyNew(): requestAnimationFrame stops in a background tab');
+});
+
+test('review: the first-run panel says when the page opens for each open mode (#71)', () => {
+  assert.ok(html.includes('opens by itself when the first task is filed'));
+  assert.ok(html.includes('opens by itself when a session starts'));
+  assert.ok(html.includes('Open it any time with /cockpit'));
+  assert.match(html, /openMode === 'session'/);
 });

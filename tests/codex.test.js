@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const codexHooks = require('../mission-cockpit/hooks/codex-hooks.json').hooks;
 test('codex manifest carries the Claude manifest version and points at codex-hooks.json', () => {
@@ -120,4 +120,64 @@ test('a secret on the first line of a spawn_agent message never reaches the laun
   const { ev } = run('spawn-agent', 'tasks', i => { i.tool_input = { message: 'use ghp_abcdefghijklmnop1234 now\nmore' }; });
   assert.equal(ev.kind, 'agent_launch');
   assert.ok(!JSON.stringify(ev).includes('ghp_abcdefghijklmnop1234'));
+});
+
+// --- Task 4: --agent codex wiring ---
+const { output, loopNote } = require('../mission-cockpit/scripts/hook.js');
+const HOOK = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'hook.js');
+const CLI_JS = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'cli.js');
+const loop = { loop: { agent: 'main', text: 'x' } };
+
+test('claude output is unchanged', () => {
+  assert.deepEqual(output(loop, 'activity', 'claude'), { stdout: null, stderr: loopNote(loop), exitCode: 2 });
+  assert.equal(output({ opened: true, url: 'u' }, 'tasks', 'claude').stdout, JSON.stringify({ systemMessage: 'Cockpit opened: u' }));
+});
+test('codex gets the loop note as additionalContext, exit 0', () => {
+  assert.deepEqual(output(loop, 'activity', 'codex'), { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: loopNote(loop) } }), stderr: null, exitCode: 0 });
+});
+test('codex gets the opened link as systemMessage', () => {
+  assert.equal(output({ opened: true, url: 'u' }, 'tasks', 'codex').stdout, JSON.stringify({ systemMessage: 'Cockpit opened: u' }));
+});
+test('nothing to say gives no output', () => {
+  for (const agent of ['claude', 'codex']) for (const res of [{ ok: true }, null]) for (const mode of ['tasks', 'activity'])
+    assert.deepEqual(output(res, mode, agent), { stdout: null, stderr: null, exitCode: 0 });
+});
+
+test('the real hook script translates a Codex payload end to end, and Stop writes no usage file', async () => {
+  const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-codex-'));
+  const env = { ...process.env, COCKPIT_DIR: DIR, COCKPIT_PORT: String(47000 + Math.floor(Math.random() * 900)), COCKPIT_NO_BROWSER: '1' };
+  const run = (args, input) => spawnSync(process.execPath, [HOOK, '--agent', 'codex', ...args], { env, input: JSON.stringify(input), encoding: 'utf8', timeout: 10000 });
+  try {
+    const cwd = path.join(DIR, 'proj');
+    const patch = '*** Begin Patch\n*** Update File: src/a.js\n@@\n-a\n+b\n*** End Patch';
+    const r = run(['--activity'], { session_id: 'cx1', cwd, hook_event_name: 'PostToolUse', tool_name: 'apply_patch', tool_use_id: 't1', tool_input: { command: patch }, tool_response: 'ok' });
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, '');
+    const f = path.join(DIR, 'sessions', 'cx1.json');
+    let tool;
+    for (let i = 0; i < 40 && !tool; i++) {
+      try { tool = JSON.parse(fs.readFileSync(f, 'utf8')).events.find(e => e.kind === 'tool'); } catch (_) {}
+      if (!tool) await new Promise(r => setTimeout(r, 150));
+    }
+    assert.ok(tool, 'the server stored a tool event');
+    assert.equal(tool.name, 'Edit');
+    assert.match(tool.file, /^src[\\/]a\.js$/);
+    // spawn_agent goes through codex.js's lazy require('./hook.js').redact: it must work when hook.js is the main module
+    run(['--tasks'], { session_id: 'cx1', cwd, hook_event_name: 'PreToolUse', tool_name: 'spawn_agent', tool_use_id: 't2', tool_input: { agent_type: 'worker', message: 'Fix it with token=abc123secret\nmore' } });
+    let launch;
+    for (let i = 0; i < 40 && !launch; i++) {
+      try { launch = JSON.parse(fs.readFileSync(f, 'utf8')).events.find(e => e.kind === 'agent_launch'); } catch (_) {}
+      if (!launch) await new Promise(r => setTimeout(r, 150));
+    }
+    assert.ok(launch, 'the spawn_agent payload was translated');
+    assert.equal(launch.type, 'worker');
+    assert.doesNotMatch(JSON.stringify(launch), /abc123secret/);
+    const s = run(['--tasks'], { session_id: 'cx1', cwd, hook_event_name: 'Stop', transcript_path: path.join(DIR, 'nope.jsonl') });
+    assert.equal(s.status, 0);
+    assert.equal(s.stdout, '');
+    assert.equal(fs.existsSync(path.join(DIR, 'usage')), false);
+  } finally {
+    spawnSync(process.execPath, [CLI_JS, 'stop'], { env, timeout: 15000 });
+    fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
 });

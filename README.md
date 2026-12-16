@@ -90,7 +90,7 @@ Press **COPY SUMMARY** to copy the mission as Markdown for a pull request: tasks
 </td>
 </tr>
 <tr>
-<td><img src="docs/media/loops-and-budget.png" alt="A sub-agent flagged LOOPING on the crew panel and the flight plan"></td>
+<td><img src="docs/media/loops.png" alt="A sub-agent flagged LOOPING on the crew panel and the flight plan"></td>
 <td>
 
 ### 🔁 Loop detection

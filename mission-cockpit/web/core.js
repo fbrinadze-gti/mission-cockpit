@@ -184,6 +184,14 @@
     return n === st.mission && st.meta.status !== 'ended' ? 'live' : '';
   }
 
+  // Mission tabs for a long session (#96): up to 3 stay inline; past that, finished ones go on a shelf, newest first.
+  function missionTabs(st) {
+    var all = st.missions.map(function (m) { return m.n; });
+    if (all.length <= 3) return { inline: all, shelf: [] };
+    var done = all.filter(function (n) { return missionState(st, n) === 'done'; });
+    return { inline: all.filter(function (n) { return done.indexOf(n) < 0; }), shelf: done.reverse() };
+  }
+
   // The tab icon's status dot: waiting on you, or the mission done.
   function iconState(st) {
     if (st.waiting) return 'waiting';
@@ -432,7 +440,7 @@
         var text = (ev.desc || '') + ' ' + (ev.prompt || '');
         var mt; TASK_REF.lastIndex = 0;
         while ((mt = TASK_REF.exec(text))) {
-          var ref = findTask(st, mt[1] || mt[2]);
+          var ref = st.tasks[st.mission + ':' + (mt[1] || mt[2])]; // this mission only: an old #N is someone else's work (#96)
           if (ref) linkAgentTask(st, ag, ref);
         }
         pushLog(st, t, who, 'agent', 'LAUNCH ' + ag.type.toUpperCase() + ' — ' + trunc(ag.desc, 80) + (ag.tasks.length ? '  [#' + ag.tasks.map(function (k) { return st.tasks[k].id; }).join(' #') + ']' : ''));
@@ -1037,6 +1045,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

@@ -75,6 +75,8 @@ a.btn,button.btn{background:transparent;border:1px solid var(--line2);color:var(
 .tab .n{color:var(--ink);margin-right:6px}
 .tab.done .n{color:var(--green)}
 .tab.follow{border-style:dashed}
+.shelf{border:1px solid var(--line2);background:var(--panel);color:var(--dim);font:inherit;padding:4px 6px;border-radius:2px;max-width:320px;cursor:pointer}
+.shelf.on{border-color:var(--ink);color:var(--hi)}
 .tab.follow.on{border-color:var(--cyan);background:var(--cyanbg);color:var(--cyan)}
 
 /* kpis */
@@ -353,8 +355,18 @@ function renderTop() {
   var tabs = '';
   if (st.missions.length > 1) {
     tabs += '<button class="tab follow' + (sel ? '' : ' on') + '" data-m="0">● FOLLOW LIVE</button>';
-    st.missions.forEach(function (mm) {
-      var sum = Core.summary(st, mm.n), ms = Core.missionState(st, mm.n);
+    var mt = Core.missionTabs(st), byN = {};
+    st.missions.forEach(function (mm) { byN[mm.n] = mm; });
+    if (mt.shelf.length) {
+      tabs += '<select class="shelf' + (mt.shelf.indexOf(sel) >= 0 ? ' on' : '') + '" aria-label="Finished missions"><option value="">✓ ' + mt.shelf.length + ' done ▾</option>';
+      mt.shelf.forEach(function (n) {
+        var s = Core.summary(st, n);
+        tabs += '<option value="' + n + '"' + (sel === n ? ' selected' : '') + '>✓ M' + n + ' ' + esc(Core.trunc(byN[n].label, 46)) + ' · ' + s.done + '/' + s.total + '</option>';
+      });
+      tabs += '</select>';
+    }
+    mt.inline.forEach(function (n) {
+      var mm = byN[n], sum = Core.summary(st, mm.n), ms = Core.missionState(st, mm.n);
       tabs += '<button class="tab' + (ms ? ' ' + ms : '') + (sel === mm.n ? ' on' : '') + '" data-m="' + mm.n + '" title="' + esc(mm.label) + (ms === 'done' ? ' — complete' : ms === 'live' ? ' — in flight' : '') +
         '"><span class="n">' + (ms === 'done' ? '✓ ' : ms === 'live' ? '🚀 ' : '') + 'M' + mm.n + '</span>' + esc(Core.trunc(mm.label, 46)) + ' · ' + sum.done + '/' + sum.total + '</button>';
     });
@@ -381,9 +393,10 @@ function renderClock() {
   $('clock').textContent = start ? clockStr(end - start) : 'T+00:00';
 }
 $('missions').addEventListener('click', function (e) {
-  var b = e.target.closest('.tab'); if (!b) return;
+  var b = e.target.closest('button.tab'); if (!b) return;
   var n = +b.getAttribute('data-m'); sel = n || null; dirty = true;
 });
+$('missions').addEventListener('change', function (e) { sel = +e.target.value || null; dirty = true; });
 
 /* ---------- gantt ---------- */
 var lastSch = null;

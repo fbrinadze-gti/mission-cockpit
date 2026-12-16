@@ -1002,3 +1002,26 @@ test('review: since() counts every loop and new mission, not only the 5 it lists
   assert.equal(s.loops.length, 5); assert.equal(s.loopCount, 9);
   assert.equal(s.missions.length, 5); assert.equal(s.missionCount, 7);
 });
+
+// ---- #96: long sessions ----
+test('#96: "task #N" pairs an agent only with the current mission\'s task #N', () => {
+  const st = run([
+    task('5', 'Old five'), status('5', 'in_progress'), status('5', 'completed'),
+    task('24', 'New work'), status('24', 'in_progress'),
+    { kind: 'agent_launch', type: 'general-purpose', desc: 'Recovery prompts (task #5)' }
+  ]);
+  assert.equal(st.mission, 2);
+  const ag = st.agents[st.agentOrder[st.agentOrder.length - 1]];
+  assert.deepEqual(ag.tasks, []);
+  assert.equal(st.tasks['1:5'].agentKey || null, null);
+});
+
+test('#96: missionTabs keeps up to 3 missions inline, then shelves finished ones newest first', () => {
+  const few = run([task('1', 'a'), status('1', 'completed'), task('2', 'b'), status('2', 'completed'), task('3', 'c')]);
+  assert.deepEqual(Core.missionTabs(few), { inline: [1, 2, 3], shelf: [] });
+  const ev = [];
+  for (let i = 1; i <= 6; i++) { ev.push(task(String(i), 'm' + i)); if (i < 6) ev.push(status(String(i), 'completed')); }
+  const many = run(ev);
+  assert.equal(many.missions.length, 6);
+  assert.deepEqual(Core.missionTabs(many), { inline: [6], shelf: [5, 4, 3, 2, 1] });
+});

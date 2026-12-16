@@ -61,7 +61,11 @@ function create({ cfg, Core, History }) {
       // like a live one (#45).
       const id = path.basename(p, '.json');
       if (sessions.has(id)) return sessions.get(id);
-      if (fs.statSync(p).mtimeMs < cutoff) { fs.unlinkSync(p); return; }
+      if (fs.statSync(p).mtimeMs < cutoff) {
+        fs.unlinkSync(p);
+        try { fs.unlinkSync(cfg.usageFile(id)); } catch (e) { /* no cache */ }
+        return;
+      }
       const data = JSON.parse(fs.readFileSync(p, 'utf8'));
       const s = newSession(id);
       for (const raw of data.events) {

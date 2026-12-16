@@ -186,33 +186,74 @@ function subagentTranscripts(transcriptPath) {
 // Token totals for the session: the main transcript plus its sub-agents' transcripts
 // (<session>/subagents/*.jsonl). Claude Code writes one line per content block, repeating the
 // same message.id and usage, so each message counts once (the last line wins).
-// ponytail: rereads whole files on every Stop; tail from a saved offset if transcripts get huge.
-function readUsage(transcriptPath) {
+// With a cacheFile (#65) each Stop reads only the bytes added since the last one: the cache holds
+// a byte offset per file (always just past a newline) and one row per message id. Any cache
+// problem falls back to reading everything.
+function loadUsageCache(cacheFile, files) {
+  try {
+    const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+    if (!c || c.v !== 1 || !c.files || !c.msgs || typeof c.files !== 'object' || typeof c.msgs !== 'object') return null;
+    for (const k of Object.keys(c.files)) {
+      // a file gone, or shorter than we read: the transcript was rewritten (compaction, /clear)
+      if (typeof c.files[k] !== 'number' || !files.includes(k) || fs.statSync(k).size < c.files[k]) return null;
+    }
+    return c;
+  } catch (e) { return null; }
+}
+function saveUsageCache(cacheFile, c) {
+  try {
+    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+    const tmp = cacheFile + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(c));
+    fs.renameSync(tmp, cacheFile);
+  } catch (e) { /* no cache this time */ }
+}
+// Add the usage lines of text to msgs (message id -> row); the last line for an id wins.
+function addUsage(msgs, text, agent) {
+  for (const line of text.split('\n')) {
+    if (!line.includes('"usage"')) continue;
+    let j;
+    try { j = JSON.parse(line); } catch (e) { continue; } // a line still being written
+    const msg = j && j.message, u = msg && msg.usage;
+    if (j.type !== 'assistant' || !u) continue;
+    const w1h = (u.cache_creation || {}).ephemeral_1h_input_tokens || 0;
+    msgs[msg.id || j.uuid] = [agent, String(msg.model || ''), u.input_tokens || 0, u.output_tokens || 0,
+      u.cache_read_input_tokens || 0, u.cache_creation_input_tokens || 0, w1h];
+  }
+}
+function readUsage(transcriptPath, cacheFile) {
   if (!transcriptPath) return null;
-  const byId = new Map(); // message id -> [msg, agent id or null for main]
-  for (const f of [transcriptPath].concat(subagentTranscripts(transcriptPath))) {
+  const files = [transcriptPath].concat(subagentTranscripts(transcriptPath));
+  const cache = (cacheFile && loadUsageCache(cacheFile, files)) || { v: 1, files: {}, msgs: {} };
+  const tail = {}; // rows from an unfinished last line that parses anyway: counted now, not saved
+  for (const f of files) {
     const m = /agent-(.+)\.jsonl$/.exec(path.basename(f));
     const agent = f === transcriptPath ? null : (m ? m[1] : path.basename(f));
-    let text;
-    try { text = fs.readFileSync(f, 'utf8'); } catch (e) { continue; } // removed mid-read: count what's left
-    for (const line of text.split('\n')) {
-      if (!line.includes('"usage"')) continue;
-      let j;
-      try { j = JSON.parse(line); } catch (e) { continue; } // a line still being written
-      const msg = j && j.message;
-      if (j.type === 'assistant' && msg && msg.usage) byId.set(msg.id || j.uuid, [msg, agent]);
-    }
+    const from = cache.files[f] || 0;
+    let buf;
+    try {
+      const fd = fs.openSync(f, 'r');
+      try {
+        const n = fs.fstatSync(fd).size - from;
+        buf = Buffer.alloc(Math.max(0, n));
+        fs.readSync(fd, buf, 0, buf.length, from);
+      } finally { fs.closeSync(fd); }
+    } catch (e) { continue; } // removed mid-read: count what's left
+    const cut = buf.lastIndexOf(10) + 1; // bytes up to and including the last newline
+    addUsage(cache.msgs, buf.toString('utf8', 0, cut), agent);
+    addUsage(tail, buf.toString('utf8', cut), agent);
+    cache.files[f] = from + cut;
   }
-  if (!byId.size) return null;
+  if (cacheFile) saveUsageCache(cacheFile, cache);
+  const byId = Object.assign({}, cache.msgs, tail);
+  if (!Object.keys(byId).length) return null;
   const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
   const per = new Map(); // agent id -> {id, tokens, cost}
   let priced = true;
-  for (const [msg, agent] of byId.values()) {
-    const u = msg.usage, i = u.input_tokens || 0, o = u.output_tokens || 0, r = u.cache_read_input_tokens || 0;
-    const w = u.cache_creation_input_tokens || 0, w1h = (u.cache_creation || {}).ephemeral_1h_input_tokens || 0;
+  for (const [agent, model, i, o, r, w, w1h] of Object.values(byId)) {
     const tokens = i + o + r + w;
     tot.input += i; tot.output += o; tot.cacheRead += r; tot.cacheWrite += w;
-    const p = priceFor(msg.model);
+    const p = priceFor(model);
     const cost = p ? (i * p[0] + o * p[1] + r * p[2] + (w - w1h) * p[0] * 1.25 + w1h * p[0] * 2) / 1e6 : null;
     if (cost == null) priced = false; else tot.cost += cost;
     if (agent) {
@@ -280,7 +321,7 @@ async function main() {
   }
   let usageRes;
   if (res && ev.kind === 'stop') {
-    const u = readUsage(input.transcript_path);
+    const u = readUsage(input.transcript_path, cfg.usageFile(ev.sid));
     if (u) usageRes = await post(Object.assign({ kind: 'usage', sid: ev.sid, t: Date.now() }, u)).catch(e => e); // best effort; the stop already landed
   }
   const msg = res && MODE === 'tasks' && notice(res, usageRes);

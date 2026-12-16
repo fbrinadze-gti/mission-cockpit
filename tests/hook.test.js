@@ -257,3 +257,61 @@ test('#67: every hook runs node in exec form', () => {
   }
   assert.equal(n, 13);
 });
+
+// ---- incremental transcript reads (#65) ----
+function usageFixture(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-inc-'));
+  try {
+    const line = (id, u, model) => JSON.stringify({ type: 'assistant', message: { id, model: model || 'claude-haiku-5-5', usage: u } });
+    fn({ dir, line, main: path.join(dir, 'sess.jsonl'), cache: path.join(dir, 'usage', 's.json'), sub: path.join(dir, 'sess', 'subagents') });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('incremental read equals a full read, with new and repeated messages (#65)', () => {
+  usageFixture(({ line, main, cache, sub }) => {
+    fs.mkdirSync(sub, { recursive: true });
+    fs.writeFileSync(main, line('m1', { input_tokens: 10, output_tokens: 5 }) + '\n');
+    fs.writeFileSync(path.join(sub, 'agent-a.jsonl'), line('s1', { input_tokens: 100, output_tokens: 0 }) + '\n');
+    assert.deepEqual(readUsage(main, cache), readUsage(main));
+    assert.ok(fs.existsSync(cache), 'cache written');
+    fs.appendFileSync(main, line('m2', { input_tokens: 7, output_tokens: 1 }) + '\n' + line('m1', { input_tokens: 20, output_tokens: 5 }) + '\n');
+    fs.appendFileSync(path.join(sub, 'agent-a.jsonl'), line('s2', { input_tokens: 3, output_tokens: 3 }) + '\n');
+    fs.writeFileSync(path.join(sub, 'agent-b.jsonl'), line('s3', { input_tokens: 1, output_tokens: 1 }) + '\n');
+    assert.deepEqual(readUsage(main, cache), readUsage(main));
+  });
+});
+
+test('a half-written last line is counted once it is complete (#65)', () => {
+  usageFixture(({ line, main, cache }) => {
+    const l1 = line('m1', { input_tokens: 10, output_tokens: 5 }), l2 = line('m2', { input_tokens: 7, output_tokens: 1 });
+    fs.writeFileSync(main, l1 + '\n' + l2.slice(0, 30));
+    assert.deepEqual(readUsage(main, cache), readUsage(main));
+    assert.equal(JSON.parse(fs.readFileSync(cache, 'utf8')).files[main], Buffer.byteLength(l1) + 1, 'offset stops at the last newline');
+    fs.appendFileSync(main, l2.slice(30) + '\n');
+    const t = readUsage(main, cache);
+    assert.deepEqual(t, readUsage(main));
+    assert.equal(t.input, 17);
+  });
+});
+
+test('a transcript rewritten shorter forces a full reread (#65)', () => {
+  usageFixture(({ line, main, cache }) => {
+    fs.writeFileSync(main, [1, 2, 3].map(i => line('m' + i, { input_tokens: 1000, output_tokens: 0 })).join('\n') + '\n');
+    readUsage(main, cache);
+    fs.writeFileSync(main, line('n1', { input_tokens: 5, output_tokens: 0 }) + '\n');
+    const t = readUsage(main, cache);
+    assert.deepEqual(t, readUsage(main));
+    assert.equal(t.input, 5);
+  });
+});
+
+test('a corrupt or foreign cache file is ignored and rebuilt (#65)', () => {
+  usageFixture(({ line, main, cache }) => {
+    fs.writeFileSync(main, line('m1', { input_tokens: 10, output_tokens: 5 }) + '\n');
+    fs.mkdirSync(path.dirname(cache), { recursive: true });
+    for (const junk of ['garbage', '{"v":2}', '{"v":1,"files":{"x":"a"},"msgs":5}', 'null']) {
+      fs.writeFileSync(cache, junk);
+      assert.deepEqual(readUsage(main, cache), readUsage(main), junk);
+    }
+  });
+});

@@ -8,7 +8,7 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 - **Mission tabs in long sessions (#96).** With more than 3 missions, finished ones collapse into one "✓ N done ▾" menu, newest first, so FOLLOW LIVE and the live mission always stay in view.
 - **Agents on the wrong mission's task (#96).** "task #N" in an agent's description now pairs only with the current mission's task #N, never an older mission's.
 
-## [1.9.0] - Unreleased
+## [1.9.0] - 2026-12-16
 
 ### Added
 - **Attention inbox (#74, #75).** ALL SESSIONS sorts sessions into Needs you, Working, Idle and Done. A waiting session shows what Claude asked and how long it has waited, and the tab title counts the sessions that need you.

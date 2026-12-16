@@ -8,9 +8,11 @@ const crypto = require('crypto');
 
 const dir = process.env.COCKPIT_DIR || path.join(os.homedir(), '.claude', 'cockpit');
 let file = {};
-try { file = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')); } catch (_) {}
+// Only a JSON object counts; anything else (null, an array, a number) is ignored like a parse error.
+try { const v = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')); if (v && typeof v === 'object' && !Array.isArray(v)) file = v; } catch (_) {}
 
-const port = Number(process.env.COCKPIT_PORT || file.port || 47777);
+const portSetting = process.env.COCKPIT_PORT || file.port || 47777; // as written, for doctor's message
+const port = Number(portSetting);
 
 // One saved event log per session (server.js writes them, cli.js summary reads them).
 const sessionsDir = path.join(dir, 'sessions');
@@ -106,7 +108,7 @@ module.exports = {
   // core.js options from the settings: the server's sessions, the page (sent in init) and cli summary.
   coreOpts: { loop: loopSettings(file) },
   version, isOlder,
-  host, port, pageUrl, call, identify, startServer,
+  host, port, portSetting, pageUrl, call, identify, startServer,
   tokenFile, readToken, proof, sameSecret, allowedHosts,
   // first-task: open when Claude starts building (first task or agent of a feature)
   // session:    open as soon as a Claude Code session starts

@@ -53,7 +53,7 @@ async function until(test, ms) { for (const end = Date.now() + ms; Date.now() < 
 async function startCurrent() {
   cfg.startServer();
   let s;
-  if (!(await until(async () => (s = await probe()).state === 'current', 5000))) throw new Error('the server did not start; see ' + path.join(cfg.dir, 'server.log'));
+  if (!(await until(async () => (s = await probe()).state === 'current', 10000))) throw new Error('the server did not start; see ' + path.join(cfg.dir, 'server.log'));
   return s;
 }
 // Stop an older or pre-1.0.2 cockpit the way ensureServer() does, wait for the port to free, start ours.
@@ -127,6 +127,10 @@ async function probe() {
 }
 
 async function server(ctx) {
+  if (!Number.isInteger(cfg.port) || cfg.port < 1 || cfg.port > 65535) {
+    ctx.server = { state: 'badport' };
+    return fail('"' + cfg.portSetting + '" is not a valid port', 'set COCKPIT_PORT (or "port" in config.json) to a number from 1 to 65535');
+  }
   const s = ctx.server = await probe();
   const p = cfg.port;
   switch (s.state) {
@@ -145,10 +149,12 @@ async function server(ctx) {
 async function token(ctx) {
   const s = ctx.server || {};
   if (s.state === 'none') return ok('no server running; the token is created on start');
-  if (s.state !== 'foreign' && !cfg.readToken()) {
+  // No cockpit we could check (bad port, another program) or one older than tokens: the server line says what to do.
+  if (['badport', 'foreign', 'legacy'].includes(s.state)) return ok('not checked (see server)');
+  if (!cfg.readToken()) {
     return fail("token file missing or unreadable, so hooks can't post", 'end the server process' + (s.pid ? ' (pid ' + s.pid + ')' : '') + ' and run /cockpit');
   }
-  return ok(s.state === 'foreign' ? 'not checked (no cockpit on the port)' : 'present');
+  return ok('present');
 }
 
 async function sessions() {

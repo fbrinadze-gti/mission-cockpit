@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.11.1] - 2026-12-16
+
+### Fixed
+- **Doctor on an old cockpit.** A cockpit from before v1.0.2 now gets one ✗, on the server line, instead of a second one on the token line with advice that contradicted it.
+- **`config.json` holding `null`.** A `config.json` that is valid JSON but not an object (`null`, an array, a number) is now ignored like a broken one, instead of crashing every command when it loads. `doctor` reports it.
+- **Bad `COCKPIT_PORT`.** A port that isn't a number from 1 to 65535 now fails `doctor` with "set COCKPIT_PORT to a number", instead of "nothing on port NaN". `--fix` no longer tries to start a server on it.
+- **Slow server start.** `doctor --fix` waits up to 10 seconds, not 5, for a new server to come up, so a cold start on Windows is no longer reported as a failed fix.
+
 ## [1.11.0] - 2026-12-16
 
 ### Added

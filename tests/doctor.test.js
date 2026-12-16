@@ -172,7 +172,11 @@ test('older server fails', async () => {
 
 test('pre-1.0.2 cockpit fails', async () => {
   const fake = await fakeServer(() => ({ app: 'mission-cockpit', version: '1.0.0' }));
-  try { assert.match(line((await doctor([], { dir: makeDir() })).out, 'server'), /^✗.*before v1\.0\.2/); }
+  try {
+    const r = await doctor([], { dir: makeDir() });
+    assert.match(line(r.out, 'server'), /^✗.*before v1\.0\.2/, r.out);
+    assert.doesNotMatch(line(r.out, 'token'), /^✗/, 'one problem, one ✗: the token check must not add conflicting advice');
+  }
   finally { await fake.close(); }
 });
 
@@ -341,4 +345,19 @@ test('a session file written in the last few seconds is left alone', async () =>
     assert.ok(!fs.existsSync(path.join(dir, 'sessions', 'broken')), r.out);
     assert.match(line(r.out, 'sessions'), /^✓/, r.out);
   } finally { await stopServer(dir); }
+});
+
+// --- v1.11.1 ---
+test('config.json containing null is reported, not a crash', async () => {
+  const r = await doctor([], { dir: makeDir({ 'config.json': 'null' }) });
+  assert.doesNotMatch(r.out, /TypeError|at Object\./, r.out);
+  assert.match(line(r.out, 'config'), /^✗.*not a JSON object/, r.out);
+});
+
+test('a non-numeric port fails with a clear fix and --fix starts nothing', async () => {
+  const r = await doctor(['--fix'], { dir: makeDir(), env: { COCKPIT_PORT: 'abc' } });
+  assert.equal(r.code, 1, r.out);
+  assert.match(line(r.out, 'server'), /^✗.*"abc" is not a valid port/, r.out);
+  assert.match(r.out, /fix: set COCKPIT_PORT/);
+  assert.doesNotMatch(r.out, /NaN|fix failed/, r.out);
 });

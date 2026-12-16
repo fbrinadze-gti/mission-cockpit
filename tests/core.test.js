@@ -634,83 +634,24 @@ test('the demo shows a loop that later clears', () => {
   assert.deepEqual(st.loops, {});
 });
 
-// ---- budgets (#16) ----
+// ---- budgets were removed (#72) ----
 const usage = (tokens, cost) => ({ kind: 'usage', input: tokens, output: 0, cacheRead: 0, cacheWrite: 0, cost });
 const budget = (cost, tokens, mission = 1) => ({ kind: 'budget', mission, cost, tokens, source: 'page' });
-const level = evs => Core.budgetStatus(run([task('1', 'a')].concat(evs)), 1).level;
-const budgetMarks = st => st.marks.filter(m => m.kind === 'budget').map(m => m.level);
 
-test('a cost budget warns at 80% and alerts at 100%, not at 79% (#16)', () => {
-  assert.deepEqual([3.95, 4, 5].map(c => level([budget(5, null), usage(1000, c)])), ['ok', 'warn', 'over']);
+test('#72: a budget event in an old log changes nothing', () => {
+  const at = (ev, t) => Object.assign({ t: t }, ev);
+  const plain = [at(task('1', 'a'), 1000), at(usage(1000, 4), 3000)];
+  const withB = [at(task('1', 'a'), 1000), at(budget(1, null), 2000), at(usage(1000, 4), 3000)];
+  const a = Core.replay(plain), b = Core.replay(withB);
+  assert.deepEqual(Core.summary(b, 1), Core.summary(a, 1));
+  assert.deepEqual(b.marks, a.marks);
+  assert.equal(b.meta.last, a.meta.last);
+  assert.ok(!Core.KINDS.includes('budget'));
+  assert.equal(Core.budgetStatus, undefined);
 });
 
-test('a token budget does the same', () => {
-  assert.deepEqual([790000, 800000, 1000000].map(n => level([budget(null, 1e6), usage(n, 0)])), ['ok', 'warn', 'over']);
-});
-
-test('each crossing adds one mark; staying over adds none', () => {
-  const st = run([task('1', 'a'), budget(5, null), usage(1, 4), usage(1, 4.5), usage(1, 5.2), usage(1, 6)]);
-  assert.deepEqual(budgetMarks(st), ['warn', 'over']);
-  assert.equal(st.missions[0].budgetLevel, 'over');
-});
-
-test('no budget: no status, no marks', () => {
-  const st = run([task('1', 'a'), usage(1e9, 999)]);
-  assert.equal(Core.budgetStatus(st, 1), null);
-  assert.deepEqual(budgetMarks(st), []);
-});
-
-test('a cost budget with unknown cost never alerts', () => {
-  const b = Core.budgetStatus(run([task('1', 'a'), budget(5, null), usage(1e9, null)]), 1);
-  assert.equal(b.level, 'ok');
-  assert.equal(b.costUnknown, true);
-});
-
-test('raising the budget lowers the level without a mark; clearing removes it', () => {
-  const st = run([task('1', 'a'), budget(5, null), usage(1, 4), budget(10, null)]);
-  assert.equal(Core.budgetStatus(st, 1).level, 'ok');
-  assert.deepEqual(budgetMarks(st), ['warn']);
-  Core.apply(st, { t: 99000, ...budget(null, null) });
-  assert.equal(Core.budgetStatus(st, 1), null);
-  assert.ok(st.log.some(l => l.text === 'BUDGET M1 cleared'));
-});
-
-test('a budget set before any usage is 0%', () => {
-  const b = Core.budgetStatus(run([task('1', 'a'), budget(5, null)]), 1);
-  assert.deepEqual([b.ratio, b.level, b.costUnknown], [0, 'ok', false]);
-});
-
-test('a budget is logged, and a budget for a mission that does not exist is ignored', () => {
-  const st = run([task('1', 'a'), budget(5, null), budget(7, null, 4)]);
-  assert.ok(st.log.some(l => l.text === 'BUDGET M1 — $5.00 (from the page)'));
-  assert.equal(st.missions.length, 1);
-  assert.ok(!st.log.some(l => /M4/.test(l.text)));
-});
-
-test('setting a budget is not activity: the timeline end and status stay put', () => {
-  const st = run([task('1', 'a'), { kind: 'stop' }]);
-  const last = st.meta.last;
-  Core.apply(st, { t: last + 3600000, ...budget(5, null) });
-  assert.equal(st.meta.last, last);
-  assert.equal(st.meta.status, 'idle');
-});
-
-test('warnAt comes from the options', () => {
-  const st = Core.replay([task('1', 'a'), budget(5, null), usage(1, 3)], { warnAt: 0.5 });
-  assert.equal(Core.budgetStatus(st, 1).level, 'warn');
-});
-
-test('budgetNote words each crossing', () => {
-  assert.equal(Core.budgetNote(run([task('1', 'a'), budget(5, null), usage(1, 4)]), 1), 'mission 1 has used 80% of its $5.00 budget ($4.00)');
-  assert.equal(Core.budgetNote(run([task('1', 'a'), budget(5, null), usage(1, 5.2)]), 1), 'mission 1 is over its $5.00 budget ($5.20)');
-  assert.match(Core.budgetNote(run([task('1', 'a'), budget(null, 1e6), usage(800000, 0)]), 1), /^mission 1 has used 80% of its 1\.0M token budget \(800k\)$/);
-  assert.equal(Core.budgetNote(run([task('1', 'a'), budget(5, null), usage(1, 1)]), 1), null);
-});
-
-test('the demo carries a budget', () => {
-  const b = Core.budgetStatus(demoState(), 1);
-  assert.ok(b);
-  assert.equal(b.level, 'warn');
+test('#72: the demo has no budget', () => {
+  assert.ok(!Core.demoScript().some(e => e.kind === 'budget'));
 });
 
 // ---- busy intervals (#14) ----
@@ -908,16 +849,12 @@ test('versionLink builds a release link only for plain semver (#42)', () => {
 });
 
 // ---- status favicon (#62) ----
-test('iconState: waiting beats over budget beats done, else null (#62)', () => {
-  const over = [task('1', 'a'), budget(5, null), usage(1, 6)];
+test('iconState: waiting beats done, else null (#62, #72)', () => {
   const done = [task('1', 'a'), { kind: 'task_update', id: '1', status: 'completed' }];
   assert.equal(Core.iconState(run([task('1', 'a')])), null);
   assert.equal(Core.iconState(run(done)), 'done');
-  assert.equal(Core.iconState(run(over)), 'over');
-  assert.equal(Core.iconState(run(over.concat({ kind: 'waiting', text: 'permission' }))), 'waiting');
+  assert.equal(Core.iconState(run([task('1', 'a'), budget(5, null), usage(1, 6)])), null, 'no over-budget state');
   assert.equal(Core.iconState(run(done.concat({ kind: 'waiting', text: 'permission' }))), 'waiting');
-  const overDone = over.concat({ kind: 'task_update', id: '1', status: 'completed' });
-  assert.equal(Core.iconState(run(overDone)), 'done', 'a finished mission is no longer over budget');
 });
 
 test('a usage event keeps the names of models with no price (#66)', () => {

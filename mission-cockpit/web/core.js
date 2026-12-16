@@ -13,14 +13,14 @@
   var LOOP_DEFAULTS = { edits: 6, editMinutes: 10, fails: 3, repeats: 4 };
   var LOOP_WINDOW = 30;
 
-  // opts: {loop: thresholds overriding LOOP_DEFAULTS, warnAt: budget heads-up ratio}, from the
+  // opts: {loop: thresholds overriding LOOP_DEFAULTS}, from the
   // server's settings; the page and cli pass what the server sent, so every copy agrees.
   function createState(opts) {
     opts = opts || {};
     var loop = {};
     for (var k in LOOP_DEFAULTS) { var v = opts.loop && opts.loop[k]; loop[k] = typeof v === 'number' && v > 0 ? v : LOOP_DEFAULTS[k]; }
     return {
-      opts: { loop: loop, warnAt: opts.warnAt || 0.8, idleMs: typeof opts.idleMs === 'number' && opts.idleMs > 0 ? opts.idleMs : IDLE_MS },
+      opts: { loop: loop, idleMs: typeof opts.idleMs === 'number' && opts.idleMs > 0 ? opts.idleMs : IDLE_MS },
       busy: {},            // agent key -> {iv: [[start, end]], dropped: ms}: when it was making tool calls (#14)
       loops: {},           // agent key -> {kind:'edits'|'fails'|'repeats', text, since} while it goes in circles (#13)
       loopWin: {},         // agent key -> its last LOOP_WINDOW tool calls
@@ -184,11 +184,9 @@
     return n === st.mission && st.meta.status !== 'ended' ? 'live' : '';
   }
 
-  // The tab icon's status dot: the same tests as the page title, plus done.
+  // The tab icon's status dot: waiting on you, or the mission done.
   function iconState(st) {
     if (st.waiting) return 'waiting';
-    var live = st.missions[st.mission - 1];
-    if (live && live.budgetLevel === 'over' && missionState(st, live.n) === 'live') return 'over';
     return st.mission && missionState(st, st.mission) === 'done' ? 'done' : null;
   }
 
@@ -323,17 +321,17 @@
   // Every event kind the server takes from the hook or the page; it refuses anything else. A stored
   // log also holds 'prior', which only the server records (#15).
   var KINDS = ['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
-    'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start', 'budget'];
-  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, budget: 1, prior: 1 };
+    'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start'];
+  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, prior: 1 };
   var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
 
   function apply(st, ev) {
     var t = ev.t || Date.now();
     var who = agentKeyFor(st, ev.agent) || 'main';
-    st.rise = null; // set by budgetLevel when this event raises a mission's budget level
+    if (ev.kind === 'budget') return; // budgets were removed (#72); an older saved log may still hold one
     st.finished = [];
     st.meta.started = st.meta.started || t;
-    if (ev.kind !== 'budget') st.meta.last = t; // setting a budget later is not work: the timeline end stays put
+    st.meta.last = t;
     // Any sign of work clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
     if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') { st.meta.status = 'active'; st.waiting = null; }
 
@@ -495,16 +493,6 @@
         });
         var allT = st.usage.input + st.usage.output + st.usage.cacheRead + st.usage.cacheWrite;
         st.mainUsage = { tokens: Math.max(0, allT - subT), cost: st.usage.cost == null || subC == null ? null : Math.max(0, Math.round((st.usage.cost - subC) * 10000) / 10000) };
-        if (st.mission) budgetLevel(st, t, st.mission);
-        break;
-      }
-      case 'budget': {
-        var bm = st.missions[(ev.mission | 0) - 1];
-        if (!bm) break;
-        var bc = posNum(ev.cost), bt = posNum(ev.tokens);
-        bm.budget = bc == null && bt == null ? null : { cost: bc, tokens: bt, source: ev.source === 'default' ? 'default' : 'page' };
-        pushLog(st, t, 'main', 'sys', 'BUDGET M' + bm.n + (bm.budget ? ' — ' + budgetText(bm.budget) + (bm.budget.source === 'page' ? ' (from the page)' : ' (from settings)') : ' cleared'));
-        budgetLevel(st, t, bm.n);
         break;
       }
       case 'stop': {
@@ -688,46 +676,7 @@
   // A whole recorded event log as fresh state (the page on connect, `cli.js summary`).
   function replay(events, opts) { var st = createState(opts); events.forEach(function (ev) { apply(st, ev); }); return st; }
 
-  // ---- budgets (#16): a cost and/or token limit per mission ----
   function posNum(x) { return typeof x === 'number' && x > 0 && isFinite(x) ? x : null; }
-  function budgetText(b) { return [b.cost != null ? fmtCost(b.cost) : null, b.tokens != null ? compact(b.tokens) + ' tokens' : null].filter(Boolean).join(' or '); }
-  var LEVEL_RANK = { ok: 0, warn: 1, over: 2 };
-
-  // How much of mission m's budget is used. A cost limit doesn't apply while the cost is unknown
-  // (a model with no price): the token limit, if any, still does.
-  function budgetStatus(st, m) {
-    var ms = st.missions[(m == null ? st.mission : m) - 1], b = ms && ms.budget;
-    if (!b) return null;
-    var u = missionUsage(st, ms.n);
-    var costUnknown = b.cost != null && !!u && u.cost == null;
-    var usedTokens = u ? u.tokens : 0, usedCost = u && u.cost != null ? u.cost : 0;
-    var byCost = b.cost != null && !costUnknown ? usedCost / b.cost : 0, byTokens = b.tokens != null ? usedTokens / b.tokens : 0;
-    var ratio = Math.round(Math.max(byCost, byTokens) * 10000) / 10000;
-    return { cost: b.cost, tokens: b.tokens, source: b.source, usedTokens: usedTokens, usedCost: usedCost, costUnknown: costUnknown,
-      ratio: ratio, byCost: byCost >= byTokens && b.cost != null && !costUnknown,
-      level: ratio >= 1 ? 'over' : ratio >= st.opts.warnAt ? 'warn' : 'ok' };
-  }
-
-  // One line for Claude Code and the log; worded by whichever limit is nearest.
-  function budgetNote(st, m) {
-    var s = budgetStatus(st, m), n = m == null ? st.mission : m;
-    if (!s || s.level === 'ok') return null;
-    var lim = s.byCost ? fmtCost(s.cost) + ' budget' : compact(s.tokens) + ' token budget';
-    var used = s.byCost ? fmtCost(s.usedCost) : compact(s.usedTokens);
-    return 'mission ' + n + (s.level === 'over' ? ' is over its ' + lim : ' has used ' + Math.floor(s.ratio * 100 + 1e-9) + '% of its ' + lim) + ' (' + used + ')';
-  }
-
-  // A rise (ok to warn, warn to over) is logged and marked once; going back down is silent.
-  function budgetLevel(st, t, n) {
-    var ms = st.missions[n - 1], s = budgetStatus(st, n), lv = s ? s.level : null;
-    if (lv && LEVEL_RANK[lv] > LEVEL_RANK[ms.budgetLevel || 'ok']) {
-      var note = budgetNote(st, n);
-      pushLog(st, t, 'main', 'warn', (lv === 'over' ? 'OVER BUDGET — ' : 'BUDGET WARNING — ') + note);
-      pushMark(st, t, 'budget', note, lv, 'main');
-      st.rise = { mission: n, level: lv };
-    }
-    ms.budgetLevel = lv;
-  }
 
   function summary(st, m, now) {
     var ts = missionTasks(st, m == null ? st.mission : m);
@@ -843,7 +792,6 @@
       ['Update docs and changelog', 'README auth section, CHANGELOG entry', 'Updating docs']
     ];
     tasks.forEach(function (x, i) { at(500, { kind: 'task_create', id: String(i + 1), subject: x[0], description: x[1], activeForm: x[2] }); });
-    at(300, { kind: 'budget', mission: 1, cost: 1, tokens: null, source: 'default' }); // ends at 91%: the amber heads-up
 
     at(400, { kind: 'task_update', id: '2', addBlockedBy: ['1'] });
     at(250, { kind: 'task_update', id: '3', addBlockedBy: ['2'] });
@@ -1039,5 +987,5 @@
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
   return { versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, isBlocked: isBlocked, isStalled: isStalled, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, budgetStatus: budgetStatus, budgetNote: budgetNote, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
+    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

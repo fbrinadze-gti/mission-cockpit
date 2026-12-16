@@ -84,7 +84,7 @@ test('health and page are served', async () => {
   for (const bad of ['/nope.js', '/constructor', '/__proto__', '/server.js', '/..%2fscripts%2fserver.js']) assert.equal((await req('GET', bad)).status, 404, bad);
   assert.equal((await req('GET', '/gantt.js', null, { host: 'evil.example:' + PORT })).status, 421);
   assert.match(page, /\.loopbadge\{/, 'LOOPING badge (#13)');
-  assert.match(page, /id="k-budget-cell"/, 'budget meter (#16)');
+  assert.doesNotMatch(page, /k-budget/, 'no budget meter (#72)');
 });
 
 test('events without the x-cockpit header are refused', async () => {

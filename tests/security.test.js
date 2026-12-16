@@ -292,7 +292,7 @@ test(`local cockpit /api/event: 500 seeded random events with the right token (s
     for (let i = 0; i < 160 && !fs.existsSync(tokenFile); i++) await sleep(50);
     const token = fs.readFileSync(tokenFile, 'utf8');
     assert.ok(token.length > 0, 'the cockpit never wrote its token');
-    const KINDS = ['session_start', 'prompt', 'tool_start', 'tool', 'agent_launch', 'task_create', 'task_update', 'todo_write', 'agent_result', 'agent_start', 'agent_stop', 'usage', 'prior', 'budget'];
+    const KINDS = ['session_start', 'prompt', 'tool_start', 'tool', 'agent_launch', 'task_create', 'task_update', 'todo_write', 'agent_result', 'agent_start', 'agent_stop', 'usage', 'prior'];
     const SIDS = ['s1', 's2', 's3', '', '../../x', '..\\..\\x', 'a/b', 'con', 'nul', 'aux.log', nastyStr(r), '__proto__', 'constructor', 'x'.repeat(5000)];
     const genEvent = () => {
       const c = ri(r, 10);

@@ -143,9 +143,15 @@ test('the page sends the key on every read and shows the notice without one (#50
 
 test('the tab icon is a link with an id and gets a status dot (#62)', () => {
   assert.match(html, /<link rel="icon" id="favicon"|<link id="favicon" rel="icon"/);
-  for (const c of ['#ffb347', '#ff5d5d', '#3ee08f']) assert.ok(html.includes(c), c);
+  for (const c of ['#ffb347', '#3ee08f']) assert.ok(html.includes(c), c);
   assert.match(html, /function setFavicon\(/);
   assert.ok(html.includes('Core.iconState(st)'));
+});
+
+test('#72: the page has no budget box, form, title or icon state', () => {
+  assert.doesNotMatch(html, /k-budget|budget-edit|\/budget'|Budget ·|renderBudget/);
+  assert.doesNotMatch(html, /ICON_DOT = \{[^}]*over/);
+  assert.doesNotMatch(gantt, /'budget'/);
 });
 
 test('the usage KPI names unpriced models through the title property, not innerHTML (#66)', () => {

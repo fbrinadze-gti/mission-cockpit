@@ -235,3 +235,7 @@ test('a hangar card labels itself by its lane, so a done mission never reads ACT
   assert.match(card, /LANE_TAG\[s\.lane\]/);
   assert.match(html, /var LANE_TAG = \{ needs: \['WAITING ON YOU'[^}]*done: \['DONE'/);
 });
+
+test('review: the since strip shows the true loop and mission counts (#63)', () => {
+  assert.match(html, /s\.loopCount/); assert.match(html, /s\.missionCount/);
+});

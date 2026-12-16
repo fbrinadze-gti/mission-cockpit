@@ -555,8 +555,8 @@ function showSince(away) {
   var s = Core.since(st, hiddenAt), p = [];
   if (s.doneCount) p.push(s.doneCount + (s.doneCount === 1 ? ' task' : ' tasks') + ' done');
   if (s.failed) p.push(s.failed + (s.failed === 1 ? ' failure' : ' failures'));
-  if (s.loops.length) p.push(s.loops.length + (s.loops.length === 1 ? ' loop' : ' loops'));
-  if (s.missions.length) p.push(s.missions.length + (s.missions.length === 1 ? ' new mission' : ' new missions'));
+  if (s.loopCount) p.push(s.loopCount + (s.loopCount === 1 ? ' loop' : ' loops'));
+  if (s.missionCount) p.push(s.missionCount + (s.missionCount === 1 ? ' new mission' : ' new missions'));
   if (s.waiting) p.push('Claude is waiting on you');
   if (!p.length) return;
   $('since-text').textContent = 'Since you left ' + dur(away) + ' ago: ' + p.join(', ');

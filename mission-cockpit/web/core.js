@@ -605,7 +605,7 @@
   // blocked beats stalled. The text carries task data verbatim: copy it raw, escape it only for display.
   function recoveryPrompt(st, tk, now) {
     if (tk.status === 'completed' || tk.deleted) return null;
-    var lp = st.loops[tk.agentKey || 'main'];
+    var lp = tk.status === 'in_progress' && st.loops[ownerKey(st, tk)]; // the agent on it now, as the LOOPING badge shows
     if (lp) return 'Task #' + tk.id + ' is looping: ' + lp.text + '. Stop retrying, explain the failure and propose a different fix.';
     if (isBlocked(st, tk)) {
       var dep = tk.blockedBy.map(function (k) { return st.tasks[k]; }).filter(function (b) { return b && !b.deleted && b.status !== 'completed'; })[0];
@@ -1028,11 +1028,11 @@
 
   // What happened after time t (#63): finished tasks, failures, loops, a wait on the operator, new missions. Lists cap at 5; doneCount is the true count.
   function since(st, t) {
-    var done = [], failed = 0, loops = [], missions = [];
+    var done = [], failed = 0, loops = [], missions = [], loopCount = 0, missionCount = 0;
     st.order.forEach(function (id) { var tk = st.tasks[id]; if (tk && !tk.deleted && tk.status === 'completed' && tk.done > t) done.push({ id: tk.id, subject: tk.subject }); });
-    st.marks.forEach(function (k) { if (k.t > t) { if (k.kind === 'err') failed++; else if (k.kind === 'loop' && loops.length < 5) loops.push(k.text); } });
-    st.missions.forEach(function (m) { if (m.started > t && missions.length < 5) missions.push(m.label); });
-    return { done: done.slice(0, 5), doneCount: done.length, failed: failed, loops: loops, waiting: st.waiting && st.waiting.t > t ? st.waiting.text : null, missions: missions };
+    st.marks.forEach(function (k) { if (k.t > t) { if (k.kind === 'err') failed++; else if (k.kind === 'loop') { loopCount++; if (loops.length < 5) loops.push(k.text); } } });
+    st.missions.forEach(function (m) { if (m.started > t) { missionCount++; if (missions.length < 5) missions.push(m.label); } });
+    return { done: done.slice(0, 5), doneCount: done.length, failed: failed, loops: loops, loopCount: loopCount, waiting: st.waiting && st.waiting.t > t ? st.waiting.text : null, missions: missions, missionCount: missionCount };
   }
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;

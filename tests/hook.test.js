@@ -345,3 +345,20 @@ test('#61: the loop note names who is looping and tells them to change course', 
   assert.equal(loopNote({ ok: true }), null);
   assert.equal(loopNote(null), null);
 });
+
+test('review: every --activity hook runs in the background (async or asyncRewake) (#61)', () => {
+  const hooks = require('../mission-cockpit/hooks/hooks.json').hooks;
+  for (const groups of Object.values(hooks)) for (const g of groups) for (const h of g.hooks)
+    if (h.args[1] === '--activity') assert.ok(h.async === true || h.asyncRewake === true, JSON.stringify(h));
+});
+
+test('review: the loop note is written before the hook ends, not cut off by process.exit (#61)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../mission-cockpit/scripts/hook.js'), 'utf8');
+  assert.doesNotMatch(src, /stderr\.write\(note[^;]*\);\s*process\.exit\(2\)/);
+  assert.match(src, /process\.exitCode = 2/);
+});
+
+test('review: the skill names the note the main agent actually gets (#61)', () => {
+  const skill = fs.readFileSync(path.join(__dirname, '../mission-cockpit/skills/cockpit/SKILL.md'), 'utf8');
+  assert.match(skill, /Cockpit: you are looping/);
+});

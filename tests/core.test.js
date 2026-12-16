@@ -907,7 +907,7 @@ test('since() lists what finished, failed, looped and waits after t, capped at 5
   assert.equal(s.waiting, 'needs <you>');
   assert.deepEqual(s.missions, []);
   const none = Core.since(Core.createState(), 0);
-  assert.deepEqual(none, { done: [], doneCount: 0, failed: 0, loops: [], waiting: null, missions: [] });
+  assert.deepEqual(none, { done: [], doneCount: 0, failed: 0, loops: [], loopCount: 0, waiting: null, missions: [], missionCount: 0 });
 });
 
 // ---- recovery prompts (#90) ----
@@ -942,7 +942,7 @@ test('recoveryPrompt: a sub-agent loop belongs to that agent\'s task only; text 
   const tk = st.tasks['1:1'];
   st.loops.a1 = { kind: 'repeats', text: 'Bash <b>"x"`', since: 1 };
   assert.equal(Core.recoveryPrompt(st, tk, 1500), null); // main is fine
-  tk.agentKey = 'a1';
+  tk.agentKey = 'a1'; st.agents.a1 = { key: 'a1', status: 'running' }; // owned while it runs, as the badge shows
   assert.equal(Core.recoveryPrompt(st, tk, 1500),
     'Task #1 is looping: Bash <b>"x"`. Stop retrying, explain the failure and propose a different fix.');
 });
@@ -976,4 +976,29 @@ test('lane: no tasks is idle', () => {
 test('lane: ended with open tasks is done', () => {
   const st = run([{ kind: 'prompt', text: 'go' }, task('1', 'A'), { kind: 'session_end' }]);
   assert.deepEqual(Core.lane(st, 1e6), { lane: 'done', since: st.meta.last });
+});
+
+test('review: a pending task blocked by another reads blocked, not looping, while main loops (#90)', () => {
+  const st = Core.createState(); let t = 1000;
+  const ap = ev => Core.apply(st, Object.assign({ t: (t += 1000) }, ev));
+  ap({ kind: 'session_start' });
+  ap({ kind: 'task_create', id: '3', subject: 'first' });
+  ap({ kind: 'task_create', id: '5', subject: 'second' });
+  ap({ kind: 'task_update', id: '5', addBlockedBy: ['3'] });
+  ap({ kind: 'task_update', id: '3', status: 'in_progress' });
+  for (let i = 0; i < 3; i++) ap({ kind: 'tool', name: 'Bash', summary: 'npm test', fp: 'npm test', ok: false });
+  assert.ok(st.loops.main, 'main is looping');
+  const p5 = Core.recoveryPrompt(st, st.tasks[Object.keys(st.tasks).find(k => st.tasks[k].id === '5')], t);
+  assert.match(p5, /^Task #5 is blocked by #3/);
+  const p3 = Core.recoveryPrompt(st, st.tasks[Object.keys(st.tasks).find(k => st.tasks[k].id === '3')], t);
+  assert.match(p3, /^Task #3 is looping/);
+});
+
+test('review: since() counts every loop and new mission, not only the 5 it lists (#63)', () => {
+  const st = Core.createState();
+  for (let i = 0; i < 9; i++) st.marks.push({ t: 5000 + i, kind: 'loop', text: 'loop ' + i });
+  for (let i = 0; i < 7; i++) st.missions.push({ n: i + 1, started: 5000 + i, label: 'M' + i });
+  const s = Core.since(st, 1000);
+  assert.equal(s.loops.length, 5); assert.equal(s.loopCount, 9);
+  assert.equal(s.missions.length, 5); assert.equal(s.missionCount, 7);
 });

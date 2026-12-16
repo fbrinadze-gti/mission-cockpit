@@ -332,7 +332,7 @@ async function main() {
   }
   // #61: a loop this call started. Exit 2 under asyncRewake hands stderr to Claude; the tool already ran, so nothing is blocked.
   const note = res && MODE === 'activity' && loopNote(res);
-  if (note) { process.stderr.write(note + '\n'); process.exit(2); }
+  if (note) { process.exitCode = 2; process.stderr.write(note + '\n', () => process.exit()); return; } // exit once the note is flushed
   const msg = res && MODE === 'tasks' && notice(res);
   if (msg) process.stdout.write(JSON.stringify({ systemMessage: msg }));
   done();

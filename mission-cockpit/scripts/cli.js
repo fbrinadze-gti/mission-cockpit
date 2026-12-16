@@ -189,5 +189,5 @@ async function main() {
   console.log('Usage: node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url [sessionId] | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m] | team-board <init | add | remove | rotate | show | serve>>');
 }
 
-module.exports = { pickSession, samePath };
+module.exports = { pickSession };
 if (require.main === module) main().catch(e => { console.error('Cockpit: ' + e.message); process.exit(1); });

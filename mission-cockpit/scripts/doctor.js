@@ -6,7 +6,6 @@
 const fs = require('fs');
 const path = require('path');
 const cfg = require('./config');
-const { samePath } = require('./cli.js');
 
 const KNOWN_KEYS = ['port', 'open', 'noBrowser', 'summaryFooter', 'retentionDays', 'history', 'historyDays', 'idleShutdownHours', 'loop', 'team'];
 const OPEN_VALUES = ['first-task', 'session', 'never'];
@@ -51,6 +50,13 @@ async function replace(s) {
   return startCurrent();
 }
 
+// True when dir is folder or inside it, so doctor run from a project's subfolder still finds its sessions.
+function within(dir, folder) {
+  if (!folder) return false;
+  const norm = p => { try { p = fs.realpathSync(p); } catch (_) { p = path.resolve(p); } return process.platform === 'win32' ? p.toLowerCase() : p; };
+  const rel = path.relative(norm(folder), norm(dir));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
 const ago = ms => (ms < 3600e3 ? Math.max(0, Math.round(ms / 60e3)) + ' min' : Math.round(ms / 3600e3) + ' h') + ' ago';
 
 async function node() {
@@ -153,7 +159,7 @@ async function hooks(ctx) {
   const files = sessionFiles().map(f => ({ f, t: fs.statSync(path.join(cfg.sessionsDir, f)).mtimeMs })).sort((a, b) => b.t - a.t);
   for (const { f } of files) {
     const d = readSession(f), start = d && d.events.find(e => e && e.kind === 'session_start');
-    if (!start || !samePath(start.cwd, ctx.cwd)) continue;
+    if (!start || !within(ctx.cwd, start.cwd)) continue;
     const last = Math.max(...d.events.map(e => Number(e && e.t) || 0));
     if (Date.now() - last <= DAY) return ok('last event from this folder ' + ago(Date.now() - last));
     break;

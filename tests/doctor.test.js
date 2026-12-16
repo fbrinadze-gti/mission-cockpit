@@ -285,3 +285,16 @@ test('--fix never touches config.json or the token', async () => {
     assert.deepEqual([snap('config.json'), snap('token')], before);
   } finally { await fake.close(); }
 });
+
+test('hooks: a subfolder of the session folder counts as this folder', async () => {
+  const sub = path.join(PROJ, 'src', 'deep');
+  fs.mkdirSync(sub, { recursive: true });
+  const now = Date.now();
+  const dir = makeDir({ 'sessions/s2.json': JSON.stringify({ id: 's2', events: [{ kind: 'session_start', cwd: PROJ, t: now }] }) });
+  assert.match(line((await doctor([], { dir, cwd: sub })).out, 'hooks'), /^✓/);
+  // A sibling whose name only starts with the session folder's name is not inside it.
+  const sibling = PROJ + '-other';
+  fs.mkdirSync(sibling, { recursive: true });
+  try { assert.match(line((await doctor([], { dir, cwd: sibling })).out, 'hooks'), /^⚠/); }
+  finally { fs.rmSync(sibling, { recursive: true, force: true }); }
+});

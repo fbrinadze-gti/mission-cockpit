@@ -618,7 +618,7 @@
     var tasks = m ? missionTasks(st, m).map(function (tk) {
       var ag = tk.agentKey && st.agents[tk.agentKey];
       return { id: tk.id, subject: tk.subject, status: tk.status, blocked: tk.status === 'pending' && isBlocked(st, tk),
-        blockedBy: tk.blockedBy.map(function (k) { return st.tasks[k] && st.tasks[k].id; }).filter(Boolean),
+        blockedBy: tk.blockedBy.map(function (k) { return st.tasks[k] && !st.tasks[k].deleted && st.tasks[k].id; }).filter(Boolean),
         stalled: tk.status === 'in_progress' && isStalled(st, tk, now), looping: tk.status === 'in_progress' && !!st.loops[ownerKey(st, tk)],
         agent: ag ? ag.type : null, started: tk.started, done: tk.done };
     }) : [];

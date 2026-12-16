@@ -10,7 +10,7 @@
     "api": { "const": 1 },
     "project": { "type": ["string", "null"], "description": "The project folder's name" },
     "branch": { "type": ["string", "null"] },
-    "status": { "enum": ["active", "idle", "ended"], "description": "Whether Claude is working in this session" },
+    "status": { "enum": ["active", "waiting", "idle", "ended"], "description": "Whether Claude is working, waiting on you, idle, or the session has ended" },
     "waiting": {
       "description": "Claude is waiting on a permission prompt or question; null when it isn't",
       "oneOf": [
@@ -26,8 +26,8 @@
         "required": ["n", "label", "state", "done", "total"],
         "properties": {
           "n": { "type": "integer" },
-          "label": { "type": "string", "description": "The start of the prompt that began it" },
-          "state": { "enum": ["done", "live", ""], "description": "done: every task completed; live: the current mission; empty: neither" },
+          "label": { "type": "string", "description": "The start of the prompt that began it (up to 200 characters)" },
+          "state": { "enum": ["done", "live", ""], "description": "done: every task completed; live: the current mission of a session that has not ended; empty: neither" },
           "done": { "type": "integer" },
           "total": { "type": "integer" }
         }

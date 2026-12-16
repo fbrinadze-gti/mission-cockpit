@@ -29,13 +29,13 @@ curl -s -H "x-cockpit: $KEY" http://127.0.0.1:47777/api/v1/sessions
 | `id` | string | Session id |
 | `api` | `1` | API version |
 | `project`, `branch` | string or null | The project folder's name and the git branch |
-| `status` | `active`, `idle`, `ended` | Whether Claude is working |
+| `status` | `active`, `waiting`, `idle`, `ended` | Whether Claude is working, waiting on you, idle, or the session has ended |
 | `waiting` | `{text, since}` or null | Claude is waiting on a permission prompt or a question |
 | `mission` | integer or null | The mission the `tasks` belong to |
-| `missions[]` | `{n, label, state, done, total}` | Every mission; `state` is `done`, `live` (the current one) or empty |
+| `missions[]` | `{n, label, state, done, total}` | Every mission; `label` is the start of the prompt that began it; `state` is `done`, `live` (the current mission of a session that hasn't ended) or empty |
 | `tasks[]` | object | The mission's tasks: `id`, `subject`, `status` (`pending`, `in_progress`, `completed`), `blocked`, `blockedBy` (task ids), `stalled`, `looping`, `agent` (sub-agent type, or null for the main agent), `started` and `done` (epoch ms or null) |
 
-The state carries task subjects and mission labels, as the page shows them. It never carries file paths, shell commands, tool calls, prompts or the working folder.
+The state carries task subjects and mission labels (the start of the prompt that began each mission), as the page shows them. It never carries file paths, shell commands, tool calls, other prompt text or the working folder.
 
 **Versioning.** Fields may be added within `api: 1`. Renaming or removing one would be `api: 2` at new routes. The page's own routes (`/api/sessions`, the streams) are not part of this API and can change.
 
@@ -55,7 +55,7 @@ Run them with `node mission-cockpit/scripts/cli.js <command>`.
 - `blocked`: a task is waiting on another that isn't done;
 - `waiting`: Claude is waiting on you.
 
-With no `--mission` it watches the current mission. A mission that doesn't exist yet is waited for. `--timeout` takes `90s`, `30m` or `2h` (default `30m`).
+With no `--mission` it watches the current mission. Until Claude files the first task of a new mission, the current one is still the previous mission, which may already be done, so a script that starts with the prompt should pass `--mission N` (the next number after `mission` in `summary --json`). A mission that doesn't exist yet is waited for. If the cockpit server stops while `wait` runs, `wait` starts it again. `--timeout` takes `90s`, `30m` or `2h` (default `30m`).
 
 | Exit code | Meaning |
 |---|---|
@@ -65,8 +65,8 @@ With no `--mission` it watches the current mission. A mission that doesn't exist
 | 2 | Bad arguments |
 
 ```bash
-# In CI or a script: wait for the build Claude is running in this folder, at most an hour.
-node mission-cockpit/scripts/cli.js wait --until done --timeout 1h && npm run deploy
+# In CI or a script: wait for mission 3 in this folder's newest session, at most an hour.
+node mission-cockpit/scripts/cli.js wait --mission 3 --until done --timeout 1h && npm run deploy
 ```
 
 ## MCP server (opt-in)
@@ -80,7 +80,7 @@ claude mcp add cockpit -- node /path/to/mission-cockpit/scripts/cli.js mcp
 | Tool | Returns |
 |---|---|
 | `cockpit_status` | The current mission: label, state, tasks done, and whether Claude is waiting |
-| `cockpit_blocked_tasks` | The current mission's blocked, stalled or looping tasks, each with a recovery prompt |
-| `cockpit_mission_summary` | A mission as Markdown, the same as **COPY SUMMARY** (`mission` optional) |
+| `cockpit_blocked_tasks` | The current mission's blocked, stalled or looping tasks, each with a recovery prompt; for a looping task that names the failing command or file, as the page's COPY RECOVERY PROMPT does |
+| `cockpit_mission_summary` | A mission as Markdown, the same as **COPY SUMMARY**, changed files included (`mission` optional) |
 
 Each tool takes an optional `sessionId`. Without one it reads the newest session started in the folder Claude Code launched the server in. It reads saved sessions from disk, so the cockpit server doesn't need to be running.

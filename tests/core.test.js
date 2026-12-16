@@ -1080,3 +1080,16 @@ test('#87: a real stateView has every field docs/api-v1.schema.json requires, an
   keys(v.tasks[0], schema.properties.tasks.items);
   assert.equal(schema.properties.api.const, 1);
 });
+
+test('#87 review: blockedBy leaves out deleted blockers, as blocked does', () => {
+  const st = run([task('3', 'gone'), task('4', 'next'), { kind: 'task_update', id: '4', addBlockedBy: ['3'] }, status('3', 'deleted')]);
+  const t4 = Core.stateView(st, Date.now()).tasks.find(x => x.id === '4');
+  assert.equal(t4.blocked, false); assert.deepEqual(t4.blockedBy, []);
+});
+
+test('#87 review: the schema lists every status statusAt can return, waiting included', () => {
+  const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/api-v1.schema.json'), 'utf8'));
+  const st = run([task('1', 'a'), status('1', 'in_progress'), { kind: 'waiting', text: 'ok?' }]);
+  assert.ok(schema.properties.status.enum.includes(Core.stateView(st, Date.now()).status));
+  assert.ok(schema.properties.status.enum.includes('waiting'));
+});

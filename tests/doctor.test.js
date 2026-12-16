@@ -24,7 +24,12 @@ function doctor(args, opts = {}) {
 function makeDir(files = {}) {
   const dir = freshDir();
   fs.mkdirSync(path.join(dir, 'sessions'), { recursive: true });
-  for (const [f, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), body);
+  for (const [f, body] of Object.entries(files)) {
+    const p = path.join(dir, f);
+    fs.writeFileSync(p, body);
+    // Saved sessions look settled (a minute old); doctor leaves files written in the last few seconds alone.
+    if (f.startsWith('sessions/')) { const t = (Date.now() - 60000) / 1000; fs.utimesSync(p, t, t); }
+  }
   return dir;
 }
 const line = (out, id) => (out.split('\n').find(l => new RegExp('^\\S+ ' + id + '\\b').test(l)) || '');
@@ -297,4 +302,43 @@ test('hooks: a subfolder of the session folder counts as this folder', async () 
   fs.mkdirSync(sibling, { recursive: true });
   try { assert.match(line((await doctor([], { dir, cwd: sibling })).out, 'hooks'), /^⚠/); }
   finally { fs.rmSync(sibling, { recursive: true, force: true }); }
+});
+
+// --- final review fixes ---
+test('a failed repair is reported as fixError, never as fixed', async () => {
+  const blocker = path.join(ROOT, 'a-file');
+  fs.writeFileSync(blocker, 'x');
+  const r = await doctor(['--fix', '--json'], { dir: path.join(blocker, 'cockpit') }); // mkdir under a file fails
+  const folder = JSON.parse(r.stdout).checks.find(c => c.id === 'folder');
+  assert.equal(folder.fixed, undefined, r.stdout);
+  assert.match(folder.fixError, /\S/, r.stdout);
+  const text = await doctor(['--fix'], { dir: path.join(blocker, 'cockpit') });
+  assert.match(text.out, /fix failed: /);
+  assert.doesNotMatch(text.out, /fixed: fix failed/);
+});
+
+test('a session file deleted mid-check is gone, not broken', async () => {
+  const dir = makeDir({ 'sessions/old.json': JSON.stringify({ id: 'old', events: [] }), 'sessions/keep.json': JSON.stringify({ id: 'keep', events: [] }) });
+  // Simulate the server pruning old.json between readdir and stat/read.
+  const preload = path.join(ROOT, 'vanish.js');
+  fs.writeFileSync(preload, `const fs = require('fs'); const gone = p => String(p).endsWith('old.json');
+const enoent = () => Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' });
+for (const k of ['statSync', 'readFileSync']) { const o = fs[k]; fs[k] = function (p, ...a) { if (gone(p)) throw enoent(); return o.call(this, p, ...a); }; }`);
+  const r = await new Promise(resolve => execFile(process.execPath, ['-r', preload, CLI, 'doctor'], {
+    env: { ...baseEnv(), COCKPIT_DIR: dir, COCKPIT_PORT: PORT }, cwd: PROJ, encoding: 'utf8', timeout: 20000 },
+  (err, stdout, stderr) => resolve({ out: stdout + stderr })));
+  assert.match(line(r.out, 'sessions'), /^✓ sessions +1 saved/, r.out);
+  assert.doesNotMatch(line(r.out, 'hooks'), /^✗/, r.out);
+});
+
+test('a session file written in the last few seconds is left alone', async () => {
+  const dir = makeDir();
+  const live = path.join(dir, 'sessions', 'live.json');
+  fs.writeFileSync(live, '{"id":"live","ev'); // mid-write: truncated, but fresh
+  try {
+    const r = await doctor(['--fix'], { dir });
+    assert.ok(fs.existsSync(live), 'a live session file was moved');
+    assert.ok(!fs.existsSync(path.join(dir, 'sessions', 'broken')), r.out);
+    assert.match(line(r.out, 'sessions'), /^✓/, r.out);
+  } finally { await stopServer(dir); }
 });

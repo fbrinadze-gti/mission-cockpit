@@ -28,10 +28,23 @@ function suggest(key) {
   return KNOWN_KEYS.find(c => editDistance(k, c.toLowerCase()) <= 2) || KNOWN_KEYS.find(c => c.toLowerCase().startsWith(k) || k.startsWith(c.toLowerCase()));
 }
 const writable = p => { try { fs.accessSync(p, fs.constants.W_OK); return true; } catch (_) { return false; } };
-const sessionFiles = () => { try { return fs.readdirSync(cfg.sessionsDir).filter(f => f.endsWith('.json')); } catch (_) { return []; } };
+// The server saves an active session about once a second, not atomically, and prunes expired ones on start.
+// So a file written in the last few seconds may be mid-write (not broken), and one listed may be gone by the
+// time it's read (not broken either).
+const SETTLE_MS = 5000;
+const GONE = 'gone';
+// Saved sessions as { f, t: mtime }, newest first; files deleted since the listing are left out.
+function sessionFiles() {
+  let names;
+  try { names = fs.readdirSync(cfg.sessionsDir).filter(f => f.endsWith('.json')); } catch (_) { return []; }
+  const out = [];
+  for (const f of names) { try { out.push({ f, t: fs.statSync(path.join(cfg.sessionsDir, f)).mtimeMs }); } catch (_) { /* gone */ } }
+  return out.sort((a, b) => b.t - a.t);
+}
+// The session's data, GONE when it was deleted meanwhile, or null when it can't be read.
 function readSession(f) {
   try { const d = JSON.parse(fs.readFileSync(path.join(cfg.sessionsDir, f), 'utf8')); return d && Array.isArray(d.events) ? d : null; }
-  catch (_) { return null; }
+  catch (e) { return e.code === 'ENOENT' ? GONE : null; }
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(test, ms) { for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (await test()) return true; return false; }
@@ -139,9 +152,10 @@ async function token(ctx) {
 }
 
 async function sessions() {
-  const files = sessionFiles();
-  if (!files.length) return ok('no saved sessions');
-  const bad = files.filter(f => !readSession(f));
+  const read = sessionFiles().map(x => Object.assign(x, { d: readSession(x.f) })).filter(x => x.d !== GONE);
+  if (!read.length) return ok('no saved sessions');
+  const files = read.map(x => x.f);
+  const bad = read.filter(x => !x.d && Date.now() - x.t > SETTLE_MS).map(x => x.f);
   if (!bad.length) return ok(files.length + ' saved, all readable');
   return warn(bad.length + ' of ' + files.length + " saved sessions can't be read: " + bad.join(', '), 'run doctor --fix to move them to sessions/broken/', async () => {
     const dest = path.join(cfg.sessionsDir, 'broken');
@@ -149,16 +163,15 @@ async function sessions() {
     for (const f of bad) {
       let to = path.join(dest, f);
       if (fs.existsSync(to)) to = path.join(dest, path.basename(f, '.json') + '-' + Date.now() + '.json'); // never overwrite
-      fs.renameSync(path.join(cfg.sessionsDir, f), to);
+      try { fs.renameSync(path.join(cfg.sessionsDir, f), to); } catch (e) { if (e.code !== 'ENOENT') throw e; } // pruned meanwhile
     }
     return 'moved ' + bad.length + ' to sessions/broken/';
   });
 }
 
 async function hooks(ctx) {
-  const files = sessionFiles().map(f => ({ f, t: fs.statSync(path.join(cfg.sessionsDir, f)).mtimeMs })).sort((a, b) => b.t - a.t);
-  for (const { f } of files) {
-    const d = readSession(f), start = d && d.events.find(e => e && e.kind === 'session_start');
+  for (const { f } of sessionFiles()) {
+    const d = readSession(f), start = d && d !== GONE && d.events.find(e => e && e.kind === 'session_start');
     if (!start || !within(ctx.cwd, start.cwd)) continue;
     const last = Math.max(...d.events.map(e => Number(e && e.t) || 0));
     if (Date.now() - last <= DAY) return ok('last event from this folder ' + ago(Date.now() - last));
@@ -186,14 +199,18 @@ const FIX_ORDER = ['folder', 'sessions', 'server'];
 async function run({ fix = false, cwd = process.cwd() } = {}) {
   const first = await pass({ cwd });
   if (!fix) return first;
-  const fixed = {};
+  const fixed = {}, errors = {};
   for (const id of FIX_ORDER) {
     const c = first.find(x => x.id === id);
     if (!c || !c.repair) continue;
-    try { fixed[id] = await c.repair(); } catch (e) { fixed[id] = 'fix failed: ' + e.message; }
+    try { fixed[id] = await c.repair(); } catch (e) { errors[id] = e.message; }
   }
   const second = await pass({ cwd });
-  for (const c of second) { if (fixed[c.id]) c.fixed = fixed[c.id]; delete c.repair; }
+  for (const c of second) {
+    if (fixed[c.id]) c.fixed = fixed[c.id];
+    if (errors[c.id]) c.fixError = errors[c.id];
+    delete c.repair;
+  }
   return second;
 }
 
@@ -203,6 +220,7 @@ function format(checks, version, fixed = false) {
   for (const c of checks) {
     lines.push(ICON[c.status] + ' ' + c.id.padEnd(10) + ' ' + c.detail);
     if (c.fixed) lines.push(' '.repeat(13) + 'fixed: ' + c.fixed);
+    if (c.fixError) lines.push(' '.repeat(13) + 'fix failed: ' + c.fixError);
     if (c.status !== 'ok' && c.fix) lines.push(' '.repeat(13) + 'fix: ' + c.fix);
   }
   const f = checks.filter(c => c.status === 'fail').length, w = checks.filter(c => c.status === 'warn').length;

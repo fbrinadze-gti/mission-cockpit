@@ -47,28 +47,32 @@ function samePath(a, b) {
   return !!a && norm(a) === norm(b);
 }
 
-// Print a mission as Markdown for a PR body. Reads saved sessions from disk, so no server is needed.
-// With no id: the newest session started in this folder, else the newest session.
+// A saved session, read from disk (no server needed): the given id, else the newest session started in
+// cwd, else the newest. -> { id, events } or { error }. Used by summary, wait and the MCP server (#87).
+function pickSession(id, cwd = process.cwd()) {
+  const dir = cfg.sessionsDir;
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => path.join(dir, f)) : [];
+  if (!files.length) return { error: 'No saved sessions in ' + dir };
+  if (id) {
+    const events = readEvents(cfg.sessionFile(id));
+    return events ? { id, events } : { error: 'No session ' + id + '. Run: node ' + __filename + ' status' };
+  }
+  files.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+  for (const f of files) {
+    const evs = readEvents(f), start = evs && evs.find(e => e.kind === 'session_start');
+    if (start && samePath(start.cwd, cwd)) return { id: path.basename(f, '.json'), events: evs };
+  }
+  const events = readEvents(files[0]);
+  return events ? { id: path.basename(files[0], '.json'), events } : { error: 'Could not read ' + files[0] };
+}
+
+// Print a mission as Markdown for a PR body.
 function summary(id, mission) {
   const fail = msg => { console.log(msg); process.exitCode = 1; };
   if (mission !== undefined && !(Number.isInteger(mission) && mission > 0)) return fail('--mission needs a mission number, e.g. --mission 2');
-  const dir = cfg.sessionsDir;
-  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => path.join(dir, f)) : [];
-  if (!files.length) return fail('No saved sessions in ' + dir);
-  let events;
-  if (id) {
-    events = readEvents(cfg.sessionFile(id));
-    if (!events) return fail('No session ' + id + '. Run: node ' + __filename + ' status');
-  } else {
-    files.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
-    for (const f of files) {
-      const evs = readEvents(f), start = evs && evs.find(e => e.kind === 'session_start');
-      if (start && samePath(start.cwd, process.cwd())) { events = evs; break; }
-    }
-    events = events || readEvents(files[0]);
-    if (!events) return fail('Could not read ' + files[0]);
-  }
-  const st = Core.replay(events, cfg.coreOpts);
+  const pick = pickSession(id);
+  if (pick.error) return fail(pick.error);
+  const st = Core.replay(pick.events, cfg.coreOpts);
   if (!st.missions.length) return fail('No mission in this session yet: Claude has not started building anything.');
   const md = Core.missionReport(st, mission, { footer: cfg.summaryFooter });
   if (!md) return fail('No mission ' + mission + ' in this session (it has ' + st.missions.length + ').');
@@ -92,6 +96,7 @@ async function main() {
     return;
   }
   if (cmd === 'summary') return summary(arg, mission);
+  if (cmd === 'mcp') return require('./mcp.js').run(); // read-only MCP server on stdio (#87)
   const h = await ensureServer();
   if (cmd === 'status') {
     const list = await call('GET', '/api/sessions');
@@ -139,4 +144,5 @@ async function main() {
   console.log('Usage: node cli.js <open [sessionId] [--force] | status | stop | demo [--team] | url [sessionId] | summary [sessionId] [--mission N] | team-board <init | add | remove | rotate | show | serve>>');
 }
 
-main().catch(e => { console.error('Cockpit: ' + e.message); process.exit(1); });
+module.exports = { pickSession };
+if (require.main === module) main().catch(e => { console.error('Cockpit: ' + e.message); process.exit(1); });

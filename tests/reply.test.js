@@ -431,6 +431,22 @@ test('a note that timed out may have gone through: a resend looks first', async 
   answer.now = [200, { ok: true, id: 'n2' }]; await lost.click('Send note');
   assert.deepEqual(lost.noted(), ['Hi', 'Hi'], 'it had not');
 });
+test('a session notes cannot reach yet: the text stays, Send waits, a queued note says why', async () => {
+  const p = await noteOpen({ now: [200, { ok: true, id: 'n1' }] }), why = /Notes can't reach this session yet\. They work in Claude Code in a terminal, from the end of Claude's current turn after pairing\./g;
+  p.type('Hi');
+  assert.equal(p.button('Send note').disabled, false, 'an older server sends no canNote');
+  p.live.canNote = { s: false, other: true };
+  p.live.notes = { s: [{ id: 'n0', text: 'Old', task: '1', state: 'queued' }, { id: 'n9', text: 'Older', task: '1', state: 'picked' }] };
+  await p.refresh();
+  assert.equal(p.button('Send note').disabled, true);
+  p.type('Hi there'); assert.equal(p.button('Send note').disabled, true, 'typing does not turn it on');
+  assert.equal(p.text().match(why).length, 2, 'beside Send, and once for the queued note');
+  assert.match(p.text(), /Queued\n+Old\nNotes can't/); assert.doesNotMatch(p.text(), /Older\nNotes/);
+  p.live.canNote.s = true; await p.refresh();
+  assert.equal(p.area().value, 'Hi there'); assert.doesNotMatch(p.text(), why);
+  await p.click('Send note');
+  assert.deepEqual(p.noted(), ['Hi there']);
+});
 test('text typed while a note is sending is the next note, without the first', async () => {
   let done; const answer = { now: [200, { ok: true, id: 'n1' }] }, p = await noteOpen(answer);
   const hold = new Promise(r => (done = r)); answer.now = hold;

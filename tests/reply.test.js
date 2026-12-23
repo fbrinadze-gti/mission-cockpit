@@ -61,6 +61,9 @@ test('comments join under their quotes; a diff folds what did not change', () =>
 test('the pairing commands and the countdown', () => {
   assert.deepEqual(Reply.commands('012345', 'C:\\a b\\cli.js'), { claude: '/cockpit pair 012345', terminal: 'node "C:\\a b\\cli.js" pair 012345' });
   assert.equal(Reply.commands('012345').terminal, null);
+  assert.equal(Reply.commands('1', '/a$HOME/cli.js').terminal, "node '/a$HOME/cli.js' pair 1", 'neither shell expands it');
+  assert.equal(Reply.commands('1', "/it's $5/cli.js").terminal, "node '/it'\\''s $5/cli.js' pair 1");
+  assert.equal(Reply.commands('1', "C:\\it's $5\\cli.js").terminal, "node 'C:\\it''s $5\\cli.js' pair 1");
   assert.deepEqual([119001, 61000, 900, -5].map(Reply.countdown), ['2:00', '1:01', '0:01', '0:00']);
 });
 
@@ -74,7 +77,7 @@ class El {
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   addEventListener(t, f) { (this.on[t] = this.on[t] || []).push(f); }
-  emit(t) { (this.on[t] || []).forEach(f => f({ type: t })); }
+  emit(t, detail = 1) { (this.on[t] || []).forEach(f => f({ type: t, detail })); }
   appendChild(c) { c.remove(); c.parentNode = this; this.childNodes.push(c); return c; }
   remove() { if (this.parentNode) this.parentNode.childNodes = this.parentNode.childNodes.filter(c => c !== this); this.parentNode = null; if (this.contains(this.doc.activeElement)) this.doc.activeElement = this.doc.body; }
   contains(x) { for (; x; x = x.parentNode) if (x === this) return true; return false; }
@@ -98,13 +101,15 @@ async function open({ key = 'k'.repeat(64), st = state(task('1'), go('1')), sid 
     localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => (store[k] = v), removeItem: k => delete store[k] },
     fetch: async (url, o = {}) => {
       calls.push({ url, ...o, body: o.body && JSON.parse(o.body) });
-      const a = answers[url](o);
+      const a = await answers[url](o);
       if (a === 'down') throw new Error('down');
       return { status: a[0], ok: a[0] === 200, json: async () => JSON.parse(JSON.stringify(a[1])) };
     }
   };
   ctx.window = ctx.self = ctx;
   vm.createContext(ctx);
+  const clock = { now: 1e12 }; // a deliberate click comes a while after what it aims at appeared
+  vm.runInContext('Date', ctx).now = () => clock.now;
   for (const f of ['core.js', 'plan.js', 'reply.js']) vm.runInContext(fs.readFileSync(path.join(WEB, f), 'utf8'), ctx, { filename: f });
   const R = ctx.CockpitReply, slots = [];
   R.init({ slotFor: k => { slots.push(k); return k == null ? top : row; }, state: () => st, states: () => ({ [sid || 's']: st }), sid: () => sid, pageKey: () => 'a'.repeat(64) });
@@ -114,11 +119,11 @@ async function open({ key = 'k'.repeat(64), st = state(task('1'), go('1')), sid 
     status: () => doc.body.all.find(e => e.attrs.role === 'status').textContent,
     button: t => p.all().find(e => e.tag === 'button' && e.own === t),
     inputs: () => p.all().filter(e => e.tag === 'input'), area: () => p.all().find(e => e.tag === 'textarea'),
-    async click(t) { const b = p.button(t); assert.ok(b, 'button ' + t); assert.ok(!b.disabled, t + ' is enabled'); b.focus(); b.emit('click'); await settle(); },
+    clock, async click(t, wait = 5000) { clock.now += wait; const b = p.button(t); assert.ok(b, 'button ' + t); assert.ok(!b.disabled, t + ' is enabled'); b.focus(); b.emit('click'); await settle(); },
     type(t) { const a = p.area(); a.focus(); a.value = t; a.emit('input'); },
     pick(i) { const x = p.inputs()[i]; if (x.type === 'radio') p.inputs().forEach(o => { if (o.name === x.name) o.checked = false; }); x.checked = true; x.emit('change'); },
     async refresh() { await R.refresh(); await settle(); },
-    async tick(n = 1) { while (n--) { ticks.forEach(f => f()); await settle(); } },
+    async tick(n = 1) { while (n--) { clock.now += 1000; ticks.forEach(f => f()); await settle(); } },
     sent: () => calls.filter(c => c.url === '/api/reply').map(c => c.body.reply) };
   await p.refresh();
   return p;
@@ -213,7 +218,10 @@ test('a card withdrawn while typing stays; an untouched one goes; the same quest
   assert.equal(p.calls.find(c => c.url === '/api/reply').body.id, 'q2');
   const idle = await open({ cards: [Q()] });
   idle.live.cards = []; await idle.refresh();
-  assert.equal(idle.area(), undefined);
+  assert.match(idle.text(), /Already answered in the terminal/);
+  assert.equal(idle.button('Send answer'), undefined, 'its actions are gone');
+  await idle.tick(12);
+  assert.equal(idle.area(), undefined, 'nobody touched it, so it clears by itself');
 });
 test('several cards: the top one shows with its place, and next goes on', async () => {
   const p = await open({ cards: [Q({ t: 9 }), PLAN({ t: 1 }), Q({ id: 'q3', t: 20 }), Q({ id: 'far', sid: 'other', t: 0 })] });
@@ -282,6 +290,142 @@ test('a note: only on a paired page, editable, with its state, and kept when the
   p.live.notes.s[0].state = 'picked'; await p.refresh();
   assert.match(p.text(), /Picked up\nTry again/);
   assert.equal(p.status(), 'Claude picked up your note');
+});
+const plans = (...ids) => ids.map((id, i) => PLAN({ id, t: i + 1, plan: 'plan ' + id }));
+const sentIds = p => p.calls.filter(c => c.url === '/api/reply').map(c => c.body.id);
+const shownPlan = p => (p.all().find(e => e.className === 'rp-plan') || {}).html;
+
+test('a double click decides one plan; the next one waits behind a button', async () => {
+  const p = await open({ cards: plans('p1', 'p2') });
+  await p.click('Approve plan');
+  assert.deepEqual(sentIds(p), ['p1']);
+  assert.equal(p.button('Approve plan'), undefined, 'no other live action under the pointer');
+  assert.equal(shownPlan(p), '<p>plan p1</p>');
+  assert.match(p.text(), /Plan approved/);
+  p.live.cards = p.live.cards.slice(1); await p.refresh();
+  await p.click('Next plan', 100); // the second half of the double click
+  assert.equal(shownPlan(p), '<p>plan p1</p>');
+  await p.click('Next plan');
+  assert.equal(shownPlan(p), '<p>plan p2</p>');
+  await p.click('Approve plan', 100);
+  assert.deepEqual(sentIds(p), ['p1'], 'a third click does nothing either');
+  await p.click('Approve plan');
+  assert.deepEqual(sentIds(p), ['p1', 'p2']);
+});
+test('a double click on Approve does not wave the unsent comments through', async () => {
+  const p = await open({ cards: plans('p1') });
+  await p.click('Add a comment'); p.type('No');
+  await p.click('Approve plan'); await p.click('Approve without comments', 100);
+  assert.deepEqual(p.sent(), []);
+  p.clock.now += 5000; p.button('Approve without comments').emit('click', 2); await settle();
+  assert.deepEqual(p.sent(), [], 'the browser says it is a double click');
+});
+test('a card nobody has touched is never swapped for another', async () => {
+  const chain = state(task('1'), task('2'), { kind: 'task_update', id: '2', addBlockedBy: ['1'] }, go('1'));
+  const p = await open({ st: chain, cards: [PLAN({ id: 'low', agent: 'stranger', t: 1, plan: 'low' })] });
+  p.live.cards = [...p.live.cards, PLAN({ id: 'high', t: 9, plan: 'high' })]; await p.refresh(); await p.tick(3);
+  assert.equal(shownPlan(p), '<p>low</p>', 'a higher-ranked one waits');
+  assert.match(p.text(), /2 of 2/);
+  p.live.cards = p.live.cards.slice(1); await p.refresh();
+  assert.equal(shownPlan(p), '<p>low</p>', 'answered elsewhere: it says so and stays');
+  assert.match(p.text(), /Already answered in the terminal/);
+  assert.equal(p.button('Approve plan'), undefined);
+  await p.click('Next plan');
+  assert.equal(shownPlan(p), '<p>high</p>');
+});
+test('moving on from a withdrawn card keeps its typed text', async () => {
+  const p = await open({ cards: [Q({ t: 1 }), Q({ id: 'q2', t: 2 })] });
+  p.type('Mine'); p.live.cards = p.live.cards.slice(1); await p.refresh();
+  await p.click('Next question');
+  assert.equal(p.area().value, '');
+  await p.click('Previous');
+  assert.equal(p.area().value, 'Mine');
+});
+test('a shown card keeps its row when Claude moves to another task', async () => {
+  const st = state(task('1'), task('2'), go('1')), p = await open({ st, cards: [Q()] });
+  const at = p.slots.at(-1);
+  Core.apply(st, { t: 5000, ...go('2') }); await p.tick(2);
+  assert.equal(p.slots.at(-1), at);
+});
+test('a code expires on the page even when every poll fails, and polling ends', async () => {
+  for (const poll of ['down', [403, { ok: false }]]) {
+    const p = await open({ key: null, st: waiting, server: { '/api/pair/start': () => [200, { code: '012345', ticket: 'x' }], '/api/pair': () => poll } });
+    await p.click('Turn on answering'); await p.tick(118);
+    assert.match(p.text(), /012345/);
+    await p.tick(5);
+    assert.doesNotMatch(p.text(), /012345/); assert.ok(p.button('Get a new code'));
+    await p.tick(125); // the server keeps a confirmed key for 2 more minutes
+    const polls = () => p.calls.filter(c => c.url === '/api/pair').length, n = polls();
+    await p.tick(20);
+    assert.equal(polls(), n);
+  }
+});
+test('a code confirmed at the last second is still collected', async () => {
+  let poll = 'down';
+  const p = await open({ key: null, st: waiting, server: { '/api/pair/start': () => [200, { code: '012345', ticket: 'x' }], '/api/pair': () => poll } });
+  await p.click('Turn on answering'); await p.tick(125);
+  poll = [200, { state: 'granted', key: 'b'.repeat(64) }]; await p.tick(2);
+  assert.equal(p.store['cockpit-send'], 'b'.repeat(64));
+});
+test('pairing in another tab ends the code here without calling it expired', async () => {
+  let poll = { state: 'waiting' };
+  const p = await open({ key: null, st: waiting, server: { '/api/pair/start': () => [200, { code: '012345', ticket: 'x' }], '/api/pair': () => [200, poll] } });
+  await p.click('Turn on answering');
+  p.store['cockpit-send'] = 'k'; await p.refresh(); poll = { state: 'expired' }; await p.tick(4);
+  assert.equal(p.status(), 'Answering is on for this page');
+});
+test('ALL SESSIONS names the project, the mission and a short id, on cards and on the pairing panel', async () => {
+  const item = { project: 'api', label: 'Add passkeys', waiting: { text: 'Claude asked you a question' } };
+  const card = await open({ sid: null, st: item, cards: [Q()] });
+  assert.match(card.text(), /Session: api, Add passkeys \(s\)/);
+  assert.match((await open({ key: null, sid: null, st: item })).text(), /Session: api, Add passkeys \(s\)/);
+});
+async function noteOpen(answer) {
+  const st = state(task('1'), go('1')), key = Object.keys(st.tasks)[0], p = await open({ st, server: { '/api/note': () => answer.now } });
+  p.row.appendChild(p.R.noteButton(key));
+  await p.click('Write a note to Claude');
+  p.noted = () => p.calls.filter(c => c.url === '/api/note').map(c => c.body.text);
+  return p;
+}
+test('a note that timed out may have gone through: a resend looks first', async () => {
+  const answer = { now: 'down' }, p = await noteOpen(answer);
+  p.type('Hi'); await p.click('Send note');
+  assert.match(p.text(), /may have gone through/);
+  assert.equal(p.area().value, 'Hi');
+  answer.now = [200, { ok: true, id: 'n2' }];
+  p.live.notes = { s: [{ id: 'n1', text: 'Hi', task: '1', state: 'queued' }] };
+  await p.click('Send note');
+  assert.deepEqual(p.noted(), ['Hi'], 'it had gone through');
+  assert.equal(p.area().value, '');
+  const lost = await noteOpen(answer); answer.now = 'down';
+  lost.type('Hi'); await lost.click('Send note');
+  answer.now = [200, { ok: true, id: 'n2' }]; await lost.click('Send note');
+  assert.deepEqual(lost.noted(), ['Hi', 'Hi'], 'it had not');
+});
+test('text typed while a note is sending is the next note, without the first', async () => {
+  let done; const answer = { now: [200, { ok: true, id: 'n1' }] }, p = await noteOpen(answer);
+  const hold = new Promise(r => (done = r)); answer.now = hold;
+  p.answers['/api/note'] = () => answer.now;
+  p.type('One'); await p.click('Send note');
+  p.type(p.area().value + ' two');
+  done([200, { ok: true, id: 'n1' }]); await settle(); answer.now = [200, { ok: true, id: 'n2' }];
+  await p.click('Send note');
+  assert.deepEqual(p.noted(), ['One', ' two']);
+});
+test('"Not sent" stays until the next action', async () => {
+  const p = await open({ cards: [Q()], server: { '/api/reply': () => 'down' } });
+  p.pick(0); await p.click('Send answer'); await p.tick(60);
+  assert.match(p.status(), /Not sent/);
+});
+test('hasDraft tells page.js when leaving would lose something', async () => {
+  const p = await open({ cards: [Q()] });
+  assert.equal(p.R.hasDraft(), false);
+  p.type('Mine'); assert.equal(p.R.hasDraft(), true);
+  p.live.cards = []; await p.refresh(); assert.equal(p.R.hasDraft(), true, 'withdrawn, not yet dismissed');
+  await p.click('Dismiss'); assert.equal(p.R.hasDraft(), false);
+  const n = await noteOpen({ now: [200, { ok: true, id: 'n1' }] });
+  n.type('Hi'); assert.equal(n.R.hasDraft(), true);
+  await n.click('Send note'); assert.equal(n.R.hasDraft(), false);
 });
 test('the demo card sends nothing and hands over the pick', async () => {
   const p = await open({ key: null }), got = [];

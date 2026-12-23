@@ -37,7 +37,7 @@
 .rp-more ul{margin:0;padding-left:22px}
 
 /* A long plan scrolls inside its card; the actions under it stay in view. */
-.rp-plancard{max-height:85vh;max-height:85dvh}
+.rp-plancard{max-height:80vh;max-height:80dvh}
 .rp-plancard>*{flex:none}
 .rp-plancard>.rp-scroll{flex:0 1 auto;min-height:120px;overflow:auto;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 .rp-planhead{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
@@ -58,6 +58,7 @@
 .rp-diff .rp-skip{color:var(--dim);margin:6px 0}
 .rp-comment{display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}
 .rp-comment blockquote{white-space:pre-line}
+.rp-actions>.rp-warn{flex:1 1 100%}
 .rp-warn{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--amber);border-radius:6px;background:var(--warnbg)}
 .rp-warn p{flex:1 1 100%}
 

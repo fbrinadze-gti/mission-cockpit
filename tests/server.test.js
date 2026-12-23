@@ -186,6 +186,32 @@ test('a restarted server keeps its token, so an open page reconnects (#50)', asy
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('the browser is opened by the full path of cmd.exe, so one lying in the project folder never runs', () => {
+  const { opener } = require('../mission-cockpit/scripts/config');
+  const url = 'http://127.0.0.1:1/', win = ['/c', 'start', '""', url];
+  assert.deepEqual(opener(url, 'win32', '10', { SystemRoot: 'D:\\Win' }), ['D:\\Win\\System32\\cmd.exe', win]);
+  assert.deepEqual(opener(url, 'win32', '10', {}), ['C:\\Windows\\System32\\cmd.exe', win]);
+  // Elsewhere a bare name is looked up in PATH only, never in the current folder.
+  assert.deepEqual(opener(url, 'darwin', '24', {}), ['open', [url]]);
+  assert.deepEqual(opener(url, 'linux', '5.15-Microsoft-standard', {}), ['cmd.exe', win]);
+  assert.deepEqual(opener(url, 'linux', '6.1', {}), ['xdg-open', [url]]);
+  if (process.platform === 'win32') assert.ok(fs.existsSync(opener(url)[0]));
+  assert.doesNotMatch(fs.readFileSync(SERVER, 'utf8'), /'cmd(\.exe)?'/, 'server.js asks opener()');
+});
+
+test('a session that never had an event is dropped when its last page closes', async () => {
+  const count = async () => JSON.parse((await req('GET', '/api/health')).body).sessions, before = await count();
+  const open = p => new Promise(r => { const c = http.get({ host: '127.0.0.1', port: PORT, path: p + '?k=' + PK(), agent: false }, res => { res.on('error', () => {}); res.resume(); r(c); }); c.on('error', () => {}); });
+  const [a, b] = [await open('/api/s/ghost/stream'), await open('/api/s/ghost/stream')];
+  assert.equal(await count(), before + 1);
+  a.destroy(); await sleep(200);
+  assert.equal(await count(), before + 1, 'one page is still open');
+  await req('POST', '/api/event', { sid: 'real-one', kind: 'prompt', text: 'hi' }, { 'x-cockpit': TOKEN });
+  const c = await open('/api/s/real-one/stream');
+  b.destroy(); c.destroy(); await sleep(200);
+  assert.equal(await count(), before + 1, 'only the one with an event stays');
+});
+
 test('port 80 accepts a Host without a port', () => {
   const { allowedHosts } = require('../mission-cockpit/scripts/config');
   assert.ok(allowedHosts(80).has('127.0.0.1') && allowedHosts(80).has('localhost:80'));

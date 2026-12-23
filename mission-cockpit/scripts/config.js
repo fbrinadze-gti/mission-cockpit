@@ -88,6 +88,14 @@ async function identify(timeout) {
   const token = readToken(), ours = h.app === 'mission-cockpit';
   return { h, token: ours && token && sameSecret(h.proof, proof(token, nonce)) ? token : null, legacy: ours && !h.proof };
 }
+// The program that opens a link, and its arguments. Windows looks for a bare name in the current folder first, and that is the
+// project's, so cmd.exe goes by its full path. The others look only in PATH.
+function opener(url, platform = process.platform, release = os.release(), env = process.env) {
+  const start = ['/c', 'start', '""', url];
+  if (platform === 'win32') return [path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe'), start];
+  if (platform === 'darwin') return ['open', [url]];
+  return /microsoft/i.test(release) ? ['cmd.exe', start] : ['xdg-open', [url]]; // WSL opens the Windows browser
+}
 // Start the server detached, logging to server.log (or nowhere if that can't be opened).
 function startServer() {
   let out;
@@ -119,7 +127,7 @@ module.exports = {
   // core.js options from the settings: the server's sessions, the page (sent in init) and cli summary.
   coreOpts: { loop: loopSettings(file) },
   version, isOlder,
-  host, port, portSetting, pageUrl, call, identify, startServer,
+  host, port, portSetting, pageUrl, call, identify, opener, startServer,
   tokenFile, readToken, proof, sameSecret, allowedHosts,
   // Off by default, and from config.json only: no environment variable can add a host.
   hostName, remoteHost: hostName(file.remoteHost),

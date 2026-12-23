@@ -20,6 +20,8 @@ function create({ cfg, Core, History }) {
   // first. Otherwise a new event would start an empty log that replaces the saved one on the next save.
   function find(id) { return sessions.get(id) || loadFile(cfg.sessionFile(id)); }
   function get(id) { return find(id) || newSession(id); }
+  // A page can open a session before its first event, or one that never existed: don't keep those once nobody watches.
+  function dropEmpty(s) { if (!s.events.length && !s.clients.size && sessions.get(s.id) === s) sessions.delete(s.id); }
 
   function info(s) {
     const st = s.state;
@@ -186,7 +188,7 @@ function create({ cfg, Core, History }) {
     return { s, before, planned };
   }
 
-  return { get, find, info, list, all, record, handle, loadAll, flush, size: () => sessions.size, values: () => sessions.values(),
+  return { get, find, dropEmpty, info, list, all, record, handle, loadAll, flush, size: () => sessions.size, values: () => sessions.values(),
     onChange: fn => { listeners.push(fn); } };
 }
 

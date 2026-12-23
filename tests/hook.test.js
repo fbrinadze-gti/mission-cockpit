@@ -260,6 +260,12 @@ test('#67: every hook runs node in exec form, and only ask.js may wait', () => {
   assert.equal(n, 16);
 });
 
+test('a prompt that carries an accepted plan is logged without the plan (v1.13.0)', () => {
+  const text = prompt => normalize({ ...base, hook_event_name: 'UserPromptSubmit', prompt }, 'tasks').text;
+  for (const p of ['Implement the following plan:\n\n# zebra', '\n implement the following plan: zebra']) assert.equal(text(p), 'Implement the approved plan');
+  assert.equal(text('Please implement the following plan: x'), 'Please implement the following plan: x');
+});
+
 test('question and plan text never leaves the hook (v1.13.0)', () => {
   for (const [tool_name, tool_input] of [['ExitPlanMode', { plan: 'zebra' }], ['AskUserQuestion', { title: 'zebra', questions: [{ question: 'zebra?' }] }]]) {
     for (const more of [{ hook_event_name: 'PostToolUse' }, { hook_event_name: 'PostToolUseFailure', error: 'zebra' }]) {

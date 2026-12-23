@@ -24,7 +24,7 @@ function cardBody(tool, input) {
   if (!TOOLS.has(tool) || !isObj(input)) return null;
   if (tool === 'ExitPlanMode') return typeof input.plan === 'string' ? { plan: input.plan } : null;
   const qs = input.questions;
-  if (!Array.isArray(qs) || !qs.length) return null;
+  if (!Array.isArray(qs) || !qs.length || new Set(qs.map(q => q && q.question)).size < qs.length) return null; // answers are keyed by the question's text
   const strings = (o, keys) => Object.fromEntries(keys.filter(k => typeof o[k] === 'string').map(k => [k, o[k]]));
   if (!qs.every(q => isObj(q) && typeof q.question === 'string' && Array.isArray(q.options) && q.options.length &&
     q.options.every(o => isObj(o) && typeof o.label === 'string'))) return null;
@@ -65,6 +65,7 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
   const settled = new Map(); // the same -> when a tool settled that never had a card
   const noteLists = new Map(); // sid -> [{id, text, task, state, sentAt}]
   const waiters = new Map(); // sid -> {sid, t, got, done}
+  const reachable = new Set(); // sessions that have had a waiter: the only ones a note can get to
 
   /* ---------- pairing ---------- */
   function openCodes() {
@@ -104,10 +105,11 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
   function ask({ sid, agent, tool, input } = {}) {
     const body = cardBody(tool, input);
     if (!body || !isText(sid, 200) || !(agent == null || isText(agent, 200))) throw new Error('not a question or a plan');
-    if (pending().filter(c => c.sid === sid).length >= MAX_CARDS) throw new Error('too many open cards');
-    const key = keyOf(sid, agent, tool), at = settled.get(key);
+    const key = keyOf(sid, agent, tool), at = settled.get(key), older = pending().filter(c => keyOf(c.sid, c.agent, c.tool) === key);
+    if (pending().filter(c => c.sid === sid).length - older.length >= MAX_CARDS) throw new Error('too many open cards');
     settled.delete(key);
     if (now() - at < LATE_MS) return { id: null, done: Promise.resolve({ kind: 'released' }) };
+    for (const c of older) take(c.id, { kind: 'released' }); // one prompt at a time: Claude has moved on from it
     // Random, so an id from before a restart can never name another question.
     const card = { id: crypto.randomUUID(), sid, agent: agent || null, tool, t: now(), ...body };
     const done = new Promise(resolve => cards.set(card.id, { card, resolve }));
@@ -155,6 +157,7 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
   function waitNotes(sid, signal) {
     if (!isText(sid, 200)) throw new Error('a waiter needs a session');
     if (waiters.has(sid)) waiters.get(sid).done([]);
+    if (!reachable.has(sid)) { reachable.add(sid); onChange(); }
     return new Promise(resolve => {
       const w = { sid, t: now(), got: [], done(list) {
         waiters.delete(sid);
@@ -195,6 +198,7 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
     for (const c of gone) take(c.id, { kind: 'released' });
     let changed = gone.length > 0;
     if (ended && waiters.has(ev.sid)) waiters.get(ev.sid).done([]);
+    if (ended) reachable.delete(ev.sid);
     if (ended && noteLists.delete(ev.sid)) changed = true;
     if (ended || ev.kind === 'prompt' || ev.kind === 'stop') { // the turn is over: nothing is left to match
       for (const k of [...answered, ...settled.keys()]) if (JSON.parse(k)[0] === ev.sid) { answered.delete(k); settled.delete(k); }
@@ -209,7 +213,7 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
   // Is a request held open for a session that is still going? Keeps the server up.
   function held(alive) { return [...pending(), ...waiters.values()].some(x => now() - x.t < HOLD_MS && alive(x.sid)); }
 
-  return { pairStart, pairConfirm, pairPoll, ask, reply, settle, pending, addNote, waitNotes, notes, allNotes, held };
+  return { pairStart, pairConfirm, pairPoll, ask, reply, settle, pending, addNote, waitNotes, notes, allNotes, canNote: sid => reachable.has(sid), held };
 }
 
 module.exports = { create, TOOLS };

@@ -114,6 +114,11 @@ function extractId(resp) {
   return m ? m[1] : null;
 }
 
+// The same for a plan as shown and as approved: line ends and outer blank space don't count.
+function planHash(text) {
+  return typeof text === 'string' ? crypto.createHash('sha256').update(text.replace(/\r\n/g, '\n').trim()).digest('hex') : null;
+}
+
 function summarize(name, ti, cwd) {
   ti = ti || {};
   switch (name) {
@@ -155,6 +160,8 @@ function normalize(input, mode) {
       summary: trunc(summarize(name, ti, root), 160), file: /Write|Edit/.test(name) ? rel(file, root) : null,
       path: /^(Read|NotebookRead)$/.test(name) && file ? rel(file, root) : undefined, id, agent };
     if (failed) { e.ok = false; e.error = error; }
+    // Which plan was approved: the server knows its versions by the same hash. The text itself stays here.
+    else if (name === 'ExitPlanMode') e.planHash = planHash((input.tool_response || {}).plan || ti.plan);
     // Same command, same fp: lets the cockpit spot a command failing over and over (#13). The command itself stays here.
     if (SHELLS[name]) e.fp = crypto.createHash('sha1').update(String(redact(ti.command || '')).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 8);
     return e;
@@ -407,5 +414,5 @@ function run() {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 }
-module.exports = { run, capture, normalize, redact, extractId, readUsage, priceFor, notice, loopNote, output, LONG_TOOLS };
+module.exports = { run, capture, normalize, redact, planHash, extractId, readUsage, priceFor, notice, loopNote, output, LONG_TOOLS };
 if (require.main === module) run();

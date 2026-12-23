@@ -6,6 +6,7 @@ const http = require('http');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
+const freePort = require('./fixtures/port.js');
 const { spawn, spawnSync } = require('child_process');
 const { setTimeout: sleep } = require('timers/promises');
 const cfg = require('../mission-cockpit/scripts/config');
@@ -36,6 +37,11 @@ test('released, an unknown reply, or an approve for a question prints nothing', 
   for (const r of [{ kind: 'released' }, { kind: 'approve' }, { kind: 'sendback', text: 'x' }, { kind: 'later' }, { ok: false, error: 'x' }, {}, null,
     { kind: 'answer' }, { kind: 'answer', picks: [{ options: [0] }] }, { kind: 'answer', picks: [{ options: [9] }, { options: [0] }] },
     { kind: 'answer', picks: [{ options: [] }, { options: [0] }] }]) assert.equal(build(q, r), null, JSON.stringify(r));
+  for (const p of [{ options: [0, 1] }, { options: [0], text: 'and' }, { options: ['0'] }, { options: [0.5] }, { options: ['length'] }, { options: 0 }, { options: [], text: 7 }, { options: [], text: ['x'] }, null]) {
+    assert.equal(build(q, { kind: 'answer', picks: [p, { options: [0] }] }), null, JSON.stringify(p));
+  }
+  const [same] = q.tool_input.questions;
+  assert.equal(build({ ...q, tool_input: { questions: [same, same] } }, { kind: 'answer', picks: [{ options: [0] }, { options: [1] }] }), null, 'answers are keyed by the question text');
   assert.equal(build(plan('# A'), { kind: 'answer', picks: [] }), null);
   assert.equal(build(plan('# A'), { kind: 'sendback' }), null);
   assert.equal(build({ tool_name: 'Bash', tool_input: { command: 'ls' } }, { kind: 'approve' }), null, 'never a shell permission');
@@ -53,9 +59,9 @@ test('the hook can tell that the Claude Code it belongs to has gone', () => {
 });
 
 /* ---------- the real hook ---------- */
-const PORT = 43000 + Math.floor(Math.random() * 900);
+const PORT = freePort();
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-ask-'));
-const env = { ...process.env, COCKPIT_PORT: String(PORT), COCKPIT_DIR: DIR, COCKPIT_NO_BROWSER: '1' };
+const env = { ...process.env, COCKPIT_PORT: String(PORT), COCKPIT_DIR: DIR, COCKPIT_NO_BROWSER: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' };
 delete env.COCKPIT_DISABLE;
 const SCRIPTS = path.join(__dirname, '..', 'mission-cockpit', 'scripts');
 let T, S; // the token and sending key headers
@@ -143,7 +149,7 @@ test('a wrong token, bad input or COCKPIT_DISABLE=1 exits 0 with no output', asy
 });
 
 test('no server: one is started for the question; if it cannot start, the hook exits 0 with no output', async () => {
-  const port = PORT + 1000, dir = path.join(DIR, 'fresh'), file = path.join(DIR, 'a-file');
+  const port = freePort(), dir = path.join(DIR, 'fresh'), file = path.join(DIR, 'a-file');
   fs.writeFileSync(file, '');
   assert.deepEqual(await hook({ session_id: 'd', ...q }, { more: { COCKPIT_PORT: String(port), COCKPIT_DIR: file } }), QUIET);
   const run = hook({ session_id: 'd', ...q }, { more: { COCKPIT_PORT: String(port), COCKPIT_DIR: dir } });
@@ -202,6 +208,29 @@ test('plan versions: sent back, revised, approved in the terminal; no text in th
   assert.deepEqual(await req('GET', '/api/s/g/plans', null, S), JSON.stringify([{ version: 1, text: '# zebra one' }, { version: 2, text: '# zebra two' }]));
 });
 
+test('a newer plan replaces the older card, so a decision is always about the plan on screen', async () => {
+  const one = hook({ session_id: 'j', ...plan('# One') }), first = await cardOf('j');
+  const two = hook({ session_id: 'j', ...plan('# Two') }), second = await cardOf('j', first.id);
+  assert.deepEqual(await one, QUIET);
+  assert.equal((await reply(first.id, { kind: 'approve' })).result, 'gone');
+  await reply(second.id, { kind: 'sendback', text: 'No' });
+  assert.equal(decision(await two).behavior, 'deny');
+  assert.deepEqual(await planLog('j', 3), ['1 shown', '2 shown', '2 sentback']);
+});
+
+test('a plan rejected in the terminal is never recorded as approved', async () => {
+  for (const [sid, between, text] of [['k', null, '# Other'], ['l', 'prompt', '# P'], ['m', 'stop', '# P'], ['o', 'session_end', '# P']]) {
+    const run = hook({ session_id: sid, ...plan('# P') });
+    await reply((await cardOf(sid)).id, { kind: 'released' });
+    await run;
+    if (between) await event({ sid, kind: between });
+    await settled(sid, 'ExitPlanMode', plan(text)); // its own ask never reached the server
+    await sleep(1200);
+    assert.deepEqual(await planLog(sid, 1), ['1 shown'], String(between));
+    assert.doesNotMatch(fs.readFileSync(path.join(DIR, 'sessions', sid + '.json'), 'utf8'), /planHash/);
+  }
+});
+
 test('a plan answered in the terminal: released then approved counts, a failed call does not', async () => {
   for (const [sid, ok, want] of [['h', true, ['1 shown', '1 approved']], ['i', false, ['1 shown']]]) {
     const run = hook({ session_id: sid, ...plan('# P') });
@@ -216,8 +245,47 @@ test('a plan answered in the terminal: released then approved counts, a failed c
 test('--notes exits at once with no output when cfg.dir/answering is missing', async () => {
   // Nothing listens on this port and no server gets started, so nothing went over the network.
   const dir = path.join(DIR, 'unpaired');
-  assert.deepEqual(await hook({ session_id: 'n', hook_event_name: 'Stop' }, { args: ['--notes'], more: { COCKPIT_PORT: String(PORT + 1500), COCKPIT_DIR: dir } }), QUIET);
+  assert.deepEqual(await hook({ session_id: 'n', hook_event_name: 'Stop' }, { args: ['--notes'], more: { COCKPIT_PORT: String(freePort()), COCKPIT_DIR: dir } }), QUIET);
   assert.ok(!fs.existsSync(dir));
+});
+
+test('without a terminal the hooks never wait: claude -p would not end until they do', async () => {
+  fs.writeFileSync(path.join(DIR, 'answering'), '');
+  await event({ sid: 'q', kind: 'session_start' });
+  for (const v of ['sdk-cli', 'claude-vscode', '', undefined]) {
+    // A port nobody listens on, and a paired folder: a call would start a server and leave its log.
+    const dir = fs.mkdtempSync(path.join(DIR, 'headless-'));
+    fs.writeFileSync(path.join(dir, 'answering'), '');
+    assert.deepEqual(await hook({ session_id: 'q', hook_event_name: 'SessionStart' }, { args: ['--notes'], more: { CLAUDE_CODE_ENTRYPOINT: v, COCKPIT_PORT: String(freePort()), COCKPIT_DIR: dir } }), QUIET, String(v));
+    assert.deepEqual(fs.readdirSync(dir), ['answering'], String(v));
+  }
+  assert.deepEqual(await hook({ session_id: 'q', ...q }, { more: { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' } }), QUIET);
+  const canNote = async () => (await req('GET', '/api/replies', null, S)).canNote.q;
+  assert.equal(await canNote(), false);
+  const run = hook({ session_id: 'q', hook_event_name: 'Stop' }, { args: ['--notes'] });
+  await until(canNote);
+  await event({ sid: 'q', kind: 'session_end' });
+  assert.deepEqual(await run, QUIET);
+  assert.equal(await canNote(), undefined, 'an ended session is not listed');
+});
+
+test('a notes waiter that arrives after its session ended is let go at once; one for a resumed session waits', async () => {
+  const wait = t => Promise.race([req('POST', '/api/notes/wait', { sid: 'p', t }, T), sleep(500, 'open')]);
+  await event({ sid: 'p', kind: 'session_start' });
+  const before = Date.now() - 1000;
+  await event({ sid: 'p', kind: 'session_end' });
+  for (const t of [before, undefined]) assert.deepEqual(await wait(t), { notes: [] });
+  assert.equal(await wait(Date.now() + 1000), 'open', 'SessionStart runs it beside the event that revives the session');
+  await event({ sid: 'p', kind: 'session_end' });
+});
+
+test('a request held for its full time is not sent again', async () => {
+  const body = { sid: 'r', tool: 'ExitPlanMode', input: { plan: '# P' } };
+  const c = spawnSync(process.execPath, ['-e', 'require(process.argv[1]).hold("/api/ask", JSON.parse(process.argv[2]), 300).then(r => process.stdout.write(String(r)))', path.join(SCRIPTS, 'ask.js'), JSON.stringify(body)], { env, encoding: 'utf8' });
+  assert.equal(c.stdout, 'null', c.stderr);
+  await sleep(1200);
+  const log = JSON.parse(fs.readFileSync(path.join(DIR, 'sessions', 'r.json'), 'utf8')).events;
+  assert.equal(log.filter(e => e.kind === 'waiting').length, 1);
 });
 
 test('--notes prints the note on stderr and exits 2; the end of the session lets it go', async () => {

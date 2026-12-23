@@ -1,12 +1,12 @@
 'use strict';
-// web/index.html as text: the design pass's colour, size, focus and motion rules (v1.6.0 D1-D6, D16, R2).
+// web/index.html and web/page.js as text: the design pass's colour, size, focus and motion rules (v1.6.0 D1-D6, D16, R2).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
 const WEB = path.join(__dirname, '..', 'mission-cockpit', 'web');
-const html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
+const html = ['index.html', 'page.js'].map(f => fs.readFileSync(path.join(WEB, f), 'utf8')).join('\n'); // markup and its script
 // The Flight Plan renderer moved to gantt.js in v1.7.0; its colours and sizes are part of the page.
 const gantt = fs.readFileSync(path.join(WEB, 'gantt.js'), 'utf8');
 const page = html + '\n' + gantt;

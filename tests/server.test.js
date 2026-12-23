@@ -695,3 +695,89 @@ test('#87: the v1 read routes need the key, list sessions and serve one state', 
   assert.equal(await statusOf('/api/v1/s/' + sid + '/state?mission=abc', { 'x-cockpit': PK() }), 404);
   assert.equal((await req('GET', '/api/v1/sessions', null, { 'x-cockpit': PK(), host: 'evil.example:' + PORT })).status, 421);
 });
+
+// ---- the API is closed by default, and the sending key (v1.13.0) ----
+const cfg = require('../mission-cockpit/scripts/config');
+const SEND = () => cfg.proof(TOKEN, 'send');
+
+test('an unknown /api GET is refused without a key', async () => {
+  for (const p of ['/api/not-a-route', '/api/', '/api/health/x', '/api/x/core.js']) assert.equal((await req('GET', p)).status, 403, p);
+  assert.equal((await req('GET', '/api/health')).status, 200);
+  assert.equal((await req('GET', '/api/not-a-route', null, { 'x-cockpit': PK() })).status, 404);
+});
+
+test('the page key and a foreign Origin cannot use a sending route', async () => {
+  const send = SEND();
+  assert.equal((await req('POST', '/api/reply', {}, { 'x-cockpit-send': PK() })).status, 403);
+  assert.equal((await req('POST', '/api/reply', {}, { 'x-cockpit-send': send, origin: 'https://evil.example' })).status, 403);
+  assert.equal((await req('GET', '/api/replies?k=' + send)).status, 403); // never accepted in a URL
+  for (const [method, p] of [['POST', '/api/reply'], ['POST', '/api/note'], ['GET', '/api/replies']]) {
+    const status = async h => (await req(method, p, method === 'POST' ? {} : null, h)).status;
+    const what = method + ' ' + p;
+    // Neither of the other keys, in either header, sends.
+    for (const h of [{}, { 'x-cockpit': PK() }, { 'x-cockpit': TOKEN }, { 'x-cockpit': send }, { 'x-cockpit-send': PK() },
+      { 'x-cockpit-send': TOKEN }, { 'x-cockpit-send': 'f'.repeat(64) }]) assert.equal(await status(h), 403, what + ' ' + Object.keys(h));
+    for (const origin of ['https://evil.example', 'null', '', 'not a url', 'http://127.0.0.1:1', 'http://127.0.0.1.evil.example:' + PORT]) {
+      assert.equal(await status({ 'x-cockpit-send': send, origin }), 403, what + ' from ' + origin);
+    }
+    // The right key, from no Origin or our own: past the guard. The route itself comes later.
+    assert.equal(await status({ 'x-cockpit-send': send }), 404, what);
+    for (const host of ['127.0.0.1', 'localhost', '[::1]']) assert.equal(await status({ 'x-cockpit-send': send, origin: `http://${host}:${PORT}` }), 404, what + ' from ' + host);
+  }
+});
+
+test('the sending key also reads, but only as a header from an allowed origin, and posts no events', async () => {
+  const send = SEND();
+  for (const p of ['/api/sessions', '/api/stream', '/api/s/k/stream', '/api/v1/sessions']) {
+    assert.equal(await statusOf(p, { 'x-cockpit-send': send }), 200, p);
+    assert.equal(await statusOf(p, { 'x-cockpit-send': send, origin: 'https://evil.example' }), 403, p);
+    assert.equal(await statusOf(p, { 'x-cockpit': send }), 403, p);
+    assert.equal(await statusOf(p + '?k=' + send), 403, p);
+  }
+  assert.equal((await req('POST', '/api/event', { sid: 'x', kind: 'prompt', text: 'hi' }, { 'x-cockpit-send': send })).status, 403);
+  // health proves only hex nonces, so it can't hand out HMAC(token, 'send') either.
+  assert.equal(JSON.parse((await req('GET', '/api/health?nonce=send')).body).proof, undefined);
+});
+
+test('allowedHosts adds one remote host, lowercased, only when given', () => {
+  assert.equal(cfg.allowedHosts(5000).size, 3);
+  const set = cfg.allowedHosts(5000, 'Box.Tail1.ts.net');
+  assert.ok(set.has('box.tail1.ts.net') && set.has('localhost:5000') && set.size === 4);
+});
+
+// An é is two bytes; a chunk boundary between them must not turn it into two replacement characters.
+const E_ACUTE = '\u00e9';
+function splitInside(json) {
+  const buf = Buffer.from(json), at = buf.indexOf(Buffer.from(E_ACUTE)) + 1;
+  return [buf.subarray(0, at), buf.subarray(at)];
+}
+
+test('a posted prompt split inside a multi-byte character arrives whole', async () => {
+  const [a, b] = splitInside(JSON.stringify({ sid: 'utf8', kind: 'prompt', text: 'caf' + E_ACUTE }));
+  await new Promise((resolve, reject) => {
+    const r = http.request({ host: '127.0.0.1', port: PORT, path: '/api/event', method: 'POST',
+      headers: { 'x-cockpit': TOKEN, 'content-type': 'application/json', 'content-length': a.length + b.length } }, res => { res.resume(); res.on('end', resolve); });
+    r.on('error', reject);
+    r.write(a); setTimeout(() => r.end(b), 100);
+  });
+  const init = await new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port: PORT, path: '/api/s/utf8/stream?k=' + PK() }, res => {
+      let d = ''; res.setEncoding('utf8');
+      res.on('data', c => { d += c; const m = /event: init\ndata: (.*)\n\n/.exec(d); if (m) { resolve(JSON.parse(m[1])); res.destroy(); } });
+    }).on('error', reject);
+  });
+  assert.equal(init.events.find(e => e.kind === 'prompt').text, 'caf' + E_ACUTE);
+});
+
+test('a reply split inside a multi-byte character is read whole by cfg.call', async () => {
+  const [a, b] = splitInside(JSON.stringify({ text: 'caf' + E_ACUTE }));
+  const s = http.createServer((q, r) => { r.write(a); setTimeout(() => r.end(b), 100); });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  // A child, because config.js takes the port from the environment when it loads.
+  const c = spawn(process.execPath, ['-e', 'require(process.argv[1]).call("GET", "/").then(r => process.stdout.write(r.text))',
+    path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'config.js')], { env: { ...env, COCKPIT_PORT: String(s.address().port) } });
+  let out = ''; c.stdout.setEncoding('utf8'); c.stdout.on('data', d => (out += d));
+  await new Promise(r => c.on('close', r));
+  s.close();
+  assert.equal(out, 'caf' + E_ACUTE);
+});

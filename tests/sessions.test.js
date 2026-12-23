@@ -27,6 +27,23 @@ test('onChange fires once per recorded event, with the session', () => {
   assert.equal(S.get('a').events.length, 2);
 });
 
+test('question and plan text in a log saved by an older version is dropped on reload, as it is live', () => {
+  const S = store(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-old-'));
+  const tool = (name, o) => ({ sid: 'old', kind: 'tool', name, id: name, agent: null, t: Date.now(), summary: 'zebra text', ...o });
+  const events = [tool('ExitPlanMode'), tool('AskUserQuestion', { ok: false, error: 'zebra error' }), tool('Bash', { summary: 'npm test' })];
+  const f = path.join(dir, 'old.json');
+  fs.writeFileSync(f, JSON.stringify({ id: 'old', events }));
+  const cfg = { sessionsDir: dir, sessionFile: () => f, coreOpts: {}, retentionDays: 14, history: false };
+  const old = Sessions.create({ cfg, Core, History }).find('old');
+  for (const ev of events) S.handle(ev);
+  for (const s of [old, S.get('old')]) {
+    assert.equal(s.events.length, 3);
+    assert.doesNotMatch(JSON.stringify([s.events, s.state]), /zebra/);
+    assert.equal(s.events[2].summary, 'npm test');
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('which app a session runs in survives intake and the saved log', () => {
   const S = store();
   S.handle({ sid: 'c', kind: 'session_start', app: 'codex', t: B });

@@ -169,12 +169,46 @@ test("a note is queued, then sent when a waiter takes it, then picked at the ses
     { kind: 'tool', name: 'Read', t: clock.t - 200 }]) r.settle({ sid: 's', ...ev });
   r.settle({ sid: 'other', kind: 'tool', name: 'Read' });
   assert.equal(state(), 'sent');
-  r.settle({ sid: 's', kind: 'tool', name: 'Read', agent: null });
+  // A call that was already running at the hand-over: only its end is seen, so it proves nothing.
+  for (const ev of [{ kind: 'tool', name: 'Bash', id: 'old' }, { kind: 'agent_result' }]) r.settle({ sid: 's', ...ev });
+  assert.equal(state(), 'sent');
+  r.settle({ sid: 's', kind: 'tool_start', id: 'new', agent: null });
   assert.equal(state(), 'picked');
   r.addNote({ sid: 's', text: 'two' }); await r.waitNotes('s');
   clock.t += 5000;
   r.settle({ sid: 's', kind: 'stop' }); // a later turn that only talked
   assert.equal(state(), 'picked,picked');
+});
+
+test('a card does not open when its tool settled just before the ask arrived', async () => {
+  const { r, clock, ask } = setup();
+  const settled = (o = {}) => r.settle({ sid: 's', kind: 'tool', name: 'AskUserQuestion', agent: null, ...o });
+  settled();
+  const late = ask();
+  assert.deepEqual(await nowOr(late.done), { kind: 'released' });
+  assert.equal(r.pending().length, 0);
+  assert.equal(await nowOr(ask().done), 'open', 'that settle is spent');
+  settled({ t: clock.t - 5 }); // the ask was handled first, but the answer is older
+  assert.equal(r.pending().length, 0);
+  // The end of a prompt that had its card says nothing about the next prompt.
+  const a = ask();
+  r.reply(a.id, TEA);
+  settled();
+  const b = ask();
+  assert.equal(await nowOr(b.done), 'open');
+  settled({ t: clock.t - 5 });
+  settled({ sid: 'x' }); settled({ sid: 'y', agent: 'a1' });
+  assert.equal(await nowOr(ask({ sid: 'y' }).done), 'open', 'another agent');
+  assert.equal(await nowOr(ask({ sid: 'x', tool: 'ExitPlanMode', input: PLAN }).done), 'open', 'another tool');
+  clock.t += 10e3;
+  assert.equal(await nowOr(ask({ sid: 'x' }).done), 'open', 'long ago');
+});
+
+test('a session that ends takes its notes with it', () => {
+  const { r } = setup();
+  r.addNote({ sid: 's', text: 'a' }); r.addNote({ sid: 't', text: 'b' });
+  r.settle({ sid: 's', kind: 'session_end' });
+  assert.deepEqual(Object.keys(r.allNotes()), ['t']);
 });
 
 test('a note whose waiter dropped before delivery stays queued', async () => {
@@ -323,6 +357,53 @@ test('a notification about a shell command is still recorded beside an open card
   assert.deepEqual((await asked).body, { kind: 'released' });
 });
 
+test('only the notification for an open card is dropped: every other prompt shows', async () => {
+  const sid = 'notices', MCP = 'MCP server github needs your input';
+  const waiting = async () => (await req('GET', '/api/v1/s/' + sid + '/state', null, P)).body.waiting.text;
+  const notice = (text, agent) => event({ sid, kind: 'waiting', text, agent });
+  const ask = async (tool, input) => { const a = req('POST', '/api/ask', { sid, tool, input }, T); return { a, card: await cardOf(sid) }; };
+  await event({ sid, kind: 'session_start' });
+  await notice(MCP); // an earlier notice does not hide the question
+  const q = await ask('AskUserQuestion', QUESTION);
+  assert.equal(await waiting(), 'Claude asked you a question');
+  await notice('Claude needs your permission to use AskUserQuestion');
+  assert.equal(await waiting(), 'Claude asked you a question', 'the same prompt');
+  await notice(MCP, 'a1');
+  assert.equal(await waiting(), MCP, 'another agent, with the card open');
+  await event({ sid, kind: 'tool', name: 'Read', agent: 'a1' }); // clears that notice, and with it the only entry
+  await notice('Claude needs your permission to use AskUserQuestion');
+  assert.match(await waiting(), /AskUserQuestion/, 'the card is open but nothing says so any more');
+  q.a.drop();
+  await until(async () => !(await list()).cards.some(c => c.sid === sid));
+  await event({ sid, kind: 'tool', name: 'Read' });
+  const again = await ask('AskUserQuestion', QUESTION);
+  assert.equal(await waiting(), 'Claude asked you a question');
+  again.a.drop();
+  await until(async () => !(await list()).cards.some(c => c.sid === sid));
+  await notice(MCP, 'a1');
+  assert.equal(await waiting(), MCP, 'with no card open');
+  await event({ sid, kind: 'tool', name: 'Read', agent: 'a1' });
+  await notice('Claude needs your permission to use AskUserQuestion');
+  const plan = await ask('ExitPlanMode', PLAN);
+  assert.equal(await waiting(), 'Claude wants you to review a plan', 'a plan after a question');
+  // Sent back and revised without a tool call in between: version 2 is a new prompt with the same words.
+  const since = async () => (await req('GET', '/api/v1/s/' + sid + '/state', null, P)).body.waiting.since;
+  const first = await since();
+  await req('POST', '/api/reply', { id: plan.card.id, reply: { kind: 'sendback', text: 'Use B' } }, S);
+  await plan.a; await sleep(20);
+  const v2 = await ask('ExitPlanMode', PLAN);
+  assert.ok(await since() > first);
+  v2.a.drop();
+});
+
+test('a question whose notification came first is one entry', async () => {
+  await event({ sid: 'first', kind: 'waiting', text: 'Claude needs your permission to use ExitPlanMode' });
+  const a = req('POST', '/api/ask', { sid: 'first', tool: 'ExitPlanMode', input: PLAN }, T);
+  await cardOf('first');
+  assert.equal((await req('GET', '/api/v1/s/first/state', null, P)).body.waiting.text, 'Claude needs your permission to use ExitPlanMode');
+  a.drop();
+});
+
 test('a shell permission never becomes a card, and only the token may ask', async () => {
   const bash = await req('POST', '/api/ask', { sid: 'sh', tool: 'Bash', input: { command: 'ls', questions: QUESTION.questions } }, T);
   assert.equal(bash.status, 400);
@@ -350,13 +431,16 @@ test('a note reaches a waiting hook, and one whose hook hung up waits for the ne
   assert.equal((await list()).notes.n[0].state, 'queued');
   const got = await req('POST', '/api/notes/wait', { sid: 'n' }, T);
   assert.deepEqual(got.body, { notes: [{ id: sent.body.id, text: 'Use B', task: '3' }] });
-  await event({ sid: 'n', kind: 'tool', name: 'Read', t: Date.now() + 5 });
+  await event({ sid: 'n', kind: 'tool_start', id: 'u1', t: Date.now() + 5 });
   assert.equal((await list()).notes.n[0].state, 'picked');
   assert.equal((await req('POST', '/api/note', { sid: 'n', text: 'x'.repeat(2001) }, S)).status, 400);
   const held = req('POST', '/api/notes/wait', { sid: 'n' }, T);
   await sleep(200);
   await event({ sid: 'n', kind: 'session_end' });
   assert.deepEqual((await held).body, { notes: [] });
+  const ended = await req('POST', '/api/note', { sid: 'n', text: 'hi' }, S);
+  assert.deepEqual([ended.status, ended.body], [409, { ok: false, error: 'That session has ended.' }]);
+  assert.equal((await list()).notes.n, undefined);
 });
 
 test('a request target that is no URL is answered 400', async () => {

@@ -144,16 +144,15 @@ function handleEvent(raw) {
 
 // An open card's entry in the log. The question and the plan themselves never go in an event.
 const ASK_TEXT = { AskUserQuestion: 'Claude asked you a question', ExitPlanMode: 'Claude wants you to review a plan' };
-// Does Claude Code's own notification name a prompt that never becomes a card?
-const otherPrompt = text => /permission to use (?!AskUserQuestion\b|ExitPlanMode\b)/.test(text);
+const names = (text, tool) => String(text).includes(tool); // Claude Code's notification says which tool is asking
 
 // An event from a hook.
 function intake(raw) {
-  if (raw && raw.kind === 'tool' && Replies.TOOLS.has(raw.name)) { delete raw.summary; delete raw.error; } // both can hold the plan's text
-  if (raw && raw.kind === 'waiting' && typeof raw.sid === 'string') {
-    // Claude Code's notification for a prompt ask.js already recorded: one prompt, one entry.
-    const s = store.find(raw.sid), w = s && s.state.waiting;
-    if (w && Object.values(ASK_TEXT).includes(w.text) && !otherPrompt(raw.text)) return { ok: true };
+  // The notification for an open card that the session already shows as waiting. Anything else is recorded: a second entry is
+  // harmless, a lost one is not.
+  if (raw && raw.kind === 'waiting') {
+    const card = replies.pending().find(c => c.sid === raw.sid && names(raw.text, c.tool)), w = card && getSession(card.sid).state.waiting;
+    if (w && w.text === ASK_TEXT[card.tool]) return { ok: true };
   }
   return handleEvent(raw);
 }
@@ -164,8 +163,8 @@ async function askRoute(req, res) {
   const { id, done } = replies.ask(b);
   res.on('close', () => replies.reply(id, { kind: 'released' })); // the hook is gone; does nothing once answered
   const agent = b.agent || null, w = getSession(b.sid).state.waiting;
-  // Skipped when this prompt is already in the log: the notification came first, or the hook reconnected.
-  if (!w || (w.agent || null) !== agent || otherPrompt(w.text)) handleEvent({ kind: 'waiting', sid: b.sid, agent, text: ASK_TEXT[b.tool], t: Date.now() });
+  // Skipped only when this prompt's own notification got here a moment before.
+  if (id && !(w && (w.agent || null) === agent && names(w.text, b.tool) && Date.now() - w.t < 5000)) handleEvent({ kind: 'waiting', sid: b.sid, agent, text: ASK_TEXT[b.tool], t: Date.now() });
   return json(res, 200, await done);
 }
 async function notesRoute(req, res) {
@@ -192,6 +191,7 @@ async function sendRoute(req, res, p) {
   if (at === 'POST /api/note') {
     const b = JSON.parse(await readBody(req));
     if (typeof b.sid !== 'string' || !findSession(b.sid)) return json(res, 404, { ok: false, error: 'no such session' });
+    if (findSession(b.sid).state.meta.status === 'ended') return json(res, 409, { ok: false, error: 'That session has ended.' });
     return json(res, 200, { ok: true, id: replies.addNote(b) });
   }
   const m = req.method === 'GET' && /^\/api\/s\/([^/]+)\/(plans|changes)$/.exec(p);

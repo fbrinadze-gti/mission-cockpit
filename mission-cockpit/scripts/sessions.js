@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { TOOLS } = require('./replies');
 
 function create({ cfg, Core, History }) {
   const sessions = new Map(); // id -> {id, events, state, clients:Set, openedAt}
@@ -117,6 +118,8 @@ function create({ cfg, Core, History }) {
       if (!Number.isInteger(ev.version) || ev.version < 1 || !Core.PLAN_DECISIONS.hasOwnProperty(ev.decision)) return null;
       return { sid: ev.sid, kind: 'plan', version: ev.version, decision: ev.decision, ...(typeof ev.t === 'number' && { t: ev.t }) };
     }
+    // Both can hold a question's or a plan's text, live and in a log an older version saved.
+    if (ev.kind === 'tool' && TOOLS.has(ev.name)) ev = { ...ev, summary: null, error: null };
     const out = {};
     for (const [k, v] of Object.entries(ev)) {
       if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) out[k] = v;

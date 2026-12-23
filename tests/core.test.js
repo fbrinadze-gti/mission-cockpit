@@ -1093,3 +1093,46 @@ test('#87 review: the schema lists every status statusAt can return, waiting inc
   assert.ok(schema.properties.status.enum.includes(Core.stateView(st, Date.now()).status));
   assert.ok(schema.properties.status.enum.includes('waiting'));
 });
+
+test('three PowerShell failures with edits between them are a loop', () => {
+  const st = Core.createState(); let t = 1000;
+  for (let i = 0; i < 3; i++) {
+    Core.apply(st, { kind: 'tool', t: t += 1000, name: 'PowerShell', fp: 'aa', summary: 'npm test', ok: false });
+    Core.apply(st, { kind: 'tool', t: t += 1000, name: 'Edit', file: 'f' + i, summary: 'f' + i });
+  }
+  assert.equal(st.loops.main.kind, 'fails');
+});
+test('edits with a passing PowerShell run between them are not a loop', () => {
+  const st = Core.createState(); let t = 1000;
+  for (let i = 0; i < 6; i++) {
+    Core.apply(st, { kind: 'tool', t: t += 1000, name: 'Edit', file: 'a.js', summary: 'a.js' });
+    Core.apply(st, { kind: 'tool', t: t += 1000, name: 'PowerShell', fp: 'p' + i, summary: 'npm test' });
+  }
+  assert.equal(st.loops.main, undefined);
+});
+test('a sub-agent tool call leaves the main prompt waiting; main moving on clears it', () => {
+  const st = Core.createState();
+  Core.apply(st, { kind: 'agent_launch', t: 1, type: 'Explore', desc: 'x' });
+  Core.apply(st, { kind: 'agent_start', t: 2, agent_id: 'a1', agent_type: 'Explore' });
+  Core.apply(st, { kind: 'waiting', t: 3, text: 'q' });
+  assert.equal(st.waiting.agent, null);
+  Core.apply(st, { kind: 'tool', t: 4, name: 'Read', path: 'x', agent: 'a1' });
+  assert.ok(st.waiting);
+  assert.equal(st.meta.status, 'waiting');
+  Core.apply(st, { kind: 'tool', t: 5, name: 'Bash', summary: 'ls' });
+  assert.equal(st.waiting, null);
+  assert.equal(st.meta.status, 'active');
+});
+for (const kind of ['agent_start', 'agent_stop']) {
+  test('a sub-agent\'s ' + kind + ' leaves the main prompt waiting', () => {
+    const st = run([{ kind: 'waiting', text: 'q' }, { kind, agent_id: 'a1', agent_type: 'Explore' }]);
+    assert.ok(st.waiting);
+    assert.equal(st.meta.status, 'waiting');
+  });
+}
+test('a waiting agent\'s own stop clears its waiting', () => {
+  const st = run([{ kind: 'agent_start', agent_id: 'a1', agent_type: 'Explore' }, { kind: 'waiting', text: 'q', agent: 'a1' },
+    { kind: 'agent_stop', agent_id: 'a1', agent_type: 'Explore' }]);
+  assert.equal(st.waiting, null);
+  assert.equal(st.meta.status, 'active');
+});

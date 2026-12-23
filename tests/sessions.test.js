@@ -107,7 +107,7 @@ test('list() entries carry lane, laneSince and waiting (#75)', () => {
   const by = Object.fromEntries(S.list().map(e => [e.id, e]));
   assert.equal(by.a.lane, 'needs');
   assert.equal(by.a.laneSince, B + 5);
-  assert.deepEqual(by.a.waiting, { t: B + 5, text: 'ok?' });
+  assert.deepEqual(by.a.waiting, { t: B + 5, text: 'ok?', agent: null });
   assert.equal(by.b.lane, 'idle');
   assert.equal(by.b.waiting, null);
   assert.equal(typeof by.b.laneSince, 'number');

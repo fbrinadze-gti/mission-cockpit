@@ -1,6 +1,6 @@
 # Reading the cockpit from scripts, CI and Claude
 
-Mission Cockpit has a small read-only API, JSON output on two commands, a `wait` command and an optional MCP server. All of them return the same session state, described in [api-v1.schema.json](api-v1.schema.json). Nothing here can change a session.
+Mission Cockpit has a small read-only API, JSON output on two commands, a `wait` command and an optional MCP server. All of them return the same session state, described in [api-v1.schema.json](api-v1.schema.json). Apart from `findings`, which adds review notes, nothing here can change a session.
 
 ## The HTTP API
 
@@ -68,6 +68,42 @@ With no `--mission` it watches the current mission. Until Claude files the first
 # In CI or a script: wait for mission 3 in this folder's newest session, at most an hour.
 node mission-cockpit/scripts/cli.js wait --mission 3 --until done --timeout 1h && npm run deploy
 ```
+
+## Findings from CI and linters
+
+```bash
+node mission-cockpit/scripts/cli.js findings results.json [sessionId] [--source eslint]
+my-linter --json | to-findings | node mission-cockpit/scripts/cli.js findings - --source my-linter
+```
+
+The input is a JSON array of at most 500 items:
+
+```json
+[{ "file": "src/auth.js", "line": 12, "severity": "error", "text": "token compared with ==" }]
+```
+
+`file` (at most 200 characters) is relative to the repository root, or an absolute path inside it. `line` is optional. `severity` is a short word such as `error` or `warning`. `text` is cut to 200 characters and obvious secrets are masked, as in commands. A refused input names the first bad item. With no session id the newest session started in the current folder gets them. A later post with the same `--source` (by default the file's name, or `stdin`) replaces the earlier one; an empty array clears it. In a review each finding sits with the task that last edited its file, or under "Not tied to a task".
+
+## Changes by task (the page's route)
+
+`GET /api/s/<id>/changes` carries diffs, so only the page's sending key (header `x-cockpit-send`) may call it; it is not part of API v1 and can change.
+
+```json
+{
+  "files": [
+    { "file": "src/auth.js", "status": "modified",
+      "hunks": [{ "header": "@@ -1,3 +1,4 @@", "oldStart": 1, "newStart": 1, "lines": [" a", "-b", "+c"] }] }
+  ],
+  "groups": [
+    { "task": { "key": "1:2", "id": "2", "mission": 1, "subject": "Build endpoints" },
+      "files": [{ "file": "src/auth.js", "shared": false,
+        "findings": [{ "source": "eslint", "line": 12, "severity": "error", "text": "..." }] }] },
+    { "task": null, "files": [{ "file": "notes.md", "shared": false }] }
+  ]
+}
+```
+
+`status` is `added`, `modified`, `deleted` or `new` (untracked); a file may also carry `binary: true` or `truncated: true`, with no hunks. Paths are relative to the repository root. The comparison is between the commit checked out when the session started and the working tree; submodules are left out. When it can't be made, the answer is `{ "files": [], "reason": "<sentence>", "groups": [...] }`.
 
 ## MCP server (opt-in)
 

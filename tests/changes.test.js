@@ -1,0 +1,285 @@
+'use strict';
+// Review by task (v1.13.0): the git reader, the starting commit, grouping by task, findings and the route.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { spawn, execFileSync } = require('child_process');
+const { setTimeout: sleep } = require('timers/promises');
+const Core = require('../mission-cockpit/web/core.js');
+const Changes = require('../mission-cockpit/scripts/changes.js');
+const Sessions = require('../mission-cockpit/scripts/sessions.js');
+const History = require('../mission-cockpit/scripts/history.js');
+const cfg = require('../mission-cockpit/scripts/config');
+const { normalize } = require('../mission-cockpit/scripts/hook.js');
+
+const made = [];
+const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-changes-')); made.push(d); return d; };
+test.after(() => made.forEach(d => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 })));
+
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const write = (dir, f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
+function repo(files = { 'a.txt': 'one\ntwo\n' }) {
+  const d = tmp();
+  git(d, 'init', '-q', '-b', 'main');
+  for (const [k, v] of [['user.email', 't@example.invalid'], ['user.name', 't'], ['core.autocrlf', 'false']]) git(d, 'config', k, v);
+  for (const [f, t] of Object.entries(files)) write(d, f, t);
+  git(d, 'add', '-A'); git(d, 'commit', '-qm', 'start');
+  return { d, head: git(d, 'rev-parse', 'HEAD') };
+}
+
+test('read lists modified, committed, deleted and new files with their hunks', async () => {
+  const { d, head } = repo({ 'a.txt': 'one\ntwo\n', 'gone.txt': 'x\n', 'sub dir/é.txt': 'é\n', '.gitignore': 'ignored\n' });
+  write(d, 'a.txt', 'one\nTWO\n');
+  write(d, 'sub dir/é.txt', 'è\n');
+  fs.rmSync(path.join(d, 'gone.txt'));
+  write(d, 'c.txt', 'committed\n'); git(d, 'add', 'c.txt'); git(d, 'commit', '-qm', 'more');
+  write(d, 'new/file.txt', 'n1\nn2\n');
+  write(d, 'bin', 'a\0b');
+  write(d, 'ignored', 'no');
+  // from a subfolder: the paths are still relative to the root, and files outside it are listed
+  const list = await Changes.read(path.join(d, 'sub dir'), head);
+  const by = Object.fromEntries(list.map(f => [f.file, f]));
+  assert.deepEqual(Object.keys(by).sort(), ['a.txt', 'bin', 'c.txt', 'gone.txt', 'new/file.txt', 'sub dir/é.txt']);
+  assert.deepEqual(['a.txt', 'c.txt', 'gone.txt', 'new/file.txt'].map(f => by[f].status), ['modified', 'added', 'deleted', 'new']);
+  assert.deepEqual(by['a.txt'].hunks, [{ header: '@@ -1,2 +1,2 @@', oldStart: 1, newStart: 1, lines: [' one', '-two', '+TWO'] }]);
+  assert.deepEqual(by['new/file.txt'].hunks[0].lines, ['+n1', '+n2']);
+  assert.equal(by.bin.binary, true);
+  assert.equal(list.base, 'sub dir/');
+});
+
+test('a repo whose config names programs runs none of them', async () => {
+  const { d, head } = repo({ 'a.txt': 'one\n', 'b.dat': 'one\n', 'c.p': 'one\n', 'd.inc': 'one\n' });
+  const out = tmp(), mark = name => path.join(out, name).replace(/\\/g, '/');
+  const sh = name => `sh -c 'echo ran >> "${mark(name)}"; cat'`;
+  write(d, '.gitattributes', '*.txt diff=drv filter=evil\n*.dat filter=proc\n*.p diff=drv\n*.inc filter=inc\n');
+  const set = (k, v) => git(d, 'config', k, v);
+  set('diff.external', sh('external'));
+  set('diff.drv.command', sh('command'));
+  set('diff.drv.textconv', sh('textconv'));
+  set('core.fsmonitor', sh('fsmonitor'));
+  set('core.pager', sh('pager'));
+  set('pager.diff', sh('pagerdiff'));
+  set('filter.evil.clean', sh('clean'));
+  set('filter.evil.smudge', sh('smudge'));
+  set('filter.evil.required', 'true');
+  set('filter.proc.process', sh('process'));
+  // one declared through an include, which git counts as the repository's own
+  write(d, '.git/extra', `[filter "inc"]\n\tclean = ${JSON.stringify(sh('include'))}\n`);
+  set('include.path', 'extra');
+  write(d, '.git/hooks/post-index-change', `#!/bin/sh\necho ran >> "${mark('hook')}"\n`);
+  fs.chmodSync(path.join(d, '.git/hooks/post-index-change'), 0o755);
+  // a git.exe lying in the folder must not be the git that runs
+  fs.copyFileSync(process.execPath, path.join(d, process.platform === 'win32' ? 'git.exe' : 'git.bin'));
+  for (const f of ['a.txt', 'b.dat', 'c.p', 'd.inc']) write(d, f, 'two\n');
+  // without this Windows would not look in the folder anyway (Claude Code's shells set it)
+  delete process.env.NoDefaultCurrentDirectoryInExePath;
+  const list = await Changes.read(d, head);
+  assert.deepEqual(fs.readdirSync(out), []);
+  assert.deepEqual(list.find(f => f.file === 'a.txt').hunks[0].lines, ['-one', '+two']);
+});
+
+test('a submodule\'s own config runs nothing', async () => {
+  const inner = repo(), { d } = repo();
+  git(d, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', inner.d.replace(/\\/g, '/'), 'mod');
+  git(d, 'commit', '-qm', 'sub');
+  const out = tmp(), mod = path.join(d, 'mod');
+  const sh = `sh -c 'echo ran >> "${path.join(out, 'ran').replace(/\\/g, '/')}"; cat'`;
+  git(mod, 'config', 'core.autocrlf', 'false');
+  fs.rmSync(path.join(mod, 'a.txt')); git(mod, 'checkout', '--', 'a.txt'); // again, with the line ends it was committed with
+  git(mod, 'config', 'filter.evil.clean', sh);
+  git(mod, 'config', 'core.fsmonitor', sh);
+  write(d, '.git/modules/mod/info/attributes', '* filter=evil\n');
+  write(mod, 'a.txt', 'one\nTWO\n'); // the same size, so git must read it through the filter to tell
+  await Changes.read(d, git(d, 'rev-parse', 'HEAD'));
+  assert.deepEqual(fs.readdirSync(out), []);
+});
+
+test('a partial clone fetches nothing through a transport its config names', async () => {
+  const { d, head } = repo();
+  const out = tmp(), blob = git(d, 'rev-parse', 'HEAD:a.txt');
+  const set = (k, v) => git(d, 'config', k, v);
+  set('core.repositoryformatversion', '1'); set('extensions.partialclone', 'origin');
+  set('remote.origin.promisor', 'true'); set('protocol.ext.allow', 'always');
+  set('remote.origin.url', `ext::sh -c touch% ${path.join(out, 'ran').replace(/\\/g, '/').replace(/ /g, '% ')}`);
+  write(d, 'a.txt', 'changed\n');
+  fs.rmSync(path.join(d, '.git', 'objects', blob.slice(0, 2), blob.slice(2)), { force: true });
+  await Changes.read(d, head).catch(e => assert.ok(e.plain));
+  assert.deepEqual(fs.readdirSync(out), []);
+});
+
+test('a link that leaves the repository is listed without its content', async t => {
+  const { d, head } = repo();
+  const outside = tmp();
+  write(outside, 'secret.txt', 'SECRET\n');
+  try { fs.symlinkSync(outside, path.join(d, 'out'), 'junction'); } catch (_) { return t.skip('no links here'); }
+  assert.equal(JSON.stringify(await Changes.read(d, head)).includes('SECRET'), false);
+});
+
+test('no head, no git, a missing folder or too much gives a reason', async () => {
+  const { d, head } = repo();
+  const why = (cwd, h) => Changes.read(cwd, h).then(() => assert.fail('no reason'), e => e.message);
+  for (const h of [null, undefined, 'HEAD', '--output=x', 'a'.repeat(41)]) assert.match(await why(d, h), /no recorded starting commit/);
+  assert.match(await why(path.join(d, 'nope'), head), /no longer exists/);
+  assert.match(await why(d, 'f'.repeat(40)), /could not read/);
+  assert.match(await why(tmp(), head), /could not read/);
+  const PATH = process.env.PATH;
+  try { process.env.PATH = ''; assert.match(await why(d, head), /git was not found/); } finally { process.env.PATH = PATH; }
+  write(d, 'a.txt', 'x'.repeat(3 * 1024 * 1024));
+  assert.match(await why(d, head), /over 2 MB/);
+});
+
+// ---- the starting commit, sent by the hook ----
+
+const start = cwd => normalize({ hook_event_name: 'SessionStart', cwd, source: 'startup' }, 'tasks');
+
+test('session_start carries the commit of a branch, loose or packed, and of a detached head', () => {
+  const { d, head } = repo();
+  write(d, 'src/x', '');
+  assert.equal(start(path.join(d, 'src')).head, head);
+  git(d, 'pack-refs', '--all');
+  assert.equal(fs.existsSync(path.join(d, '.git/refs/heads/main')), false);
+  assert.equal(start(d).head, head);
+  git(d, 'checkout', '-q', '--detach');
+  assert.equal(start(d).head, head);
+  assert.equal(start(d).branch, head.slice(0, 8));
+  assert.equal(start(tmp()).head, null);
+});
+
+test('session_start carries the commit of a linked worktree, whose refs live in the main repository', () => {
+  const { d } = repo();
+  const wt = path.join(tmp(), 'wt');
+  git(d, 'worktree', 'add', '-q', '-b', 'feat/x', wt);
+  write(wt, 'w.txt', 'w'); git(wt, 'add', '-A'); git(wt, 'commit', '-qm', 'w');
+  const head = git(wt, 'rev-parse', 'HEAD');
+  assert.equal(start(wt).head, head);
+  assert.equal(start(wt).branch, 'feat/x');
+  git(wt, 'pack-refs', '--all');
+  assert.equal(start(wt).head, head);
+});
+
+test('the saved log keeps head; the first one wins; the team snapshot never carries it', () => {
+  const store = Sessions.create({ cfg: { ...cfg, sessionsDir: tmp(), sessionFile: id => path.join(os.tmpdir(), 'none', id), history: false }, Core, History });
+  const sha = 'a'.repeat(40);
+  const { s } = store.handle({ sid: 'h', kind: 'session_start', cwd: '/w/p', branch: 'main', head: sha, t: 1 });
+  assert.equal(s.events[0].head, sha);
+  store.handle({ sid: 'h', kind: 'session_start', cwd: '/w/p/sub', head: 'b'.repeat(40), t: 2 });
+  assert.equal(s.state.meta.head, sha);
+  assert.equal(s.state.meta.headCwd, '/w/p');
+  const snap = Core.teamSnapshot([{ state: s.state, projectId: 'github.com/a/p', branchHash: null, runId: 'r' }], { member: 'm', version: '1', shareLabels: true, now: 3 });
+  assert.equal(JSON.stringify(snap).includes('aaaaaaaa'), false);
+  s.state.meta.status = 'ended';
+  clearTimeout(s.saveTimer);
+});
+
+// ---- grouping by task ----
+
+function session(events) { const st = Core.createState(); let t = 1000; for (const e of events) Core.apply(st, { sid: 's', t: t++, ...e }); return st; }
+const task = (id, subject) => ({ kind: 'task_create', id, subject });
+const status = (id, s) => ({ kind: 'task_update', id, status: s });
+const edit = (file, ok) => ({ kind: 'tool', name: 'Edit', file, summary: file, ok });
+const names = groups => groups.map(g => [g.task && g.task.id, g.files.map(f => f.file)]);
+
+test('every changed and new file is under a task or under null; one two tasks edited is under both, shared', () => {
+  const st = session([task('1', 'A'), task('2', 'B'),
+    status('1', 'in_progress'), edit('a.js'), edit('both.js'), status('1', 'completed'),
+    status('2', 'in_progress'), edit('both.js'), edit('b.js'), edit('broke.js'), edit('broke.js', false), { kind: 'tool', name: 'Read', path: 'read.js' }]);
+  const files = ['a.js', 'b.js', 'both.js', 'broke.js', 'read.js', 'z.js'].map(file => ({ file }));
+  const groups = Core.changesByTask(st, files);
+  assert.deepEqual(names(groups), [['1', ['a.js', 'both.js']], ['2', ['broke.js', 'b.js', 'both.js']], [null, ['read.js', 'z.js']]]);
+  assert.deepEqual(groups.map(g => g.files.map(f => f.shared)), [[false, true], [false, false, true], [false, false]]);
+});
+
+test('the hook\'s paths match git\'s, from a subfolder, from a worktree and on Windows', () => {
+  const root = 'C:/Work/repo';
+  const st = session([task('1', 'A'), status('1', 'in_progress'),
+    edit('x.js'), edit('C:\\work\\repo\\lib\\y.js'), edit('.claude/worktrees/n/z.js'), edit('D:\\else\\x.js')]);
+  const files = ['sub/x.js', 'lib/y.js', 'sub/z.js'].map(file => ({ file }));
+  assert.deepEqual(names(Core.changesByTask(st, files, { root, base: 'sub/' })), [['1', ['lib/y.js', 'sub/x.js', 'sub/z.js']]]);
+});
+
+test('a finding lands on the task that edited the file last, and under null when none did', () => {
+  const st = session([task('1', 'A'), task('2', 'B'),
+    status('2', 'in_progress'), edit('a.js'), status('2', 'completed'),
+    status('1', 'in_progress'), edit('a.js'),
+    { kind: 'findings', source: 'lint', items: [{ file: './a.js', line: 1, severity: 'error', text: 'old' }] },
+    { kind: 'findings', source: 'lint', items: [{ file: 'C:\\r\\a.js', line: 2, severity: 'error', text: 'new' }, { file: '/ci/build/other.js', severity: 'warning', text: 'w' }] }]);
+  const groups = Core.changesByTask(st, [{ file: 'a.js' }], { root: 'C:/r' });
+  assert.deepEqual(names(groups), [['1', ['a.js']], ['2', ['a.js']], [null, ['other.js']]]);
+  assert.deepEqual(groups[0].files[0].findings, [{ source: 'lint', line: 2, severity: 'error', text: 'new' }]);
+  assert.equal(groups[1].files[0].findings, undefined);
+  assert.equal(groups[2].files[0].findings[0].text, 'w');
+});
+
+// ---- the route and the CLI, against a real server ----
+
+let PORT;
+const CLI = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'cli.js');
+function req(method, p, body, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const data = body ? JSON.stringify(body) : '';
+    const r = http.request({ host: '127.0.0.1', port: PORT, path: p, method, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), ...headers } }, res => {
+      let d = ''; res.on('data', c => (d += c)); res.on('end', () => resolve({ status: res.statusCode, body: d }));
+    });
+    r.on('error', reject); r.end(data);
+  });
+}
+
+test('the route serves changes only to the sending key; findings posts them', async t => {
+  const DIR = tmp(), { d, head } = repo();
+  // ask the system for a free port: Windows reserves whole ranges
+  PORT = await new Promise(r => { const x = http.createServer().listen(0, '127.0.0.1', () => { const n = x.address().port; x.close(() => r(n)); }); });
+  const env = { ...process.env, COCKPIT_PORT: String(PORT), COCKPIT_DIR: DIR, COCKPIT_NO_BROWSER: '1' };
+  const server = spawn(process.execPath, [path.join(path.dirname(CLI), 'server.js')], { env, stdio: 'ignore' });
+  t.after(async () => { server.kill(); await new Promise(r => server.exitCode !== null ? r() : server.on('exit', r)); });
+  let token;
+  for (let i = 0; i < 60 && !token; i++) {
+    try { await req('GET', '/api/health'); token = fs.readFileSync(path.join(DIR, 'token'), 'utf8'); } catch (_) { await sleep(100); }
+  }
+  const post = ev => req('POST', '/api/event', { sid: 's1', ...ev }, { 'x-cockpit': token });
+  await post({ kind: 'session_start', cwd: d, head });
+  await post(task('1', 'A')); await post(status('1', 'in_progress')); await post(edit('a.txt'));
+  write(d, 'a.txt', 'one\nchanged\n');
+
+  const send = { 'x-cockpit-send': cfg.proof(token, 'send') };
+  for (const h of [{}, { 'x-cockpit': token }, { 'x-cockpit': cfg.proof(token, 'page') }]) {
+    assert.equal((await req('GET', '/api/s/s1/changes', null, h)).status, 403);
+  }
+  assert.equal((await req('GET', '/api/s/nope/changes', null, send)).status, 404);
+  assert.equal((await req('POST', '/api/s/s1/changes', {}, send)).status, 404);
+
+  // the CLI: refuse, name the first bad item, mask secrets
+  const cli = (args, input) => new Promise(r => {
+    const c = spawn(process.execPath, [CLI, ...args], { env, cwd: d });
+    let out = ''; c.stdout.on('data', x => (out += x)); c.stderr.on('data', x => (out += x));
+    c.on('close', code => r({ code, out })); c.stdin.end(input || '');
+  });
+  const good = { file: 'a.txt', line: 2, severity: 'error', text: 'password=hunter2 leaked' };
+  let r = await cli(['findings', '-'], JSON.stringify([good, { file: 'a.txt', line: 0, severity: 'error', text: 'x' }]));
+  assert.equal(r.code, 1);
+  assert.match(r.out, /Finding 2 has a line/);
+  assert.match((await cli(['findings', '-'], JSON.stringify(Array(501).fill(good)))).out, /At most 500/);
+  assert.match((await cli(['findings', '-'], '{')).out, /not valid JSON/);
+  assert.equal((await cli(['findings'])).code, 2);
+  // the server saves a session up to a second after a change
+  for (let i = 0; i < 100 && !fs.existsSync(path.join(DIR, 'sessions')) || !fs.readdirSync(path.join(DIR, 'sessions')).length; i++) await sleep(100);
+  write(DIR, 'ci.json', JSON.stringify([good]));
+  r = await cli(['findings', path.join(DIR, 'ci.json')]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /1 findings added to session s1/);
+
+  const got = await req('GET', '/api/s/s1/changes', null, send);
+  assert.equal(got.status, 200);
+  const body = JSON.parse(got.body);
+  assert.equal(body.reason, undefined);
+  assert.deepEqual(body.files.map(f => [f.file, f.status]), [['a.txt', 'modified']]);
+  assert.deepEqual(body.groups[0].files[0].findings, [{ source: 'ci.json', line: 2, severity: 'error', text: 'password=*** leaked' }]);
+  assert.equal(got.body.includes(path.basename(d)), false, 'no folder names');
+
+  await post({ sid: 's2', kind: 'session_start', cwd: d });
+  const none = JSON.parse((await req('GET', '/api/s/s2/changes', null, send)).body);
+  assert.deepEqual([none.files, none.groups], [[], []]);
+  assert.match(none.reason, /no recorded starting commit/);
+});

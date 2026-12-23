@@ -393,9 +393,9 @@ test('open reports whether the session exists', async () => {
 
 // ---- cli.js against this server ----
 const CLI = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'cli.js');
-function cliAsync(args) {
+function cliAsync(args, extraEnv) {
   return new Promise(resolve => {
-    const c = spawn(process.execPath, [CLI, ...args], { env });
+    const c = spawn(process.execPath, [CLI, ...args], { env: { ...env, ...extraEnv } });
     let out = ''; c.stdout.on('data', d => (out += d)); c.stderr.on('data', d => (out += d));
     c.on('close', code => resolve({ code, out }));
   });
@@ -712,7 +712,7 @@ test('the page key and a foreign Origin cannot use a sending route', async () =>
   assert.equal((await req('POST', '/api/reply', {}, { 'x-cockpit-send': send, origin: 'https://evil.example' })).status, 403);
   assert.equal((await req('GET', '/api/replies?k=' + send)).status, 403); // never accepted in a URL
   for (const [method, p] of [['POST', '/api/reply'], ['POST', '/api/note'], ['GET', '/api/replies'],
-    ['GET', '/api/replies/1'], ['GET', '/api/s/k/plans'], ['GET', '/api/s/k/changes'], ['HEAD', '/api/replies'], ['OPTIONS', '/api/reply']]) {
+    ['GET', '/api/replies/1'], ['GET', '/api/s/nobody/plans'], ['GET', '/api/s/none/changes'], ['HEAD', '/api/replies'], ['OPTIONS', '/api/reply']]) {
     const status = async h => (await req(method, p, method === 'POST' ? {} : null, h)).status;
     const what = method + ' ' + p;
     // Neither of the other keys, in either header, sends.
@@ -721,9 +721,10 @@ test('the page key and a foreign Origin cannot use a sending route', async () =>
     for (const origin of ['https://evil.example', 'null', '', 'not a url', 'http://127.0.0.1:1', 'http://127.0.0.1.evil.example:' + PORT]) {
       assert.equal(await status({ 'x-cockpit-send': send, origin }), 403, what + ' from ' + origin);
     }
-    // The right key, from no Origin or our own: past the guard. The route itself comes later.
-    assert.equal(await status({ 'x-cockpit-send': send }), 404, what);
-    for (const host of ['127.0.0.1', 'localhost', '[::1]']) assert.equal(await status({ 'x-cockpit-send': send, origin: `http://${host}:${PORT}` }), 404, what + ' from ' + host);
+    // The right key, from no Origin or our own: past the guard. These bodies name no card and no session.
+    const past = { 'POST /api/reply': 410, 'POST /api/note': 404, 'GET /api/replies': 200 }[what] || 404;
+    assert.equal(await status({ 'x-cockpit-send': send }), past, what);
+    for (const host of ['127.0.0.1', 'localhost', '[::1]']) assert.equal(await status({ 'x-cockpit-send': send, origin: `http://${host}:${PORT}` }), past, what + ' from ' + host);
   }
 });
 
@@ -744,6 +745,99 @@ test('allowedHosts adds one remote host, lowercased, only when given', () => {
   assert.equal(cfg.allowedHosts(5000).size, 3);
   const set = cfg.allowedHosts(5000, 'Box.Tail1.ts.net');
   assert.ok(set.has('box.tail1.ts.net') && set.has('localhost:5000') && set.size === 4);
+});
+
+// A second server with its own config.json, for phone access.
+async function withServer(config, extraEnv, fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-remote-'));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+  const port = 48000 + Math.floor(Math.random() * 900);
+  const child = spawn(process.execPath, [SERVER], { env: { ...env, ...extraEnv, COCKPIT_DIR: dir, COCKPIT_PORT: String(port) }, stdio: 'ignore' });
+  try {
+    const token = await until(() => fs.readFileSync(path.join(dir, 'token'), 'utf8'));
+    await fn({ port, dir, token, get: (p, headers, method = 'GET') => req(method, p, null, headers, port) });
+  } finally {
+    const gone = new Promise(r => child.once('close', r));
+    child.kill(); await gone;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+const REMOTE = 'box.tail1.ts.net';
+
+test('a remote Host is refused unless config.json names it', async () => {
+  assert.equal((await req('GET', '/api/health', null, { host: REMOTE })).status, 421);
+  const origin = async (get, token, o) => (await get('/api/reply', { host: REMOTE, origin: o, 'x-cockpit-send': cfg.proof(token, 'send') }, 'POST')).status;
+  await withServer({ remoteHost: 'Box.Tail1.ts.net' }, {}, async ({ get, token }) => {
+    assert.equal((await get('/api/health', { host: REMOTE })).status, 200);
+    assert.equal((await get('/api/sessions', { host: REMOTE })).status, 403, 'no key, no sessions');
+    for (const host of [REMOTE + '.evil.example', 'evil' + REMOTE, REMOTE + ':8443']) assert.equal((await get('/api/health', { host })).status, 421, host);
+    assert.equal(await origin(get, token, 'https://' + REMOTE), 400, 'past the guard: the route refuses the empty body');
+    for (const o of ['http://' + REMOTE, 'https://' + REMOTE + ':8443', 'https://' + REMOTE + '.evil.example', 'https://evil' + REMOTE, 'ftp://' + REMOTE]) {
+      assert.equal(await origin(get, token, o), 403, o);
+    }
+  });
+  assert.equal((await req('POST', '/api/reply', {}, { 'x-cockpit-send': SEND(), origin: 'https://' + REMOTE })).status, 403);
+});
+
+test('remoteHost is read only from the user\'s config.json, not the environment', async () => {
+  await withServer({}, { COCKPIT_REMOTE_HOST: REMOTE, COCKPIT_REMOTEHOST: REMOTE, REMOTE_HOST: REMOTE }, async ({ get }) => {
+    assert.equal((await get('/api/health', { host: REMOTE })).status, 421);
+  });
+});
+
+test('a value with a port, a path, a wildcard or spaces is ignored and doctor reports it', async () => {
+  assert.equal(cfg.hostName('Box.Tail1.ts.net'), REMOTE);
+  const bad = [REMOTE + ':443', 'https://' + REMOTE, REMOTE + '/x', '*.ts.net', '*', ' ' + REMOTE, REMOTE + ' ', 'a b', REMOTE + '.', '', 5, [REMOTE], null,
+    'localhost', 'LocalHost', 'app.localhost', 'a.b.localhost', '127.0.0.1', '192.168.1.10', '100.64.0.1', '127.1', '2130706433', '0x7f.0.0.1'];
+  for (const v of bad) assert.equal(cfg.hostName(v), '', JSON.stringify(v));
+  await withServer({ remoteHost: REMOTE + ':443' }, {}, async ({ get, dir, port }) => {
+    assert.equal((await get('/api/health', { host: REMOTE })).status, 421);
+    assert.equal((await get('/api/health', { host: REMOTE + ':443' })).status, 421);
+    const out = (await cliAsync(['doctor'], { COCKPIT_DIR: dir, COCKPIT_PORT: String(port) })).out;
+    assert.match(out, /"remoteHost" is ignored/);
+    assert.doesNotMatch(out, /unknown key/);
+  });
+});
+
+test('doctor reports localhost and IP addresses as remoteHost', async () => {
+  for (const remoteHost of ['localhost', 'box.localhost', '192.168.1.10']) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-doctor-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ remoteHost }));
+      assert.match((await cliAsync(['doctor'], { COCKPIT_DIR: dir })).out, /"remoteHost" is ignored/, remoteHost);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+test('cli phone prints the steps and the page-key link, and changes nothing', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-phone-'));
+  const at = { COCKPIT_DIR: dir };
+  try {
+    assert.match((await cliAsync(['phone'], at)).out, /Phone access is off[\s\S]*"remoteHost"/);
+    assert.deepEqual(fs.readdirSync(dir), []);
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ remoteHost: REMOTE }));
+    fs.writeFileSync(path.join(dir, 'token'), TOKEN);
+    const out = (await cliAsync(['phone'], at)).out;
+    assert.ok(out.includes('tailscale serve --bg http://127.0.0.1:' + PORT));
+    assert.ok(out.includes('https://' + REMOTE + '/#k=' + PK()));
+    assert.ok(!out.includes(TOKEN) && !out.includes(SEND()));
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['config.json', 'token']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the server still listens only on 127.0.0.1', async () => {
+  assert.equal(cfg.host, '127.0.0.1');
+  const others = Object.values(os.networkInterfaces()).flat().filter(a => !a.internal && a.family === 'IPv4').map(a => a.address);
+  await withServer({ remoteHost: REMOTE }, {}, async ({ port }) => {
+    for (const address of others) {
+      const reached = await new Promise(resolve => {
+        const s = require('net').connect({ host: address, port, timeout: 500 });
+        const end = v => { s.destroy(); resolve(v); };
+        s.on('connect', () => end(true)); s.on('error', () => end(false)); s.on('timeout', () => end(false));
+      });
+      assert.equal(reached, false, address);
+    }
+  });
 });
 
 // An é is two bytes; a chunk boundary between them must not turn it into two replacement characters.

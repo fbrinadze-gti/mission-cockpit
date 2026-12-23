@@ -2,11 +2,16 @@
 // Claude Cockpit local server. Zero dependencies. Listens on 127.0.0.1 only.
 //   POST /api/event              event from hook.js (needs header x-cockpit: <token>)
 //   GET  /api/sessions           session list
+//   GET  /api/s/:id/changes      changed files and their diffs, by task (sending key only)
 //   GET  /api/stream             live session list (SSE)
 //   GET  /api/s/:id/stream       live events for one session (SSE)
 //        (every /api/ GET but /api/health needs a key: the token as header x-cockpit, the page key as ?k= or
 //        header, or the sending key as header x-cockpit-send) (#50)
 //        /api/reply, /api/note, /api/replies   only the sending key, from an allowed or absent Origin
+//   POST /api/pair/start, GET /api/pair   page key: get a code, then (once, for its ticket) the sending key
+//   POST /api/pair/confirm       token: cli.js pair <code>
+//   POST /api/ask, /api/notes/wait   token: ask.js waits here for an answer or a note; held open
+//   GET  /api/s/:id/plans        the session's plan versions, [{version, text}]; the sending key only
 //   POST /api/open[/:id][?force=1] open the page in the browser (cli.js); only with active work unless forced
 //   POST /api/shutdown           stop the server
 //   GET  /, /s/:id               the cockpit page
@@ -21,8 +26,11 @@ const cfg = require('./config');
 const Core = require('../web/core.js');
 const History = require('./history');
 const Sessions = require('./sessions');
+const Plans = require('./plans');
 const Team = require('./team');
+const Replies = require('./replies');
 const Gitremote = require('./gitremote');
+const Changes = require('./changes');
 
 const VERSION = cfg.version; // from plugin.json, so it can't drift again
 // Written to cfg.tokenFile only once this process owns the port, so a losing racer never overwrites it.
@@ -48,6 +56,8 @@ store.onChange((s, ev) => { for (const c of s.clients) send(c, 'ev', ev); });
 // Saves wait up to a second: write the pending ones on every way out (shutdown, idle, missing files, signals).
 process.on('exit', () => store.flush());
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(0));
+// Pairing codes, open cards and notes. Pages are told only that something changed; they fetch /api/replies.
+const replies = Replies.create({ onChange: () => broadcast('replies', {}) });
 
 function openBrowser(url) {
   if (cfg.noBrowser) return false;
@@ -94,10 +104,11 @@ function send(res, type, data) { res.write(`event: ${type}\ndata: ${JSON.stringi
 // reaches the page: in init, and in a team event whenever it changes.
 let team = null;
 const teamStatus = () => (team ? team.status() : { on: false });
-function broadcastTeam(st) {
-  for (const c of hangarClients) send(c, 'team', st);
-  for (const s of store.values()) for (const c of s.clients) send(c, 'team', st);
+function broadcast(type, data) {
+  for (const c of hangarClients) send(c, type, data);
+  for (const s of store.values()) for (const c of s.clients) send(c, type, data);
 }
+const broadcastTeam = st => broadcast('team', st);
 
 function broadcastHangar() {
   if (!hangarClients.size) return;
@@ -111,6 +122,7 @@ function handleEvent(raw) {
   const got = store.handle(raw);
   if (!got) return { ok: false };
   lastActivity = Date.now();
+  replies.settle(raw);
   const { s, planned } = got;
   let open = {};
   // Only once a mission has a task: a subagent or prompt with no plan never opens the page (#57).
@@ -128,6 +140,65 @@ function handleEvent(raw) {
     loop = { agent: !m.agent || m.agent === 'main' ? 'main' : (ag && ag.type) || 'a sub-agent', text: (got.s.state.loops[m.agent || 'main'] || {}).text || m.text };
   }
   return { loop, ok: true, opened: !!open.opened, reused: open.reused, url: cfg.pageUrl(s.id, PAGE_KEY), mission: s.state.mission };
+}
+
+// An open card's entry in the log. The question and the plan themselves never go in an event.
+const ASK_TEXT = { AskUserQuestion: 'Claude asked you a question', ExitPlanMode: 'Claude wants you to review a plan' };
+// Does Claude Code's own notification name a prompt that never becomes a card?
+const otherPrompt = text => /permission to use (?!AskUserQuestion\b|ExitPlanMode\b)/.test(text);
+
+// An event from a hook.
+function intake(raw) {
+  if (raw && raw.kind === 'tool' && Replies.TOOLS.has(raw.name)) { delete raw.summary; delete raw.error; } // both can hold the plan's text
+  if (raw && raw.kind === 'waiting' && typeof raw.sid === 'string') {
+    // Claude Code's notification for a prompt ask.js already recorded: one prompt, one entry.
+    const s = store.find(raw.sid), w = s && s.state.waiting;
+    if (w && Object.values(ASK_TEXT).includes(w.text) && !otherPrompt(raw.text)) return { ok: true };
+  }
+  return handleEvent(raw);
+}
+
+// Hold the hook's request until the page answers or the card is withdrawn.
+async function askRoute(req, res) {
+  const b = JSON.parse(await readBody(req));
+  const { id, done } = replies.ask(b);
+  res.on('close', () => replies.reply(id, { kind: 'released' })); // the hook is gone; does nothing once answered
+  const agent = b.agent || null, w = getSession(b.sid).state.waiting;
+  // Skipped when this prompt is already in the log: the notification came first, or the hook reconnected.
+  if (!w || (w.agent || null) !== agent || otherPrompt(w.text)) handleEvent({ kind: 'waiting', sid: b.sid, agent, text: ASK_TEXT[b.tool], t: Date.now() });
+  return json(res, 200, await done);
+}
+async function notesRoute(req, res) {
+  const { sid } = JSON.parse(await readBody(req)), gone = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) gone.abort(); });
+  return json(res, 200, { notes: await replies.waitNotes(sid, gone.signal) });
+}
+function pairConfirm(code) {
+  const ok = replies.pairConfirm(code);
+  // Tells ask.js --notes that a page on this machine can send notes.
+  if (ok) try { fs.writeFileSync(path.join(cfg.dir, 'answering'), ''); } catch (e) { console.error(new Date().toISOString(), 'notes stay off:', e.message); }
+  return { ok };
+}
+
+// The routes behind the sending key.
+const REPLY_STATUS = { ok: 200, gone: 410, invalid: 400 };
+async function sendRoute(req, res, p) {
+  const at = req.method + ' ' + p;
+  if (at === 'GET /api/replies') return json(res, 200, { cards: replies.pending(), notes: replies.allNotes() });
+  if (at === 'POST /api/reply') {
+    const b = JSON.parse(await readBody(req)), result = replies.reply(b.id, b.reply);
+    return json(res, REPLY_STATUS[result], { ok: result === 'ok', result });
+  }
+  if (at === 'POST /api/note') {
+    const b = JSON.parse(await readBody(req));
+    if (typeof b.sid !== 'string' || !findSession(b.sid)) return json(res, 404, { ok: false, error: 'no such session' });
+    return json(res, 200, { ok: true, id: replies.addNote(b) });
+  }
+  const m = req.method === 'GET' && /^\/api\/s\/([^/]+)\/(plans|changes)$/.exec(p);
+  const s = m && findSession(decodeURIComponent(m[1]));
+  if (s && m[2] === 'plans') return json(res, 200, Plans.list(s.id));
+  if (s && s.events.length) return changes(res, s);
+  return json(res, 404, {});
 }
 
 function readBody(req, limit = 256 * 1024) {
@@ -151,9 +222,28 @@ function readOk(req, url) {
 function originOk(req) {
   const o = req.headers.origin;
   if (o === undefined) return true;
-  try { return ALLOWED_HOSTS.has(new URL(o).host); } catch (_) { return false; }
+  try {
+    const u = new URL(o);
+    // The remote name is only ever served over HTTPS (tailscale serve), so plain HTTP from it is foreign.
+    if (cfg.remoteHost && u.hostname === cfg.remoteHost) return u.protocol === 'https:' && !u.port;
+    return ALLOWED_HOSTS.has(u.host);
+  } catch (_) { return false; }
 }
 function sendOk(req) { return originOk(req) && cfg.sameSecret(req.headers['x-cockpit-send'], SEND_KEY); }
+
+// What changed since the session started, by task. The folder and commit come from the stored session only.
+async function changes(res, s) {
+  const { head, headCwd, cwd } = s.state.meta;
+  let files = [], where, reason;
+  try {
+    where = await Changes.read(headCwd || cwd, head);
+    files = where;
+  } catch (e) {
+    if (!e.plain) console.error(new Date().toISOString(), 'changes', e && e.stack || e);
+    reason = e.plain ? e.message : 'The changes could not be read.';
+  }
+  json(res, 200, { files, reason, groups: Core.changesByTask(s.state, files, where) });
+}
 
 function json(res, code, obj) {
   res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -178,24 +268,35 @@ function serveFile(res, file, type, headers) {
 
 // The cockpit page runs only its own script files, and nothing may frame it (v1.13.0).
 const PAGE_HEADERS = { 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'" };
-const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port);
+const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port, cfg.remoteHost);
 // Scripts the page loads, served by basename from this fixed list so nothing else reaches the disk (v1.7.0).
-const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8']]);
+const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8'], ['plan.js', 'text/javascript; charset=utf-8']]);
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x');
-  const p = url.pathname;
   // DNS rebinding guard: a hostile site whose domain now resolves to 127.0.0.1 is same-origin
   // and could send x-cockpit or read the streams, but its requests still carry its own Host.
   if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(421); return res.end('wrong host'); }
   try {
+    const url = new URL(req.url, 'http://x'); // throws on a target like "//"
+    const p = url.pathname;
     // Before any method branch, so no other key ever reaches a sending route.
-    if (SEND_ROUTE.test(p)) return sendOk(req) ? json(res, 404, {}) : json(res, 403, { ok: false });
+    if (SEND_ROUTE.test(p)) return sendOk(req) ? await sendRoute(req, res, p) : json(res, 403, { ok: false });
+    // The page's own two calls to get the sending key: the page key, from our own page.
+    const pair = req.method + ' ' + p;
+    if (pair === 'POST /api/pair/start' || pair === 'GET /api/pair') {
+      if (!originOk(req) || !readOk(req, url)) return json(res, 403, { ok: false });
+      if (req.method === 'POST') return json(res, 200, replies.pairStart());
+      const state = replies.pairPoll(req.headers['x-cockpit-ticket']);
+      return json(res, 200, state === 'granted' ? { state, key: SEND_KEY } : { state });
+    }
     if (req.method === 'POST') {
       // The header carries the token from cfg.tokenFile, which only this user can read. A web page
       // couldn't send a custom header anyway without a CORS preflight we never answer.
       if (!cfg.sameSecret(req.headers['x-cockpit'], TOKEN)) return json(res, 403, { ok: false });
-      if (p === '/api/event') return json(res, 200, handleEvent(JSON.parse(await readBody(req))));
+      if (p === '/api/event') return json(res, 200, intake(JSON.parse(await readBody(req))));
+      if (p === '/api/pair/confirm') return json(res, 200, pairConfirm(JSON.parse(await readBody(req)).code));
+      if (p === '/api/ask') return await askRoute(req, res);
+      if (p === '/api/notes/wait') return await notesRoute(req, res);
       if (p === '/api/open' || p.startsWith('/api/open/')) {
         const id = decodeURIComponent(p.slice('/api/open/'.length)) || (listSessions()[0] || {}).id;
         // Every manual open (cli.js, /cockpit, the skill) lands here: no browser for a session
@@ -274,8 +375,10 @@ function writeToken() {
 // If the token file is deleted or replaced, hooks can't verify us and would drop every event; put it back.
 setInterval(() => { filesGone(); if (server.listening && cfg.readToken() !== TOKEN) writeToken(); }, 60e3).unref();
 
-// Shut down after a long quiet spell with no one watching.
+// Shut down after a long quiet spell with no one watching. A request held for a live session is activity.
+const live = sid => { const s = findSession(sid); return !!s && s.state.meta.status !== 'ended'; };
 setInterval(() => {
+  if (replies.held(live)) lastActivity = Date.now();
   const watching = hangarClients.size + [...store.values()].reduce((n, s) => n + s.clients.size, 0);
   if (!watching && Date.now() - lastActivity > cfg.idleShutdownHours * 3600e3) process.exit(0);
 }, 60e3).unref();

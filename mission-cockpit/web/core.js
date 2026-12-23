@@ -40,6 +40,8 @@
       lastPrompt: null,
       tools: 0,
       files: {},
+      findings: Object.create(null), // source -> items from `cli.js findings`; a new post replaces its source's
+      trouble: {},         // file -> 1 after a failed edit or an edit loop: listed first in a review
       nextAuto: 1,
       marks: [],           // [{t, kind:'err'|'compact', text}] drawn on the Gantt time axis
       waiting: null,       // {t, text, agent} while Claude waits on the operator
@@ -48,7 +50,8 @@
       openTools: {},       // tool_use_id -> {t, who, agent}: calls started and not yet finished
       doneTools: {},       // tool_use_id -> 1: finished before its start arrived (async hooks race)
       prior: null,         // {agentType: ms, '*': ms}: typical task time from this project's history (#15)
-      finished: []         // tasks completed by the last event: [{agent, ms}], for the server's history
+      finished: [],        // tasks completed by the last event: [{agent, ms}], for the server's history
+      plan: null           // {version, decision, t}: the latest plan; its text is only on the server (plans.js)
     };
   }
 
@@ -134,7 +137,7 @@
     for (i = w.length - 1; i >= 0 && !(SHELLS[w[i].name] && w[i].ok); i--) {
       if (w[i].file && w[i].t >= since) counts[w[i].file] = (counts[w[i].file] || 0) + 1;
     }
-    for (f in counts) if (counts[f] >= L.edits) return { kind: 'edits', text: 'edited ' + f + ' ' + counts[f] + ' times in ' + L.editMinutes + ' min' };
+    for (f in counts) if (counts[f] >= L.edits) return { kind: 'edits', file: f, text: 'edited ' + f + ' ' + counts[f] + ' times in ' + L.editMinutes + ' min' };
     var nb = null, n = 0;
     for (i = w.length - 1; i >= 0 && !nb; i--) if (SHELLS[w[i].name] && !w[i].ok) nb = w[i];
     if (nb) {
@@ -153,6 +156,7 @@
       file: ev.file && ev.ok !== false ? ev.file : null, ok: ev.ok !== false, t: ev.t0 || t }); // t0: a replay's recorded time
     if (w.length > LOOP_WINDOW) w.shift();
     var r = loopCheck(st, w), cur = st.loops[who];
+    if (r && r.file) st.trouble[r.file] = 1;
     if (r && (!cur || cur.kind !== r.kind)) {
       st.loops[who] = { kind: r.kind, text: r.text, since: t };
       pushLog(st, t, who, 'warn', 'LOOPING — ' + r.text);
@@ -331,6 +335,70 @@
     return /^([a-z]:)?\//i.test(f) ? null : f.replace(/^\.claude\/worktrees\/[^/]+\//, '');
   }
 
+  // Changed files under the task that edited them, for review (v1.13.0). files: [{ file }] relative to
+  // the repository root; where: {root, base} from changes.read, to bring the hook's paths (relative to
+  // the session's folder, or absolute outside it) to the same form.
+  // -> [{ task: {key, id, mission, subject} | null, files: [{ file, shared, findings? }] }], null last.
+  function changesByTask(st, files, where) {
+    where = where || {};
+    var root = String(where.root || '').replace(/\\/g, '/').replace(/\/$/, ''), win = /^[a-z]:/i.test(root);
+    var fold = function (p) { return win ? p.toLowerCase() : p; };
+    // null for an absolute path outside the repository
+    function inRepo(p, base) {
+      p = String(p).replace(/\\/g, '/').replace(/^(\.\/)+/, '');
+      if (/^([a-z]:)?\//i.test(p)) {
+        if (!root || fold(p).indexOf(fold(root) + '/') !== 0) return null;
+        p = p.slice(root.length + 1); base = '';
+      }
+      return (base || '') + p.replace(/^\.claude\/worktrees\/[^/]+\//, '');
+    }
+    var rows = Object.create(null), list = [];
+    function row(name) {
+      var k = fold(name);
+      if (!rows[k]) list.push(rows[k] = { file: name, editors: [], findings: [], trouble: false });
+      return rows[k];
+    }
+    files.forEach(function (f) { row(f.file); });
+    Object.keys(st.findings).forEach(function (src) {
+      st.findings[src].forEach(function (x) {
+        var r = row(inRepo(x.file, '') || String(x.file).split(/[\\/]/).pop());
+        r.findings.push({ source: src, line: x.line, severity: x.severity, text: x.text });
+        r.trouble = true;
+      });
+    });
+    st.order.forEach(function (key) {
+      var tk = st.tasks[key];
+      if (!tk || tk.deleted) return;
+      Object.keys(tk.touched || {}).forEach(function (p) {
+        var name = inRepo(p, where.base), r = name && rows[fold(name)];
+        if (!r || !tk.touched[p].edits) return;
+        var e = r.editors.filter(function (x) { return x.tk === tk; })[0];
+        if (!e) r.editors.push({ tk: tk, last: tk.touched[p].last });
+        else e.last = Math.max(e.last, tk.touched[p].last);
+      });
+    });
+    Object.keys(st.trouble).forEach(function (p) { var name = inRepo(p, where.base), r = name && rows[fold(name)]; if (r) r.trouble = true; });
+    list.sort(function (a, b) { return (b.trouble - a.trouble) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0); });
+    var groups = st.order.map(function (key) { return { key: key, files: [] }; }), none = [], by = Object.create(null);
+    groups.forEach(function (g) { by[g.key] = g; });
+    list.forEach(function (r) {
+      var last = r.editors.reduce(function (a, e) { return !a || e.last >= a.last ? e : a; }, null);
+      function entry(mine) {
+        var out = { file: r.file, shared: r.editors.length > 1 };
+        if (mine && r.findings.length) out.findings = r.findings;
+        return out;
+      }
+      if (!last) none.push(entry(true));
+      r.editors.forEach(function (e) { by[e.tk.key].files.push(entry(e === last)); });
+    });
+    var out = groups.filter(function (g) { return g.files.length; }).map(function (g) {
+      var tk = st.tasks[g.key];
+      return { task: { key: tk.key, id: tk.id, mission: tk.mission, subject: tk.subject }, files: g.files };
+    });
+    if (none.length) out.push({ task: null, files: none });
+    return out;
+  }
+
   // A started agent takes the first unpaired running launch of its type, else of any type, else a row of its own.
   function claim(st, t, id, type) {
     var free = st.agentOrder.map(function (k) { return st.agents[k]; }).filter(function (a) { return !a.realId && a.status === 'running'; });
@@ -361,8 +429,9 @@
   // Every event kind the server takes from the hook or the page; it refuses anything else. A stored
   // log also holds 'prior', which only the server records (#15).
   var KINDS = ['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
-    'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start'];
-  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, prior: 1 };
+    'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start', 'plan', 'findings'];
+  var PLAN_DECISIONS = { shown: 'Claude showed plan version ', approved: 'You approved plan version ', sentback: 'You sent back plan version ' };
+  var PASSIVE = { findings: 1, stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, prior: 1, plan: 1 };
   var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
 
   function apply(st, ev) {
@@ -390,6 +459,8 @@
         if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = projectName(ev.cwd); }
         if (ev.branch) st.meta.branch = ev.branch;
         if (ev.app === 'claude' || ev.app === 'codex') st.meta.app = ev.app;
+        // The first start wins: a resume or compaction later reports a newer commit and maybe another folder.
+        if (ev.head && !st.meta.head) { st.meta.head = ev.head; st.meta.headCwd = ev.cwd; }
         // A new start (e.g. a resumed session) lifts "ended"; isActive would otherwise refuse it for good.
         st.meta.status = 'active';
         pushLog(st, t, 'main', 'sys', 'SESSION ' + (ev.source || 'start').toUpperCase() + (st.meta.project ? ' — ' + st.meta.project : '') + (ev.branch ? ' @ ' + ev.branch : ''));
@@ -496,6 +567,7 @@
         if (ev.id) { if (open) delete st.openTools[ev.id]; else st.doneTools[ev.id] = 1; }
         st.tools += 1;
         if (ev.file && ev.ok !== false) st.files[ev.file] = t;
+        if (ev.file && ev.ok === false) st.trouble[ev.file] = 1;
         var fp = ev.file || ev.path;
         if (fp && ev.ok !== false) {
           // ponytail: credited to every task its owner has in progress; main running two tasks at once gets it on both (no finer signal).
@@ -516,6 +588,12 @@
         loopTrack(st, t, ev, who);
         break;
       }
+      case 'findings': {
+        var src = trunc(ev.source, 60) || 'findings';
+        st.findings[src] = (ev.items || []).filter(function (x) { return x && typeof x.file === 'string'; }).slice(0, 500);
+        pushLog(st, t, 'main', 'sys', 'FINDINGS ' + st.findings[src].length + ' \u2014 ' + src);
+        break;
+      }
       case 'waiting': {
         st.meta.status = 'waiting';
         // The Notification names no agent, so the latest long call still open says who is asking.
@@ -525,6 +603,11 @@
         for (var w in st.openTools) if (!asking || st.openTools[w].t >= asking.t) asking = st.openTools[w];
         st.waiting = { t: t, text: ev.text || 'Claude needs your input', agent: ev.agent || (asking && asking.agent) || null };
         pushLog(st, t, 'main', 'warn', 'WAITING ON YOU — ' + trunc(st.waiting.text, 120));
+        break;
+      }
+      case 'plan': {
+        st.plan = { version: ev.version, decision: ev.decision, t: t };
+        pushLog(st, t, ev.decision === 'shown' ? 'main' : 'user', 'sys', PLAN_DECISIONS[ev.decision] + ev.version);
         break;
       }
       case 'compact': {
@@ -1396,6 +1479,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { stateView: stateView, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, storyText: storyText, storyGroups: storyGroups, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, storyText: storyText, storyGroups: storyGroups, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, recap: recap, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
 });

@@ -92,7 +92,7 @@
   function countdown(ms) { var s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + Core.pad(s % 60); }
 
   // ---- page ----
-  var GONE = 'Already answered in the terminal', MAYBE = 'Already answered. Your first try may have gone through.';
+  var GONE = 'Already answered', MAYBE = 'Already answered. Your first try may have gone through.';
   var NOTE_WORD = { queued: 'Queued', sent: 'Sent', picked: 'Picked up' };
   var SEND_KEY = 'cockpit-send', CODE_MS = 2 * 60e3, SAY_MS = 10e3, RETRY_MS = 5e3;
   var ARM_MS = 1000; // longer than any double click or double tap
@@ -114,12 +114,13 @@
   }
   // A click acts only on what the user was looking at: not in the first second after the controls under the
   // pointer changed, nor as the second half of a double click. free: harmless, so it always acts.
-  function arm() { armAt = Date.now() + ARM_MS; }
+  function now() { return performance.now(); } // not the clock on the wall: that one can be set back
+  function arm() { armAt = now() + ARM_MS; }
   function button(text, cls, fn, free) {
     var b = h('button', 'rp-btn' + (cls ? ' ' + cls : ''), text);
     b.type = 'button';
     b.addEventListener('click', function (e) {
-      if (!free && (e.detail > 1 || Date.now() < armAt)) return;
+      if (!free && (e.detail > 1 || now() < armAt)) return;
       if (sayUntil === Infinity) status.textContent = ''; // "Not sent" lasts until the next action
       fn();
     });
@@ -137,7 +138,7 @@
   function say(text, quiet) {
     status.textContent = text;
     status.className = 'rp-status' + (quiet ? ' rp-sr' : '');
-    sayUntil = Date.now() + SAY_MS;
+    sayUntil = now() + SAY_MS;
   }
   function sayFailed(text, quiet) { say(text, quiet); sayUntil = Infinity; }
 
@@ -170,7 +171,7 @@
         paired = true; lostNote = false; pair = null; live = r.body;
       }
       else if (r.status === 403) unpair();
-      else retryAt = Date.now() + RETRY_MS;
+      else retryAt = now() + RETRY_MS;
       sync();
     });
   }
@@ -188,7 +189,8 @@
   // v.done: nothing typed in it is left to lose.
   function setClosed(v, text) {
     var had = focusIn(v.actions);
-    v.closed = !!text; v.closedAt = Date.now();
+    setText(v.more, '');
+    v.closed = !!text; v.closedAt = now();
     setText(v.badge, text || '');
     setHidden(v.badge, !text); setHidden(v.actions, !!text); setHidden(v.after, !text);
     v.inputs.forEach(function (i) { if (i.type === 'radio' || i.type === 'checkbox') i.disabled = !!text; else i.readOnly = !!text; });
@@ -227,8 +229,8 @@
 
   function show() {
     var v = views[cur];
-    // Over and left alone: clear it, so an unattended page goes on to the next question.
-    if (v && v.closed && !keeps(v) && !focusIn(v.root) && Date.now() > v.closedAt + SAY_MS) { drop(v); v = null; }
+    // Over, left alone and nothing waiting: clear it. With another card waiting it stays, or that one would take its place unasked.
+    if (v && v.closed && !keeps(v) && !focusIn(v.root) && !waitingAfter(v) && now() > v.closedAt + SAY_MS) { drop(v); v = null; }
     each(views, function (x) { if (x !== v && x.closed && !keeps(x)) drop(x); });
     var ids = ordered(), next;
     // Otherwise the shown card changes only when the user moves on, whatever arrives.
@@ -239,15 +241,18 @@
     });
     setHidden(nav, ids.length < 2);
     setText(count, (ids.indexOf(cur) + 1) + ' of ' + ids.length);
-    if (ids.length > waitingN && ids.length > 1 && sayUntil !== Infinity) say(ids.length + ' waiting for you', true);
+    if (ids.length > waitingN && ids.length > 1 && !v.closed && sayUntil !== Infinity) say(ids.length + ' waiting for you', true);
     waitingN = ids.length;
     if (v && v.closed) {
       next = views[waitingAfter(v)];
       setHidden(v.next, !next);
-      if (next) setText(v.next, next.card.tool === 'ExitPlanMode' ? 'Next plan' : 'Next question');
+      var isPlan = next && next.card.tool === 'ExitPlanMode', more = !next ? '' : isPlan ? 'Claude has another plan for you to review' : 'Claude has another question';
+      if (next) setText(v.next, isPlan ? 'Next plan' : 'Next question');
+      if (more && v.more.textContent !== more) say(v.badge.textContent.replace(/\.$/, '') + '. ' + more, true);
+      setText(v.more, more);
       setHidden(v.dismiss, !!next && !keeps(v));
     }
-    if (status.textContent && Date.now() > sayUntil && !focusIn(status)) status.textContent = '';
+    if (status.textContent && now() > sayUntil && !focusIn(status)) status.textContent = '';
     var ask = pairing(ids.length), rows = O.sid() != null || demoOn, sid = v ? v.card.sid : ask && ask.sid; // ALL SESSIONS has no task rows
     setText(where, sid != null && !rows ? 'Session: ' + sessionName(sid) : '');
     if (!v && !ask) asking = null;
@@ -307,7 +312,8 @@
     v.badge = h('p', 'rp-badge'); v.badge.hidden = true; v.badge.tabIndex = -1;
     v.dismiss = button('Dismiss', '', function () { drop(v); show(); });
     v.next = button('Next question', 'rp-main', function () { var id = waitingAfter(v); if (!keeps(v)) drop(v); goTo(id); });
-    v.after = h('div', 'rp-actions', [v.next, v.dismiss]); v.after.hidden = true;
+    v.more = h('p');
+    v.after = h('div', 'rp-actions', [v.next, v.more, v.dismiss]); v.after.hidden = true;
     v.actions = h('div', 'rp-actions');
     v.root = h('section', 'rp-card');
     (c.tool === 'ExitPlanMode' ? planCard : questionCard)(v);
@@ -333,6 +339,7 @@
       function option(label, description, i) { // i: the option's index, or -1 for "Something else"
         var input = h('input'), id = 'rp-' + ++uid;
         input.type = q.multiSelect ? 'checkbox' : 'radio'; input.name = name; input.id = id;
+        input.addEventListener('click', function (e) { if (now() < armAt) e.preventDefault(); }); // as in button()
         input.addEventListener('change', read);
         picks.push({ input: input, i: i }); v.inputs.push(input);
         var l = h('label', 'rp-opt', [input, h('span', '', [h('span', 'rp-opt-label', label), description ? h('span', 'rp-opt-note', description) : null])]);
@@ -491,7 +498,7 @@
     setHidden(pairUi.root, !found);
     setText(pairUi.title, kind === 'question' ? 'Claude has a question' : kind === 'plan' ? 'Claude wants you to review a plan' : 'Turn on answering');
     setHidden(pairUi.start, on); setHidden(pairUi.text, on); setHidden(pairUi.steps, !on);
-    if (on) setText(pairUi.left, 'Waiting for the code. It expires in ' + countdown(pair.until - Date.now()) + '.');
+    if (on) setText(pairUi.left, 'Waiting for the code. It expires in ' + countdown(pair.until - now()) + '.');
     return found;
   }
   function pairCall(method, path, extra) {
@@ -506,7 +513,7 @@
     pairCall('POST', '/api/pair/start').then(function (r) {
       if (pair !== mine) return;
       var c = commands(r.code, r.cli);
-      pair = { ticket: r.ticket, until: Date.now() + CODE_MS, n: 0 };
+      pair = { ticket: r.ticket, until: now() + CODE_MS, n: 0 };
       setText(pairUi.start, 'Turn on answering');
       setText(pairUi.code, r.code);
       setText(pairUi.claude.code, c.claude);
@@ -527,8 +534,8 @@
     if (!mine || mine.starting) return;
     // Over by our own clock too, in case no poll gets through. A code confirmed at the last second is kept
     // for the page for as long again, so keep asking until then.
-    if (!mine.over && Date.now() > mine.until + 2000) { mine.over = true; codeOver(); }
-    if (Date.now() > mine.until + CODE_MS) { pair = null; return; }
+    if (!mine.over && now() > mine.until + 2000) { mine.over = true; codeOver(); }
+    if (now() > mine.until + CODE_MS) { pair = null; return; }
     if (mine.asking || ++mine.n % 2) return; // every other second
     mine.asking = true;
     pairCall('GET', '/api/pair', { 'x-cockpit-ticket': mine.ticket }).then(function (r) {
@@ -610,8 +617,8 @@
     var open = button('Write a note to Claude', '', function () {
       setHidden(form, !form.hidden); open.setAttribute('aria-expanded', String(!form.hidden));
       if (form.hidden) return;
-      var now = O.state(), t = tk && now && now.tasks[taskKey];
-      if (!f.input.value && t) { f.input.value = Core.recoveryPrompt(now, t, Date.now()) || ''; changed(); }
+      var state = O.state(), t = tk && state && state.tasks[taskKey];
+      if (!f.input.value && t) { f.input.value = Core.recoveryPrompt(state, t, Date.now()) || ''; changed(); }
       f.input.focus();
     });
     open.setAttribute('aria-expanded', 'false');
@@ -636,7 +643,7 @@
   }
 
   function tick() {
-    if (retryAt && Date.now() > retryAt) { retryAt = 0; refresh(); }
+    if (retryAt && now() > retryAt) { retryAt = 0; refresh(); }
     pollPair();
     sync();
   }

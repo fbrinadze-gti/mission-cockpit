@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cockpit control:  node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m]>
+// Cockpit control:  node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url | findings <file|-> [sessionId] [--source name] | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m]>
 // wait exits 0 when met, 124 on timeout, 1 on error, 2 on bad arguments. COCKPIT_WAIT_MS sets its poll interval (default 2000; for tests).
 'use strict';
 const fs = require('fs');
@@ -118,13 +118,55 @@ async function wait(id, mission, until, timeoutArg = '30m') {
   }
 }
 
+// The findings in a JSON text, checked and masked like a command, or { error } naming the first bad item.
+function readFindings(text) {
+  const { redact } = require('./hook.js');
+  let list;
+  try { list = JSON.parse(text.replace(/^\ufeff/, '')); } catch (_) { return { error: 'The findings are not valid JSON.' }; }
+  if (!Array.isArray(list)) return { error: 'The findings must be a JSON array of {file, line, severity, text}.' };
+  if (list.length > 500) return { error: 'At most 500 findings at a time; got ' + list.length + '.' };
+  const str = v => typeof v === 'string' && v.trim() !== '';
+  const items = [];
+  for (let i = 0; i < list.length; i++) {
+    const x = list[i];
+    const bad = !x || typeof x !== 'object' || Array.isArray(x) ? 'is not an object'
+      : !str(x.file) || x.file.length > 200 ? 'needs a file (a path of at most 200 characters)'
+      : x.line != null && !(Number.isInteger(x.line) && x.line > 0) ? 'has a line that is not a whole number from 1'
+      : !str(x.severity) || x.severity.length > 20 ? 'needs a severity (a word such as error or warning)'
+      : !str(x.text) ? 'needs a text' : null;
+    if (bad) return { error: 'Finding ' + (i + 1) + ' ' + bad + ': ' + Core.trunc(JSON.stringify(x), 120) };
+    items.push({ file: x.file, line: x.line == null ? null : x.line, severity: x.severity, text: Core.trunc(redact(x.text), 200) });
+  }
+  return { items };
+}
+
+// Attach CI or linter results to a session. A later post from the same source replaces them.
+async function findings(file, id, source) {
+  const fail = (msg, code = 1) => { console.log(redactLine(msg)); process.exitCode = code; };
+  const redactLine = m => require('./hook.js').redact(m);
+  if (!file) return fail('Usage: node cli.js findings <file|-> [sessionId] [--source name]', 2);
+  let text = '';
+  if (file === '-') { process.stdin.setEncoding('utf8'); for await (const c of process.stdin) text += c; }
+  else try { text = fs.readFileSync(file, 'utf8'); } catch (_) { return fail('Could not read ' + file); }
+  const got = readFindings(text);
+  if (got.error) return fail(got.error);
+  const pick = pickSession(id);
+  if (pick.error) return fail(pick.error);
+  const ev = { sid: pick.id, kind: 'findings', t: Date.now(), source: Core.trunc(source || (file === '-' ? 'stdin' : path.basename(file)), 60), items: got.items };
+  if (JSON.stringify(ev).length > 256 * 1024) return fail('Those findings are too large to send at once; send fewer.');
+  await ensureServer();
+  const r = await call('POST', '/api/event', ev);
+  if (!r.ok) return fail('The cockpit did not take the findings.');
+  console.log(got.items.length + ' findings added to session ' + pick.id + '.');
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args[0] === 'team-board') return require('./board.js').cli(args.slice(1)); // the board host's commands; no cockpit server involved
   const mi = args.indexOf('--mission');
   const mission = mi >= 0 ? Number(args.splice(mi, 2)[1]) : undefined;
   const opt = name => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
-  const until = opt('--until'), timeout = opt('--timeout');
+  const until = opt('--until'), timeout = opt('--timeout'), source = opt('--source');
   const force = args.includes('--force'), json = args.includes('--json');
   const [cmd = 'open', arg] = args.filter(a => a !== '--force' && a !== '--json');
   if (cmd === 'url') { console.log(cfg.pageUrl(arg, pageKey(cfg.readToken()))); return; }
@@ -138,6 +180,7 @@ async function main() {
   }
   if (cmd === 'summary') return summary(arg, mission, json);
   if (cmd === 'wait') return wait(arg, mission, until, timeout);
+  if (cmd === 'findings') return findings(arg, args.filter(a => a !== '--force' && a !== '--json')[2], source);
   if (cmd === 'mcp') return require('./mcp.js').run(); // read-only MCP server on stdio (#87)
   // Before ensureServer(): a plain doctor run must never start the server.
   if (cmd === 'doctor') { process.exitCode = await require('./doctor.js').cli(args); return; }
@@ -186,7 +229,7 @@ async function main() {
     console.log('Demo finished.');
     return;
   }
-  console.log('Usage: node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url [sessionId] | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m] | team-board <init | add | remove | rotate | show | serve>>');
+  console.log('Usage: node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url [sessionId] | findings <file|-> [sessionId] [--source name] | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m] | team-board <init | add | remove | rotate | show | serve>>');
 }
 
 module.exports = { pickSession };

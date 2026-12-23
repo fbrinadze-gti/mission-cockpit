@@ -2,6 +2,7 @@
 // Claude Cockpit local server. Zero dependencies. Listens on 127.0.0.1 only.
 //   POST /api/event              event from hook.js (needs header x-cockpit: <token>)
 //   GET  /api/sessions           session list
+//   GET  /api/s/:id/changes      changed files and their diffs, by task (sending key only)
 //   GET  /api/stream             live session list (SSE)
 //   GET  /api/s/:id/stream       live events for one session (SSE)
 //        (every /api/ GET but /api/health needs a key: the token as header x-cockpit, the page key as ?k= or
@@ -23,6 +24,7 @@ const History = require('./history');
 const Sessions = require('./sessions');
 const Team = require('./team');
 const Gitremote = require('./gitremote');
+const Changes = require('./changes');
 
 const VERSION = cfg.version; // from plugin.json, so it can't drift again
 // Written to cfg.tokenFile only once this process owns the port, so a losing racer never overwrites it.
@@ -155,6 +157,20 @@ function originOk(req) {
 }
 function sendOk(req) { return originOk(req) && cfg.sameSecret(req.headers['x-cockpit-send'], SEND_KEY); }
 
+// What changed since the session started, by task. The folder and commit come from the stored session only.
+async function changes(res, s) {
+  const { head, headCwd, cwd } = s.state.meta;
+  let files = [], where, reason;
+  try {
+    where = await Changes.read(headCwd || cwd, head);
+    files = where;
+  } catch (e) {
+    if (!e.plain) console.error(new Date().toISOString(), 'changes', e && e.stack || e);
+    reason = e.plain ? e.message : 'The changes could not be read.';
+  }
+  json(res, 200, { files, reason, groups: Core.changesByTask(s.state, files, where) });
+}
+
 function json(res, code, obj) {
   res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
   res.end(JSON.stringify(obj));
@@ -190,7 +206,12 @@ const server = http.createServer(async (req, res) => {
   if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(421); return res.end('wrong host'); }
   try {
     // Before any method branch, so no other key ever reaches a sending route.
-    if (SEND_ROUTE.test(p)) return sendOk(req) ? json(res, 404, {}) : json(res, 403, { ok: false });
+    if (SEND_ROUTE.test(p)) {
+      if (!sendOk(req)) return json(res, 403, { ok: false });
+      const c = req.method === 'GET' && /^\/api\/s\/([^/]+)\/changes$/.exec(p);
+      const s = c && findSession(decodeURIComponent(c[1]));
+      return s && s.events.length ? await changes(res, s) : json(res, 404, {});
+    }
     if (req.method === 'POST') {
       // The header carries the token from cfg.tokenFile, which only this user can read. A web page
       // couldn't send a custom header anyway without a CORS preflight we never answer.

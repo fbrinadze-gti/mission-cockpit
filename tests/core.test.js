@@ -1093,3 +1093,22 @@ test('#87 review: the schema lists every status statusAt can return, waiting inc
   assert.ok(schema.properties.status.enum.includes(Core.stateView(st, Date.now()).status));
   assert.ok(schema.properties.status.enum.includes('waiting'));
 });
+
+test('the recap holds only title, tasks, agents, minutes and accuracy', () => {
+  const st = run([
+    { kind: 'prompt', text: 'Fix the bug in src/secret.js' }, task('1', 'Edit src/secret.js'),
+    status('1', 'in_progress'),
+    { kind: 'agent_launch', type: 'Explore', desc: 'Scan (task #1)' },
+    { kind: 'tool', name: 'Edit', file: 'src/secret.js' },
+    { kind: 'usage', input: 10, output: 5, cacheRead: 0, cacheWrite: 0, cost: 1.5 },
+    status('1', 'completed')
+  ]);
+  // Forecast 2 minutes, took 4: accuracy is the shorter over the longer.
+  const ms = st.missions[0], tk = st.tasks['1:1'];
+  ms.started = 0; ms.firstStart = 0; ms.etaAtStart = 120000; tk.started = 0; tk.done = 240000;
+  assert.deepStrictEqual(Core.recap(st, 1), { title: 'Mission 1', tasks: 1, agents: 1, minutes: 4, accuracy: 50 });
+  assert.equal(Core.recap(st).title, 'Mission 1', 'defaults to the current mission');
+  assert.equal(Core.recap(st, 2), null);
+  Core.apply(st, Object.assign({ t: 300000 }, status('1', 'in_progress')));
+  assert.equal(Core.recap(st, 1).accuracy, null, 'no verdict until every task is done');
+});

@@ -846,6 +846,26 @@
     return out.join('\n') + '\n';
   }
 
+  // What the shareable recap image shows, and nothing else: no prompts, file names or cost. The title is
+  // only a placeholder for the user to edit (a mission label is the prompt's own words). minutes runs
+  // from the mission's start to its last finished task (to the last event while unfinished). accuracy is
+  // the shorter of forecast and actual over the longer, in percent; null until every task is done.
+  function recap(st, m) {
+    m = m == null ? st.mission : m;
+    var ms = st.missions[m - 1];
+    if (!ms) return null;
+    var ts = missionTasks(st, m), p = planVsActual(st, m);
+    var last = ts.reduce(function (a, tk) { return Math.max(a, tk.done || 0); }, 0);
+    if (missionState(st, m) !== 'done') last = Math.min(st.meta.last || last, missionEnd(st, m));
+    return {
+      title: 'Mission ' + m,
+      tasks: ts.length,
+      agents: missionAgents(st, m).length,
+      minutes: Math.max(0, Math.round((last - ms.started) / 60000)),
+      accuracy: p && p.planned > 0 && p.actual > 0 ? Math.round(Math.min(p.planned, p.actual) / Math.max(p.planned, p.actual) * 100) : null
+    };
+  }
+
   // Scripted demo: [delay ms after previous, event]. Used by `cli.js demo` and the page's demo mode.
   function demoScript() {
     var E = [];
@@ -1065,5 +1085,5 @@
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
   return { stateView: stateView, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
+    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, recap: recap, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
 });

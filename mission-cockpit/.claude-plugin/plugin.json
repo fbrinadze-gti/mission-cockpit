@@ -1,7 +1,7 @@
 {
   "name": "mission-cockpit",
   "version": "1.12.0",
-  "description": "Mission-control page for Claude Code: live Gantt of tasks and dependencies, the agents on each task, and an activity feed. Opens automatically when Claude starts building.",
+  "description": "See what your agents are doing and answer them from the page: a local live Gantt of tasks, dependencies and sub-agents, with questions, plans and notes.",
   "author": {
     "name": "fbrinadze-gti",
     "url": "https://github.com/fbrinadze-gti"
@@ -13,8 +13,12 @@
     "agents",
     "subagents",
     "observability",
-    "mission-control"
+    "mission-control",
+    "gantt-chart",
+    "plan-review",
+    "monitoring"
   ],
+  "icon": "./.claude-plugin/icon.png",
   "license": "MIT",
   "homepage": "https://fbrinadze-gti.github.io/mission-cockpit/",
   "repository": "https://github.com/fbrinadze-gti/mission-cockpit"

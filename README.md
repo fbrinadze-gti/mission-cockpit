@@ -4,7 +4,17 @@
 
 # Mission Cockpit
 
-**Mission control for Claude Code or Codex.** See every task, dependency and sub-agent on a live Gantt chart that opens the moment your agent starts building.
+**See what your agents are doing, and answer them without leaving the page.**
+
+A live page for Claude Code or Codex, on your machine. It opens when your agent starts building.
+
+```bash
+claude plugin install mission-cockpit --marketplace fbrinadze-gti/mission-cockpit
+```
+
+Run it in your terminal, then start Claude Code. Needs Node 18+. [Older Claude Code, or Codex](#install).
+
+With no settings changed, the cockpit makes no outside requests.
 
 [![CI](https://github.com/fbrinadze-gti/mission-cockpit/actions/workflows/ci.yml/badge.svg)](https://github.com/fbrinadze-gti/mission-cockpit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fbrinadze-gti/mission-cockpit?color=4fd1ff)](https://github.com/fbrinadze-gti/mission-cockpit/releases/latest)
@@ -13,7 +23,7 @@
 ![Node 18+](https://img.shields.io/badge/node-%E2%89%A518-4fd1ff.svg)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-a78bfa.svg)
 
-[**Live demo**](https://fbrinadze-gti.github.io/mission-cockpit/) · [Install](#install) · [How it works](#how-it-works) · [Attention inbox](#-attention-inbox) · [Team board](#team-board-opt-in) · [Settings](#settings) · [FAQ](#faq)
+[**Live demo**](https://fbrinadze-gti.github.io/mission-cockpit/) · [Install](#install) · [Answer from the page](#answer-from-the-page) · [Compare](#compared-with-plannotator) · [How it works](#how-it-works) · [Team board](#team-board-opt-in) · [Settings](#settings) · [FAQ](#faq)
 
 <img src="docs/media/demo.gif" alt="Mission Cockpit playing a build session: tasks turn green on a Gantt chart while sub-agents pick up work in parallel" width="100%">
 
@@ -28,6 +38,20 @@ Claude Code or Codex can plan a feature, fan it out to five sub-agents and finis
 - what is waiting on what.
 
 Mission Cockpit turns that into one screen you can glance at, like a flight controller's console.
+
+## Answer from the page
+
+These work with Claude Code. Your terminal keeps working: every prompt can still be answered there.
+
+- **Questions and plans.** When Claude asks a question or shows a plan, answer it, approve it or send it back with a comment. Each card also has "Answer in the terminal". Shell permissions are never allowed or denied from the page.
+- **Notes.** Send a note to a session, even an idle one. It shows Queued, Sent, then Picked up.
+- **Story.** The mission told in plain sentences, with the raw log one switch away.
+- **Review by task.** Every changed file under the task that changed it.
+- **Findings.** `cli.js findings <file|->` puts CI or linter results on the task that last edited each file.
+- **Phone.** Off by default. Name one extra host in `remoteHost` (for `tailscale serve`) and pair the phone like any page.
+- **Recap image.** Title, tasks, agents, time and forecast accuracy. No file names, prompts or cost.
+
+To send anything, pair the page once: it shows a six-digit code, and you run `cli.js pair <code>` in a terminal.
 
 ## Features
 
@@ -121,11 +145,19 @@ Press the bell in the header to turn them on; your browser asks once. You then g
 
 **It opens by itself.** No command to remember. When Claude files the first task of a feature, your browser opens on that session's cockpit. If it's already open, it switches to the new mission instead of opening another tab. Start a new session and an open cockpit page is reused rather than joined by another window: a page whose session has ended moves to the new one, and a page on a session that's still going offers a **FOLLOW IT →** link. When a session ends, its page says so. It never opens when nothing is happening: only once a feature has tasks and while there's been activity in the last 10 minutes. Open a session that has no tasks yet and the page explains what will appear, with a pointer to `/cockpit demo`.
 
-**Zero setup, zero dependencies.** It's plain Node (18 or later, on your PATH), and everything runs on your machine. The one thing that can leave it is the opt-in [team board](#team-board-opt-in).
+**Zero setup, zero dependencies.** It's plain Node (18 or later, on your PATH), and everything runs on your machine. Data leaves it only if you turn on the [team board](#team-board-opt-in) or phone access.
 
 ## Install
 
 ### Claude Code
+
+One command, from your terminal (Claude Code 2.1.292 or later):
+
+```bash
+claude plugin install mission-cockpit --marketplace fbrinadze-gti/mission-cockpit
+```
+
+On an older version, run these two inside Claude Code:
 
 ```
 /plugin marketplace add fbrinadze-gti/mission-cockpit
@@ -144,6 +176,7 @@ Needs Node 18 or later on your PATH: Codex doesn't need Node itself, but without
 
 ### Codex: what's different
 
+- No answering from the page: question and plan cards and notes are for Claude Code.
 - No task dependencies: Codex plans come from `update_plan`, so the Gantt shows tasks without arrows.
 - No token or cost panel.
 - Failed tool calls aren't marked red, and loop detection catches repeated edits and repeated calls but not a command failing over and over (Codex sends no failure state).
@@ -164,6 +197,12 @@ claude --plugin-dir ./mission-cockpit   # one-off session with the plugin loaded
 
 </details>
 
+## Compared with Plannotator
+
+[Plannotator](https://github.com/backnotprop/plannotator) is built for review: plan review, annotation and code review, across about a dozen agents. If you want to mark up plans and diffs in detail, or you use an agent other than Claude Code or Codex, look there.
+
+Mission Cockpit is built to watch the work while it runs: a live task chart, a dependency view and a finish forecast, which Plannotator does not have. You can answer questions and plans from the same page.
+
 ## How it works
 
 Each agent has its own hooks file. Codex's goes through `hook.js --agent codex`, which translates Codex's events; both feed the same local server and page.
@@ -182,6 +221,7 @@ flowchart LR
 |---|---|
 | `hooks/hooks.json` | Listens to `SessionStart`, `UserPromptSubmit`, `Pre/PostToolUse` (TaskCreate, TaskUpdate, TodoWrite, Agent), `SubagentStart/Stop`, `Stop` and `SessionEnd`. Every other tool call's end (and the start of the ones that can take a while or wait on you: shell, web, questions, plan approval, Monitor, MCP tools), `PostToolUseFailure`, `Notification` (blocking prompts only) and `PreCompact` go through **background** hooks, so Claude never waits for them. On `Stop` the hook adds up token usage from the session transcript, reading only what's new since the last turn. |
 | `scripts/hook.js` | Turns each hook payload into a small event, masks secrets and posts it. Starts the server if it isn't running. It never blocks or breaks Claude: it exits 0, except to hand a looping agent its one-line note after the call has already run. |
+| `scripts/ask.js` | Waits beside a question or plan prompt for your answer from the page, and hands over notes. On any failure it exits quietly and the terminal prompt is unaffected. |
 | `scripts/server.js` | HTTP, authentication and routing for the local cockpit: streams events to open pages and opens the browser. |
 | `scripts/sessions.js` | Keeps one event log per session, saves it to disk and applies the retention rules. |
 | `scripts/gitremote.js` | Reads the repository's git remote from its git config (no `git` needed) to give each session a project id. |
@@ -250,7 +290,9 @@ These come only from your user-level `config.json`, never from environment varia
 
 Settings are read when the cockpit server starts. After changing them, run `cli.js stop`; the next event starts it again.
 
-Commands: `/cockpit` inside Claude Code (for example `/cockpit doctor`; the full name is `/mission-cockpit:cockpit`, for when another plugin also has a `cockpit` skill), or `node mission-cockpit/scripts/cli.js open | status | demo | stop | summary | wait | mcp | doctor | team-board`. `doctor [--fix] [--json]` checks Node, the cockpit folder, `config.json`, settings, the server, the token, saved sessions and recent hook events, and `--fix` repairs what it safely can; a plain run changes nothing. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway. `summary [sessionId] [--mission N]` prints a mission as Markdown for a PR body (default: the newest session in the current folder, its current mission), the same text as the **COPY SUMMARY** button. `team-board` is for the person who hosts a team board; see [docs/team-board.md](docs/team-board.md).
+**Phone access** is off unless you set `"remoteHost"` in `config.json` to the one extra host name the server should accept. The server still listens only on `127.0.0.1`; something like `tailscale serve` has to forward to it.
+
+Commands: `/cockpit` inside Claude Code (for example `/cockpit doctor`; the full name is `/mission-cockpit:cockpit`, for when another plugin also has a `cockpit` skill), or `node mission-cockpit/scripts/cli.js open | status | demo | stop | summary | wait | pair | findings | mcp | doctor | team-board`. `doctor [--fix] [--json]` checks Node, the cockpit folder, `config.json`, settings, the server, the token, saved sessions and recent hook events, and `--fix` repairs what it safely can; a plain run changes nothing. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway. `summary [sessionId] [--mission N]` prints a mission as Markdown for a PR body (default: the newest session in the current folder, its current mission), the same text as the **COPY SUMMARY** button. `team-board` is for the person who hosts a team board; see [docs/team-board.md](docs/team-board.md).
 
 **Scripts, CI and MCP.** `status --json` and `summary --json` print the session state as JSON, and `wait --until done|blocked|waiting [--timeout 30m]` exits 0 when a mission gets there (124 on timeout), so a script or CI job can wait on Claude. The same state is served read-only at `/api/v1` with the page key, and `cli.js mcp` is an opt-in MCP server so Claude can check its own plan. See [docs/api.md](docs/api.md).
 
@@ -277,7 +319,8 @@ By default Mission Cockpit is for you alone. The team board is the one feature t
 
 ## Privacy and safety
 
-- **Nothing leaves the machine unless you turn on a feature that says it will.** The one such feature is the [team board](#team-board-opt-in), which is off by default. With no `team` setting the cockpit makes no outbound request. The local server binds to `127.0.0.1`.
+- **Nothing leaves the machine unless you turn on a feature that says it will.** Two features do, and both are off by default: the [team board](#team-board-opt-in), and phone access (`remoteHost`), which lets your phone read the page through a forwarder you run. With no `team` setting the cockpit makes no outbound request. The local server binds to `127.0.0.1`.
+- **Sending needs a second key.** Answers, plan decisions and notes need a sending key that a page gets only after you type its code into `cli.js pair` in a terminal. It guards against leaked links and other sites, not against your coding agent, which runs as you. That is why shell permissions stay in the terminal. See [SECURITY.md](SECURITY.md).
 - **The team board shares an allowlist, and only when you turn it on.** The list is under [Team board](#team-board-opt-in). Posts are signed with a key that is yours alone, travel over HTTPS (plain HTTP only to a loopback address), and never follow redirects. Your cockpit always shows when it is sharing.
 - **Only the plugin can post events.** Each event carries a random token that the server writes to `~/.claude/cockpit/token`, a file only your user can read. Reading the cockpit needs a key too: the page gets a read-only page key (derived from the token, never the token itself) in the `#k=` part of the link the cockpit opens, keeps it in the browser, and the `/api/sessions` and stream routes refuse requests without it. A web page can't send either one, or any custom header, to another site. Requests addressed to any host other than `127.0.0.1` or `localhost` are refused, which blocks DNS-rebinding pages, and events of unknown kinds are dropped.
 - **Nothing goes to a stranger on the port.** Before sending, the hook sends the server a random challenge, and the server must answer it with an HMAC computed from the token. A program that holds the port without the token gets nothing, even if it claims to be Mission Cockpit.
@@ -285,15 +328,15 @@ By default Mission Cockpit is for you alone. The team board is the one feature t
 - **Bounded.** It keeps 14 days of sessions and stops itself after 8 quiet hours with no cockpit page open.
 - **Duration history, durations only.** To give a new session a sensible first ETA, `~/.claude/cockpit/history.json` keeps one line per finished task: the day, the project folder's name with a short hash of its path (so two repos with the same folder name don't mix), the agent type and how long it took. No task names, prompts, file paths or session ids. Tasks open longer than 12 hours aren't recorded. 90 days and 5,000 lines at most; `"history": false` in `config.json` turns it off.
 - **AGENTS view and unpaired agents.** A sub-agent the cockpit couldn't pair with its launch has its tool calls left out, so its lane can show less busy time than it had.
-- **Fail-safe.** If anything goes wrong, the hooks exit quietly and Claude carries on. The only message a hook ever gives Claude is the loop note, and it never blocks a call.
+- **Fail-safe.** If anything goes wrong, the hooks exit quietly and Claude carries on. Hooks give Claude only the loop note, your notes and your answers from the page. None of them blocks a tool call.
 
 ## FAQ
 
 **Does it slow Claude down?**
-Task and agent hooks take about 40 ms. Every other tool call is recorded with an async hook that Claude doesn't wait for.
+Task and agent hooks take about 40 ms. Every other tool call is recorded with an async hook that Claude doesn't wait for. The hook that waits for your answer runs beside a prompt that is already waiting for you.
 
 **Does it work on Windows, macOS, Linux and WSL?**
-Yes. CI tests Linux and Windows on Node 18, 20 and 22, and macOS on demand. On a remote or SSH machine, forward port 47777 or set `COCKPIT_NO_BROWSER=1` and open the URL yourself.
+It is developed and tested on Windows. CI runs the tests on Linux and Windows with Node 18, 20 and 22, and on macOS on demand. On a remote or SSH machine, forward port 47777 or set `COCKPIT_NO_BROWSER=1` and open the URL yourself.
 
 **Does it work in Claude Desktop or Cowork?**
 It needs Claude Code's hooks, `node` and your browser on the same machine.
@@ -309,7 +352,7 @@ Not yet. Both have hooks; support is planned.
 Todos show up as tasks too. They just don't have dependency arrows.
 
 **Does anything leave my machine?**
-Not unless you set up the team board. With no `team` setting, nothing is sent anywhere. With it, only the allowlist under [Team board](#team-board-opt-in) is sent to the board your team hosts, never to us: there is no hosted service.
+Not unless you turn on the team board or phone access. With neither, nothing is sent anywhere. With the team board, only the allowlist under [Team board](#team-board-opt-in) is sent to the board your team hosts, never to us: there is no hosted service.
 
 **Can my manager see what I'm working on?**
 Only if your team runs a board and you set `team` in your `config.json`. Anyone with the board's view link then sees which project you're on, your mission and task names (unless `shareLabels` is `false`), your progress, and when you're active. You can switch it off any time with `COCKPIT_TEAM=off` or by removing `team` from `config.json`.

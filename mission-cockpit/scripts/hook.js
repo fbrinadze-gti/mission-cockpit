@@ -11,7 +11,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { setTimeout: sleep } = require('timers/promises');
 const cfg = require('./config');
-const { trunc } = require('../web/core.js');
+const { trunc, SHELLS } = require('../web/core.js');
 
 const MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
 const ai = process.argv.indexOf('--agent');
@@ -132,7 +132,7 @@ function normalize(input, mode) {
       path: /^(Read|NotebookRead)$/.test(name) && file ? rel(file, root) : undefined, id, agent };
     if (failed) { e.ok = false; e.error = error; }
     // Same command, same fp: lets the cockpit spot a command failing over and over (#13). The command itself stays here.
-    if (name === 'Bash') e.fp = crypto.createHash('sha1').update(String(redact(ti.command || '')).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 8);
+    if (SHELLS[name]) e.fp = crypto.createHash('sha1').update(String(redact(ti.command || '')).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 8);
     return e;
   }
 
@@ -178,9 +178,9 @@ const WAITING_TYPES = new Set(['permission_prompt', 'elicitation_dialog', 'elici
 // ponytail: a snapshot (2026-12); update when prices change or a model ships.
 const PRICES = {
   'claude-fable-5-2': [8, 40, 0.20], 'claude-fable-5-1': [10, 50, 0.25], 'claude-fable-5': [10, 50, 1],
-  'claude-opus-5-5': [4, 20, 0.20], 'claude-opus-5': [5, 25, 0.5], 'claude-opus-4-8': [5, 25, 0.5],
+  'claude-opus-5-6': [4, 20, 0.20], 'claude-opus-5-5': [4, 20, 0.20], 'claude-opus-5': [5, 25, 0.5], 'claude-opus-4-8': [5, 25, 0.5],
   'claude-opus-4-7': [5, 25, 0.5], 'claude-opus-4-6': [5, 25, 0.5],
-  'claude-sonnet-5-5': [2, 10, 0.10], 'claude-sonnet-5': [2, 10, 0.2], 'claude-sonnet-4-6': [3, 15, 0.3],
+  'claude-sonnet-5-6': [2, 10, 0.10], 'claude-sonnet-5-5': [2, 10, 0.10], 'claude-sonnet-5': [2, 10, 0.2], 'claude-sonnet-4-6': [3, 15, 0.3],
   'claude-haiku-5-5': [0.1, 0.5, 0.01], 'claude-haiku-4-5': [1, 5, 0.1]
 };
 function priceFor(model) {

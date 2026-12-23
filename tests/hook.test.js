@@ -362,3 +362,12 @@ test('review: the skill names the note the main agent actually gets (#61)', () =
   const skill = fs.readFileSync(path.join(__dirname, '../mission-cockpit/skills/cockpit/SKILL.md'), 'utf8');
   assert.match(skill, /Cockpit: you are looping/);
 });
+
+test('Opus 5.6 and Sonnet 5.6 are priced', () => {
+  assert.deepEqual(priceFor('claude-opus-5-6'), [4, 20, 0.20]);
+  assert.deepEqual(priceFor('claude-sonnet-5-6'), [2, 10, 0.10]);
+});
+test('PowerShell commands carry the same fingerprint rule as Bash', () => {
+  const e = normalize({ hook_event_name: 'PostToolUse', tool_name: 'PowerShell', tool_input: { command: 'npm  test' }, tool_use_id: 'x' }, 'activity');
+  assert.match(e.fp, /^[0-9a-f]{8}$/);
+});

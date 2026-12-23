@@ -118,6 +118,8 @@
     if (st.log.length > LOG_CAP) st.log.splice(0, st.log.length - LOG_CAP);
   }
 
+  var SHELLS = { Bash: 1, PowerShell: 1 };
+
   // ---- loops (#13): an agent going in circles, read from its last LOOP_WINDOW tool calls ----
   // First match wins: one file edited over and over with no passing run in between; the same
   // command failing run after run (other calls in between are allowed: that is the thrash);
@@ -125,14 +127,14 @@
   function loopCheck(st, w) {
     var L = st.opts.loop, last = w[w.length - 1], i, f;
     var counts = Object.create(null), since = last.t - L.editMinutes * 60000;
-    for (i = w.length - 1; i >= 0 && !(w[i].name === 'Bash' && w[i].ok); i--) {
+    for (i = w.length - 1; i >= 0 && !(SHELLS[w[i].name] && w[i].ok); i--) {
       if (w[i].file && w[i].t >= since) counts[w[i].file] = (counts[w[i].file] || 0) + 1;
     }
     for (f in counts) if (counts[f] >= L.edits) return { kind: 'edits', text: 'edited ' + f + ' ' + counts[f] + ' times in ' + L.editMinutes + ' min' };
     var nb = null, n = 0;
-    for (i = w.length - 1; i >= 0 && !nb; i--) if (w[i].name === 'Bash' && !w[i].ok) nb = w[i];
+    for (i = w.length - 1; i >= 0 && !nb; i--) if (SHELLS[w[i].name] && !w[i].ok) nb = w[i];
     if (nb) {
-      for (i = w.length - 1; i >= 0; i--) if (w[i].name === 'Bash' && w[i].key === nb.key) { if (w[i].ok) break; n++; }
+      for (i = w.length - 1; i >= 0; i--) if (SHELLS[w[i].name] && w[i].key === nb.key) { if (w[i].ok) break; n++; }
       if (n >= L.fails) return { kind: 'fails', text: '‘' + trunc(nb.summary, 80) + '’ failed ' + n + ' times in a row' };
     }
     if (w.length < L.repeats || last.file) return null; // edits have their own signal above
@@ -366,8 +368,12 @@
     st.finished = [];
     st.meta.started = st.meta.started || t;
     st.meta.last = t;
-    // Any sign of work clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
-    if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') { st.meta.status = 'active'; st.waiting = null; }
+    // A sign of work from whoever asked clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
+    // ponytail: a sub-agent's permission prompt is recorded as main's until the hook says who asked.
+    if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') {
+      if (st.waiting && (ev.agent || null) === st.waiting.agent) st.waiting = null;
+      if (!st.waiting) st.meta.status = 'active';
+    }
 
     switch (ev.kind) {
       case 'prior': { // recorded by the server, never posted by the hook (not in KINDS)
@@ -505,7 +511,7 @@
       }
       case 'waiting': {
         st.meta.status = 'waiting';
-        st.waiting = { t: t, text: ev.text || 'Claude needs your input' };
+        st.waiting = { t: t, text: ev.text || 'Claude needs your input', agent: ev.agent || null };
         pushLog(st, t, 'main', 'warn', 'WAITING ON YOU — ' + trunc(st.waiting.text, 120));
         break;
       }
@@ -1065,5 +1071,5 @@
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
   return { stateView: stateView, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc };
+    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
 });

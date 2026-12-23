@@ -100,7 +100,7 @@ test('an agent that finished its own task is not announced twice; Claude ticking
   const own = run([...head, [4 * MIN, finish('1', 'x1')], [4 * MIN, { kind: 'agent_stop', agent_id: 'x1' }]]);
   assert.deepEqual(lines(own).slice(1), ['The Explore agent started “Map the code”', 'The Explore agent finished “Map the code” in 4 min']);
   const ticked = run([...head, [4 * MIN, { kind: 'agent_stop', agent_id: 'x1' }], [5 * MIN, finish('1')]]);
-  assert.deepEqual(lines(ticked).slice(2), ['The Explore agent finished “Map the code” in 4 min', 'Claude marked “Map the code” as done, after 5 min']);
+  assert.deepEqual(lines(ticked).slice(2), ['The Explore agent finished “Map it” in 4 min', 'Claude marked “Map the code” as done, after 5 min']);
 });
 
 test('an agent goes by its task’s title, or by its assignment without the task number', () => {
@@ -110,6 +110,59 @@ test('an agent goes by its task’s title, or by its assignment without the task
   assert.equal(last(run([[0, launch('(task #4)')]])), 'The frontend agent started work');
   // Sent to look at finished work: it did not start that task again.
   assert.equal(last(run([[0, file('4', 'Build the UI')], [1, finish('4')], [2, launch('Review the button (task #4)')]])), 'The frontend agent started “Review the button”');
+});
+
+test('a reopened task is timed from the reopen', () => {
+  const back = status => ({ kind: 'task_update', id: '1', status });
+  const ev = [[0, file('1', 'A')], [0, go('1')], [MIN, finish('1')]];
+  assert.deepEqual(lines(run([...ev, [180 * MIN, go('1')], [181 * MIN, finish('1')]])).slice(-2), ['Claude started “A”', 'Claude finished “A” in 1 min']);
+  assert.deepEqual(lines(run([...ev, [2 * MIN, back('pending')], [180 * MIN, go('1')], [182 * MIN, finish('1')]])).slice(-2), ['Claude started “A”', 'Claude finished “A” in 2 min']);
+  assert.equal(last(run([...ev, [2 * MIN, back('pending')], [180 * MIN, finish('1')]])), 'Claude finished “A”', 'never restarted: no time to give');
+});
+
+test('work is told as current by its own agent’s activity, and ends when its agent hands over', () => {
+  const launch = bg => [[0, edit('a.js')], [1, { kind: 'agent_launch', type: 'Explore', desc: 'd', bg }], [1, { kind: 'agent_start', agent_id: 'x1', agent_type: 'Explore' }]];
+  const mine = st => Core.storyText(st, of(st, 'work')[0], st.meta.last);
+  assert.equal(mine(run(launch(false))), 'Claude edited a.js');
+  assert.equal(of(run(launch(false)), 'work')[0].end, T0 + 1);
+  assert.equal(mine(run(launch(true))), 'Claude is editing a.js');
+  assert.equal(mine(run([...launch(true), [120 * MIN, read('b', 'x1')]])), 'Claude edited a.js');
+  const quiet = run([...launch(true), [2, read('b', 'x1')], [120 * MIN, edit('c.js')]]);
+  assert.equal(Core.storyText(quiet, of(quiet, 'work').find(i => i.who === 'A1'), quiet.meta.last), 'The Explore agent read b');
+});
+
+test('an agent returning before its task is done does not claim the task', () => {
+  const go1 = desc => run([[0, file('1', 'Ship it')], [0, { kind: 'agent_launch', type: 'Explore', desc, prompt: 'look at task #1' }], [0, { kind: 'agent_start', agent_id: 'x1', agent_type: 'Explore' }], [MIN, { kind: 'agent_stop', agent_id: 'x1' }]]);
+  assert.equal(last(go1()), 'The Explore agent finished its work in 1 min');
+  assert.equal(last(go1('Look (task #1)')), 'The Explore agent finished “Look” in 1 min');
+  assert.equal(go1().story.pop().task, '1:1', 'still grouped with it');
+});
+
+test('a resumed agent is working again; a call that lands just after its stop is not', () => {
+  const stop = { kind: 'agent_stop', agent_id: 'x1' };
+  const ev = [...agent('Explore', 'Look'), [MIN, stop]];
+  assert.equal(last(run([...ev, [MIN + 500, read('b', 'x1')]])), 'The Explore agent read b');
+  const again = [...ev, [3 * MIN, read('b', 'x1')]];
+  assert.equal(last(run(again)), 'The Explore agent is reading b');
+  assert.equal(last(run([...again, [4 * MIN, stop]])), 'The Explore agent read b');
+  assert.equal(last(run([...again, [4 * MIN, stop], [4 * MIN + 500, read('c', 'x1')]])), 'The Explore agent read c');
+});
+
+test('a loop names a file outside the project by name only', () => {
+  const out = 'C:\\Users\\me\\n.txt';
+  assert.equal(last(run([1, 2, 3, 4, 5, 6].map(i => [i, edit(out)]))), 'Claude is stuck: it edited n.txt 6 times in 10 min');
+  assert.equal(last(run([1, 2, 3, 4].map(i => [i, read(out)]))), 'Claude is stuck: it keeps making the same call, Read n.txt 4 times in a row');
+});
+
+test('files seen are forgotten when the work closes', () => {
+  assert.deepEqual(run([[0, read('a.js')], [1, { kind: 'stop' }]]).storySeen, {});
+});
+
+test('missions are told apart by number, even at one timestamp', () => {
+  const st = run([[0, { kind: 'prompt', text: 'one' }], [0, file('1', 'A')], [0, finish('1')], [0, { kind: 'prompt', text: 'two' }], [0, read('a.js')], [0, file('2', 'B')]]);
+  assert.deepEqual(of(st, 'mission').map(i => Core.storyText(st, i, 0)), ['Mission 1 started', 'Mission 2 started']);
+  const rest = m => Core.storyGroups(st, m).pop().items.map(i => i.kind);
+  assert.deepEqual([rest(1), rest(2)], [['prompt', 'mission'], ['prompt', 'work', 'mission']]);
 });
 
 test('stopping while agents still run is not your turn', () => {

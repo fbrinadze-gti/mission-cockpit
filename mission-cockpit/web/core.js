@@ -571,17 +571,19 @@
   }
 
   // ---- the story: what happened, as items the page turns into plain sentences ----
-  // Items: { id, t, end, kind, who, task, reads, edits, runs, searches, file, text, error, ms, unblocked, etaDelta }.
+  // Items: { id, t, end, kind, who, task, mission, reads, edits, runs, searches, file, text, error, ms, unblocked, etaDelta }.
   // end is null while a work, stuck, waiting or standby item is still going on; every other kind is a moment.
   // reads counts different files, the rest count calls. text is what the item is about (a prompt, a command, an
   // agent's assignment), ms how long it took, unblocked the task keys a completion set free, and etaDelta
   // how far it moved the mission's finish in ms (negative = earlier).
+  // text is '' for an agent that returned with no assignment to name. mission is the number it belongs to (0 = before any).
   // A plan item also has its version, with the decision in text. All text is raw: the page escapes it.
   var STORY_CAP = 400, STORY_OPEN = { work: 1, stuck: 1, waiting: 1, standby: 1 };
   function storyAdd(st, t, kind, who, more) {
-    var it = { id: ++st.storyId, t: t, end: STORY_OPEN[kind] ? null : t, kind: kind, who: who, task: null, reads: 0, edits: 0, runs: 0, searches: 0,
+    var it = { id: ++st.storyId, t: t, end: STORY_OPEN[kind] ? null : t, kind: kind, who: who, task: null, mission: st.mission, reads: 0, edits: 0, runs: 0, searches: 0,
       file: null, text: null, error: null, ms: null, unblocked: [], etaDelta: null };
     for (var k in more) it[k] = more[k];
+    if (it.task) it.mission = st.tasks[it.task].mission;
     storyClose(st, t, kind, who);
     if (it.end == null) st.storyOpen[kind + ':' + who] = it;
     st.story.push(it);
@@ -591,6 +593,7 @@
   function storyClose(st, t, kind, who) {
     var k = kind + ':' + who;
     if (st.storyOpen[k]) { st.storyOpen[k].end = t; delete st.storyOpen[k]; }
+    if (kind === 'work') delete st.storySeen[who];
   }
   // The task a tool call belongs to: the one this agent started last, else the only one it was launched for.
   function storyTask(st, who) {
@@ -602,13 +605,11 @@
     return best ? best.key : soleTask(st.agents[who]);
   }
   function soleTask(ag) { return ag && ag.tasks.length === 1 ? ag.tasks[0] : null; }
-  // What a new agent was sent to do: null when that is its task (told by the task's title) or unknown. A task
-  // already finished doesn't count: an agent sent to review #4 did not start #4 again.
-  function agentWork(st, ag) {
-    var tk = st.tasks[soleTask(ag)];
-    if (ag.desc === ag.type || (tk && tk.status !== 'completed')) return null;
-    return ag.desc.replace(/\s*\(task #?\d+\)\s*$/i, '') || null;
-  }
+  // An agent's assignment in its launcher's words, or null when there were none.
+  function agentWork(ag) { return ag.desc === ag.type ? null : ag.desc.replace(/\s*\(task #?\d+\)\s*$/i, '') || null; }
+  // The same, but null when it has one unfinished task: the sentence then uses that task's title. A finished
+  // task doesn't count: an agent sent to review #4 did not start #4 again.
+  function agentAim(st, ag) { var tk = st.tasks[soleTask(ag)]; return tk && tk.status !== 'completed' ? null : agentWork(ag); }
 
   // The tasks an event can change.
   function storyTouched(st, ev) {
@@ -633,34 +634,37 @@
   function story(st, ev, t, who, before) {
     var stopped = ev.kind === 'session_end' ? [] : before.running.filter(function (k) { return st.agents[k].status !== 'running'; });
     if (ev.kind === 'agent_stop' && agentKeyFor(st, ev.agent_id)) stopped.push(agentKeyFor(st, ev.agent_id)); // resumed after it returned
+    stopped.forEach(function (k) { st.agents[k].quit = t; });
     var moved = ev.kind === 'task_update' || ev.kind === 'todo_write' || ev.kind === 'agent_launch';
 
     // What this event brought to an end.
     Object.keys(st.storyOpen).forEach(function (k) {
       var it = st.storyOpen[k], over = ev.kind === 'session_end';
-      if (it.kind === 'work') over = over || stopped.indexOf(it.who) >= 0 || (moved && storyTask(st, it.who) !== it.task);
+      if (it.kind === 'work') over = over || stopped.indexOf(it.who) >= 0 || (moved && storyTask(st, it.who) !== it.task) ||
+        (ev.kind === 'agent_launch' && !ev.bg && it.who === who); // it waits for the agent it launched
       else if (it.kind === 'stuck') over = over || !st.loops[it.who];
       else if (it.kind === 'waiting') over = over || !st.waiting;
       else over = over || (!PASSIVE[ev.kind] && !ev.agent && ev.kind.indexOf('agent_') < 0); // standby: main moves again
       if (over) storyClose(st, t, it.kind, it.who);
     });
 
-    for (var n = before.mission + 1; n <= st.mission; n++) storyAdd(st, t, 'mission', 'main', { text: st.missions[n - 1].label });
+    if (st.mission > before.mission) {
+      storyLeadIn(st);
+      storyAdd(st, t, 'mission', 'main', { text: st.missions[st.mission - 1].label });
+    }
     st.agentOrder.slice(before.agents).forEach(function (k) {
-      var ag = st.agents[k];
-      ag.work = agentWork(st, ag); // kept, so its end goes by the same name as its start
-      storyAdd(st, t, 'start', k, { task: soleTask(ag), text: ag.work });
+      storyAdd(st, t, 'start', k, { task: soleTask(st.agents[k]), text: agentAim(st, st.agents[k]) });
     });
     storyTasks(st, ev, t, who, before);
 
     before.running.forEach(function (k) {
       var ag = st.agents[k];
       if (stopped.indexOf(k) < 0) return;
-      var more = { task: soleTask(ag), text: ag.work, ms: t - ag.started };
-      if (ag.status === 'failed') { more.error = ev.error || null; storyAdd(st, t, 'failed', k, more); return; }
+      var more = { task: soleTask(ag), text: agentWork(ag) || '', ms: t - ag.started };
+      if (ag.status === 'failed') { more.text = agentAim(st, ag); more.error = ev.error || null; storyAdd(st, t, 'failed', k, more); return; }
       // Its own "finished" lines for every task it had already say this.
       var told = ag.tasks.length && ag.tasks.every(function (key) {
-        return st.story.some(function (it) { return it.kind === 'done' && it.who === k && it.task === key; });
+        return st.tasks[key].status === 'completed' && st.story.some(function (it) { return it.kind === 'done' && it.who === k && it.task === key; });
       });
       if (!told) storyAdd(st, t, 'done', k, more);
     });
@@ -690,13 +694,22 @@
     }
   }
 
+  // A new mission takes in what led to it: everything since the prompt behind it, or for the first mission all so far.
+  function storyLeadIn(st) {
+    var i = st.story.length - 1;
+    if (st.mission === 1) i = 0;
+    else while (i >= 0 && st.story[i].kind !== 'prompt') { if (st.story[i].kind === 'mission') return; i--; }
+    if (i >= 0) st.story.slice(i).forEach(function (it) { if (!it.task) it.mission = st.mission; });
+  }
+
   // Tasks this event started or finished, finished ones first.
   function storyTasks(st, ev, t, who, before) {
     var last = null, changed = storyTouched(st, ev).filter(function (tk) { return !tk.deleted && tk.status !== (before.tasks[tk.key] || { status: 'pending' }).status; });
     changed.forEach(function (tk) {
       if (tk.status !== 'completed') return;
-      var from = (before.tasks[tk.key] || {}).started;
-      last = tk;
+      // redo: 0 once finished, then when it was started again, so a reopened task isn't timed from its first start.
+      var from = tk.redo == null ? (before.tasks[tk.key] || {}).started : tk.redo;
+      last = tk; tk.redo = 0;
       storyAdd(st, t, 'done', who, { task: tk.key, ms: from ? t - from : null,
         unblocked: tk.blocks.filter(function (k) { var b = st.tasks[k]; return b && !b.deleted && b.status === 'pending' && !isBlocked(st, b); }) });
     });
@@ -707,7 +720,9 @@
     changed.forEach(function (tk) {
       if (tk.status !== 'in_progress') return;
       // Already told, by launching an agent for it or before a pause, unless it is being reopened.
-      var told = (before.tasks[tk.key] || {}).status !== 'completed' && st.story.some(function (it) {
+      var again = tk.redo === 0;
+      if (again) tk.redo = t;
+      var told = !again && st.story.some(function (it) {
         return it.kind === 'start' && it.task === tk.key && (it.who === who || it.who === tk.agentKey);
       });
       if (!told) storyAdd(st, t, 'start', who, { task: tk.key });
@@ -782,6 +797,8 @@
     return be('working', 'did some work');
   }
 
+  var LATE_MS = 5e3;
+
   // An item as one plain sentence: plain text, not HTML. A number we don't have is left out.
   function storyText(st, item, now) {
     var w = storyWho(st, item.who), tk = item.task && st.tasks[item.task];
@@ -789,20 +806,18 @@
     var took = item.ms >= 1000 ? ' in ' + plainDur(item.ms) : '', open = item.end == null;
     switch (item.kind) {
       case 'prompt': return item.text ? 'You asked: “' + trunc(item.text, 160) + '”' : 'You sent a message';
-      case 'mission': {
-        var n = st.missions.filter(function (m) { return m.started <= item.t; }).length;
-        return 'Mission ' + n + ' started';
-      }
+      case 'mission': return 'Mission ' + item.mission + ' started';
       case 'start': return w + ' started' + (title || ' work');
       case 'work': {
-        // Gone quiet for half an hour, or its agent has returned: it isn't doing this any more.
-        var ag = st.agents[item.who];
-        return workText(w, item, open && (!ag || ag.status === 'running') && !(now - (st.meta.last || 0) > HUNG_MS));
+        // Quiet for half an hour, or returned: it isn't doing this any more. A returned agent that makes calls later
+        // on was resumed; hooks race, so one landing within LATE_MS of its stop was made before it.
+        var ag = st.agents[item.who], at = (ag ? ag.lastAt : st.mainLastAt) || item.t;
+        return workText(w, item, open && (!ag || ag.status === 'running' || at - ag.quit > LATE_MS) && !(now - at > HUNG_MS));
       }
       case 'done': {
         // Claude ticking off a task a sub-agent worked on did not do that work itself.
         var by = item.who === 'main' && tk && tk.agentKey && st.agents[tk.agentKey];
-        var out = by && by.launched <= item.t ? w + ' marked' + title + ' as done' + (took && ', after' + took.slice(3)) : w + ' finished' + title + took;
+        var out = by && by.launched <= item.t ? w + ' marked' + title + ' as done' + (took && ', after' + took.slice(3)) : w + ' finished' + (title || ' its work') + took;
         var free = item.unblocked.map(function (k) { return '#' + st.tasks[k].id; }), end = free.pop();
         if (end) out += '. That unblocks ' + (free.length ? free.join(', ') + ' and ' : '') + end;
         if (item.etaDelta) out += '. The finish moved ' + plainDur(Math.abs(item.etaDelta)) + (item.etaDelta < 0 ? ' earlier' : ' later');
@@ -813,7 +828,8 @@
         return item.runs ? w + ' ran ' + (item.text ? '‘' + trunc(item.text, 80) + '’' : 'a command') + ' and it failed' + why
           : w + (title ? ' could not finish' + title : ' failed') + why;
       }
-      case 'stuck': return w + (open ? ' is' : ' was') + ' stuck: ' + item.text;
+      case 'stuck': return w + (open ? ' is' : ' was') + ' stuck: ' +
+        item.text.replace(/^(it edited |it keeps making the same call, Read )(.+)( \d+ times in )/, function (_, a, f, z) { return a + storyFile(f) + z; });
       case 'waiting': return w + (open ? ' needs' : ' needed') + ' you: ' + storyAsk(item.text);
       case 'standby': {
         if (item.text === 'ended') return 'The session ended';
@@ -830,27 +846,16 @@
     return item.text || '';
   }
 
-  // When mission n's part of the story begins: at the prompt that led to it.
-  function storyFrom(st, n) {
-    if (n <= 1) return -Infinity;
-    if (n > st.missions.length) return Infinity;
-    var from = st.missions[n - 1].started, prev = st.missions[n - 2].started;
-    for (var i = st.story.length - 1; i >= 0; i--) {
-      var it = st.story[i];
-      if (it.kind === 'prompt' && it.t <= from) return it.t > prev ? it.t : from;
-    }
-    return from;
-  }
   // A mission's story by task, in task order; what belongs to no task comes last, under a null task.
   // state is the summary's word (done, in progress, blocked, pending); ms runs to the last event while a task is open.
   function storyGroups(st, mission) {
-    var m = mission == null ? st.mission : mission, from = storyFrom(st, m), to = storyFrom(st, m + 1), by = {}, rest = [];
+    var m = mission == null ? st.mission : mission, by = {}, rest = [];
     var out = missionTasks(st, m).map(function (tk) {
       return by[tk.key] = { task: tk.key, title: tk.subject, state: statusWord(st, tk), ms: tk.started ? (tk.done || st.meta.last) - tk.started : null, items: [] };
     });
     st.story.forEach(function (it) {
       if (by[it.task]) by[it.task].items.push(it);
-      else if (it.task ? st.tasks[it.task].mission === m : it.t >= from && it.t < to) rest.push(it);
+      else if (it.mission === m) rest.push(it);
     });
     if (rest.length) out.push({ task: null, title: 'Not tied to a task', state: null, ms: null, items: rest });
     return out;

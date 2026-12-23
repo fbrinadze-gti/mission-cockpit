@@ -867,7 +867,7 @@
   function storyAsk(text) {
     var m = /permission to use ([\w:.-]*\w)/.exec(text) || /^Codex wants to run ([\w:.-]*\w)/.exec(text);
     if (m) return 'may it ' + (Object.prototype.hasOwnProperty.call(ASKS, m[1]) ? ASKS[m[1]] : 'use ' + m[1]) + '?';
-    return trunc(text, 160).replace(/^(Claude|Codex)( Code)? /, 'it ');
+    return trunc(text, 160).replace(/^(Claude|Codex)( Code)? needs your answer: */, '').replace(/^(Claude|Codex)( Code)? /, 'it ');
   }
 
   function workText(w, it, live) {

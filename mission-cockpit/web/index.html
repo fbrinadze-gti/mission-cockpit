@@ -58,7 +58,7 @@ select{padding:6px 8px;background:var(--panel)}
 @keyframes pulse{50%{opacity:.35}}
 #top #picker-cell{display:flex;align-items:center;gap:8px;min-width:0;margin-left:auto}
 #picker{min-width:80px;max-width:260px;flex:0 1 auto}
-#menu-btn{display:none}
+#menu-btn,#menu-tools{display:none}
 
 /* the mission: what it is, how far along, when it ends, what it cost */
 #stick{position:sticky;top:0;z-index:20;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -76,14 +76,17 @@ body.hangar #mission .stat:not(.s-status),body.hangar .pb{display:none}
 #progress i{display:block;height:100%;transition:width .4s}
 #waiting{display:none;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:6px 24px;background:var(--warnbg);border-top:1px solid var(--amber);color:var(--ink)}
 #waiting b{color:var(--amber);margin-right:8px}
+#waiting-text{min-width:0;overflow-wrap:anywhere}
 #waiting-age{color:var(--dim)}
 #waiting .btn{border-color:var(--amber);margin-left:auto}
 
 /* where Claude's questions go when no row fits them; the element moves into its row otherwise */
 #reply-slot{overflow-wrap:anywhere}
 #reply-slot:empty{display:none}
-#slot-home #reply-slot{padding:16px 24px;border-bottom:1px solid var(--line)}
-.task #reply-slot{position:relative;padding:4px 16px 20px 35px;pointer-events:auto}
+/* Padding only while there is something in it to see: the reply card's own wrapper stays when it is done. */
+#slot-home #reply-slot:has(.rp-card:not([hidden]),.rp-status:not(:empty):not(.rp-sr)){padding:16px 24px;border-bottom:1px solid var(--line)}
+.task #reply-slot{position:relative;padding:0 16px 0 35px;pointer-events:auto}
+.task #reply-slot:has(.rp-card:not([hidden]),.rp-status:not(:empty):not(.rp-sr)){padding-top:4px;padding-bottom:20px}
 
 /* mission tabs */
 #missions{display:flex;gap:6px;padding:8px 24px;border-bottom:1px solid var(--line);overflow-x:auto;align-items:center}
@@ -134,6 +137,12 @@ main{flex:1;padding:4px 24px 24px;min-width:0}
 .chip.done{color:var(--green);border-color:var(--okline)}
 .chip.run{color:var(--cyan)}
 
+.act .rp-note{flex:1 1 300px;max-width:640px}
+/* the files the session changed (Changes) */
+#changes-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:4px 0 10px;color:var(--dim)}
+#changes-say{flex:1 1 300px;margin:0;max-width:80ch}
+#changes .rv{padding:0}
+
 /* the raw log (Details) */
 #log-panel{margin-top:10px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
 #log{max-height:min(340px,45vh);overflow:auto;padding:6px 0}
@@ -162,8 +171,8 @@ main{flex:1;padding:4px 24px 24px;min-width:0}
 .txt:hover{background:var(--panel2)}
 .txt:focus-visible{outline-offset:-2px}
 .txt .t1{display:flex;gap:4px 12px;align-items:baseline;justify-content:space-between}
-.txt .nm{font-weight:600;font-size:16px;line-height:1.35;color:var(--hi);overflow-wrap:anywhere} .txt .nm i{font-style:normal;font-weight:400;color:var(--dim);margin-right:6px}
-.txt .nm:before{content:"";display:inline-block;width:7px;height:7px;margin:0 10px 2px 1px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}
+.txt .nm{position:relative;padding-left:20px;font-weight:600;font-size:16px;line-height:1.35;color:var(--hi);overflow-wrap:anywhere} .txt .nm i{font-style:normal;font-weight:400;color:var(--dim);margin-right:6px}
+.txt .nm:before{content:"";position:absolute;left:1px;top:6px;width:7px;height:7px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}
 .txt[aria-expanded=true] .nm:before{transform:rotate(45deg) translate(-1px,-1px)}
 .txt .wd{flex:none;color:var(--s,var(--dim));font-weight:600}
 .txt .sn{margin-left:20px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--tx);overflow-wrap:anywhere}
@@ -173,13 +182,13 @@ main{flex:1;padding:4px 24px 24px;min-width:0}
 .s-wait .nm,.s-ready .nm{color:var(--ink)}
 .s-needs .txt,.s-needs .tb,.s-needs #reply-slot{background:var(--warnbg)}
 .tb{pointer-events:auto;position:relative;padding:4px 16px 16px 35px;background:var(--bg)}
-.tb .ds{margin:0 0 8px;max-width:80ch;color:var(--dim)}
+.tb .ds{overflow-wrap:anywhere;margin:0 0 8px;max-width:80ch;color:var(--dim)}
 .story{list-style:none;margin:0;padding:0;max-width:110ch}
 .story li{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;padding:3px 0;overflow-wrap:anywhere}
 .story time{color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
 .story .bad{color:var(--red)} .story .ask{color:var(--amber)} .story .good{color:var(--green)}
 .tb .l{padding:1px 0}
-.act{pointer-events:auto;position:relative;padding:0 16px 16px 35px;background:var(--bg)}
+.act{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;pointer-events:auto;position:relative;padding:0 16px 16px 35px;background:var(--bg)}
 .empty{padding:40px 20px;color:var(--dim);text-align:center}
 .empty b{display:block;font:700 13px var(--mono);letter-spacing:.14em;margin-bottom:6px}
 .empty p{margin:4px 0}
@@ -217,7 +226,7 @@ text{font-family:var(--mono)}
 #hangar{display:none;padding:24px;flex:1;font:12px/1.45 var(--mono)}
 .lane{margin-bottom:22px}.lane h3{font-size:11px;letter-spacing:.16em;color:var(--dim);margin:0 0 10px;font-weight:600}.lane.needs h3{color:var(--amber)}
 .lane .cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))}.lane .none{color:var(--dim);font-size:12px}.card .wt{color:var(--amber);margin:8px 0;font-size:12px}
-.card{border:1px solid var(--line2);background:var(--panel);padding:14px;text-decoration:none;color:inherit;display:block}
+.card{overflow-wrap:anywhere;border:1px solid var(--line2);background:var(--panel);padding:14px;text-decoration:none;color:inherit;display:block}
 .card:hover{border-color:var(--ink)}
 .card .p{display:flex;justify-content:space-between;color:var(--dim);font-size:11px;letter-spacing:.1em}
 .card .lb{color:var(--hi);font-size:13px;margin:8px 0 10px;min-height:38px}
@@ -271,10 +280,12 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
 @media (max-width:720px){
   html{scroll-padding-top:70px}
   #top,#mission,#missions,#since,#waiting,#foot,main{padding-left:14px;padding-right:14px}
-  #slot-home #reply-slot{padding:14px}
+  #slot-home #reply-slot:has(.rp-card:not([hidden]),.rp-status:not(:empty):not(.rp-sr)){padding:14px}
   .brand{margin-right:auto}
   #menu-btn{display:inline-flex}
   #top #picker-cell{display:none;justify-content:flex-start} #top.menu #picker-cell{display:flex}
+  #top.menu #menu-tools{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%}
+  .legend{display:none}
   #picker{flex:1 1 100%;max-width:100%}
   #stick{display:contents} /* only the waiting line stays in view, so the page keeps its height */
   #mission,#progress{background-color:var(--panel)}
@@ -285,7 +296,7 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
   .txt{min-height:44px;padding:10px 4px 4px 10px}
   .bar-slot{min-height:44px}
   .dep{display:none} /* the sentence says what a task waits for */
-  .tb,.act,.task #reply-slot{padding-left:13px;padding-right:4px} .txt .sn{margin-left:0}
+  .tb,.act,.task #reply-slot{padding-left:13px;padding-right:4px}
   [data-key=mission] .bar-slot{display:none}
   .story li{grid-template-columns:66px minmax(0,1fr);gap:8px}
   .l{grid-template-columns:64px minmax(0,1fr);gap:0 8px;padding:4px 10px;white-space:normal;overflow-wrap:anywhere} .l .tx{grid-column:1/3}
@@ -302,8 +313,9 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
   <div class="brand"><span id="link" class="lamp"></span>CC<b>//</b>COCKPIT</div>
   <button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button>
   <button class="btn" id="notify-btn" aria-label="Turn desktop notifications on" hidden></button>
-  <button class="btn" id="menu-btn" aria-expanded="false" aria-controls="picker-cell">Menu</button>
-  <div id="picker-cell"><select id="picker" title="Switch session" aria-label="Switch session"></select><a class="btn" id="hangar-btn" href="/">All sessions</a><button class="btn" id="replay-btn" title="Play this session back from the start">Replay</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">Copy summary</button></div>
+  <button class="btn" id="menu-btn" aria-expanded="false" aria-controls="picker-cell menu-tools">Menu</button>
+  <div id="picker-cell"><select id="picker" title="Switch session" aria-label="Switch session"></select><a class="btn" id="hangar-btn" href="/">All sessions</a><button class="btn" id="replay-btn" title="Play this session back from the start">Replay</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">Copy summary</button><button class="btn" id="recap-btn" title="Save a picture of this mission's numbers" hidden>Save recap</button></div>
+  <div id="menu-tools"></div>
 </header>
 <div id="stick">
   <section id="mission" aria-label="Mission">
@@ -323,7 +335,7 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
 <main id="cockpit">
   <div id="tools">
     <span class="seg vsw" role="group" aria-label="Timeline by"><button class="btn" data-view="tasks">Tasks</button><button class="btn" data-view="agents">Agents</button></span>
-    <span class="seg" role="group" aria-label="What happened, as"><button class="btn" data-feed="story" title="What happened, in plain sentences">Story</button><button class="btn" data-feed="details" title="The full activity log">Details</button></span>
+    <span class="seg" id="feed-seg" role="group" aria-label="What happened, as"><button class="btn" data-feed="story" title="What happened, in plain sentences">Story</button><button class="btn" data-feed="details" title="The full activity log">Details</button><button class="btn" data-feed="changes" title="The files this session changed, by task">Changes</button></span>
     <button class="btn" id="nums-btn" aria-expanded="false" aria-controls="kpis">More numbers</button>
     <span class="legend" id="legend"></span>
   </div>
@@ -342,7 +354,11 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
   </section>
   <section id="crew" aria-label="Agents"><button class="btn" id="crew-btn" aria-expanded="false" aria-controls="agents"></button><div id="agents" hidden></div></section>
   <section id="log-panel" aria-label="Activity log" hidden><div id="log" tabindex="0"></div></section>
-  <section id="gantt-panel" aria-label="Timeline"><div id="gantt-wrap"><svg id="gantt"></svg><div id="rows"></div></div></section>
+  <section id="changes-panel" aria-label="Changes" hidden>
+    <div id="changes-bar"><p id="changes-say"></p><button class="btn" id="changes-go"></button></div>
+    <div id="changes"></div>
+  </section>
+  <section id="gantt-panel" aria-label="Timeline"><div id="gantt-wrap"><div id="rows"></div><svg id="gantt"></svg></div></section>
 </main>
 <section id="hangar"></section>
 <footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><span id="ver"></span><span id="team"></span><div id="demo">Demo, a simulated session <button class="btn" id="replay">Replay</button></div></footer>
@@ -354,6 +370,7 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
 <script src="plan.js"></script>
 <script src="review.js"></script>
 <script src="reply.js"></script>
+<script src="demo.js"></script>
 <script src="page.js"></script>
 </body>
 </html>

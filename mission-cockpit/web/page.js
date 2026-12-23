@@ -45,6 +45,12 @@ function setFavicon(state) {
   $('favicon').setAttribute('href', href);
 }
 
+// Who asks a question, for a sentence.
+function askerName(c) {
+  var a = c.agent && st.agents[st.realIds[c.agent]];
+  return a ? 'The ' + String(a.type || 'agent').split(':').pop() + (/agent$/i.test(a.type) ? '' : ' agent') : c.agent ? 'An agent' : 'Claude';
+}
+
 /* ---------- header, missions, kpis ---------- */
 var STATUS = { active: 'Active', idle: 'Idle', ended: 'Ended', waiting: 'Waiting on you' };
 function renderTop() {
@@ -59,9 +65,17 @@ function renderTop() {
   renderNotice();
   var w = $('waiting');
   // The text is an alert, so it is written once; its age ticks outside it.
-  if (st.waiting) { w.style.display = 'flex'; put($('waiting-text'), '<b>Waiting on you</b>' + esc(st.waiting.text)); $('waiting-age').textContent = 'For ' + dur(now() - st.waiting.t) + '. Answer in Claude Code'; }
+  var ask = CockpitReply.showing(), paired = CockpitReply.paired();
+  if (st.waiting || ask) {
+    w.style.display = 'flex';
+    put($('waiting-text'), '<b>Waiting on you</b>' + esc(ask ? askerName(ask) + (ask.tool === 'ExitPlanMode' ? ' wants you to review a plan' : ' has a question') : st.waiting.text));
+    // Only a question or a plan can be answered here: a permission stays in the terminal.
+    var how = demoUntil ? '. The demo carries on by itself in ' + dur(Math.max(0, demoUntil - now())) : ask ? '' : !paired ? '. Answer in Claude Code'
+      : CockpitReply.asks(st) ? '' : '. This one is answered in the terminal';
+    $('waiting-age').textContent = 'For ' + dur(now() - (ask || st.waiting).t) + how;
+  }
   else { w.style.display = 'none'; put($('waiting-text'), ''); }
-  $('menu-btn').hidden = $('picker-cell').style.display === 'none';
+  $('recap-btn').hidden = !curMission() || Core.missionState(st, curMission()) !== 'done';
   setFavicon(Core.iconState(st));
   renderNotify();
   document.title = (st.waiting ? '⚠ Waiting · ' : '') + 'Mission Cockpit';
@@ -115,10 +129,19 @@ $('missions').addEventListener('click', function (e) {
 });
 $('nums-btn').addEventListener('click', function () { setOpen(this, $('kpis'), $('kpis').hidden); });
 $('menu-btn').addEventListener('click', function () { this.setAttribute('aria-expanded', String($('top').classList.toggle('menu'))); });
-// To the row Claude is waiting in; one that belongs to no task waits in the Mission row.
+// On a phone the choices above the timeline live in the menu, so the first screen is left for the tasks.
+var phone = matchMedia('(max-width:720px)');
+function placeTools() {
+  var to = $(phone.matches ? 'menu-tools' : 'tools');
+  if ($('nums-btn').parentNode !== to) [$('feed-seg'), $('nums-btn')].forEach(function (el) { to.insertBefore(el, phone.matches ? null : $('legend')); });
+}
+phone.addEventListener('change', placeTools); placeTools();
+// To the card Claude is waiting on, else to the row; one that belongs to no task waits in the Mission row.
 $('waiting-go').addEventListener('click', function () {
-  sel = null; if (view !== 'tasks') setView('tasks');
+  sel = null; if (view !== 'tasks' || feedView === 'changes') setView('tasks');
   renderAll();
+  var ask = CockpitReply.showing(), to = ask && ask.el.querySelector('input,.rp-scroll');
+  if (to) { ask.el.scrollIntoView({ block: 'center' }); to.focus({ preventScroll: true }); return; }
   var b = $('rows').querySelector('.s-needs button'); if (!b) return;
   b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'center' });
 });
@@ -152,11 +175,10 @@ var view = 'tasks';
 try { if (localStorage.getItem('cockpit-view') === 'agents') view = 'agents'; } catch (e) {}
 function setView(v) {
   view = v; try { localStorage.setItem('cockpit-view', v); } catch (e) {}
-  document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === v)); });
+  if (feedView === 'changes') setFeed(lastFeed); else showFeed();
   unpin(); hover = null; dirty = true;
 }
 document.querySelectorAll('[data-view]').forEach(function (b) {
-  b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === view));
   b.addEventListener('click', function (e) { e.stopPropagation(); setView(b.getAttribute('data-view')); });
 });
 
@@ -213,19 +235,25 @@ function renderEta(fc, pva, t) {
 var TONES = { done: ['Done', '#3ee08f'], work: ['Working', '#4fd1ff'], needs: ['Needs you', '#ffb347'], stuck: ['Stuck', '#ff5d5d'],
   paused: ['Paused', '#7b8a99'], wait: ['Waiting', '#7b8a99'], ready: ['Ready', '#7b8a99'], none: ['', '#7b8a99'] };
 var STORY_CLS = { failed: 'bad', stuck: 'bad', waiting: 'ask', done: 'good' };
-var feedView = 'story';      // 'story' or 'details', in every open row
+var feedView = 'story';      // 'story' or 'details' in every open row, or 'changes' in place of the rows
 try { if (localStorage.getItem('cockpit-feed') === 'details') feedView = 'details'; } catch (e) {}
 var rowEls = {};             // task key (or 'mission') -> the row's elements, kept across redraws
 var userOpen = {};           // the same keys -> open or closed by hand, which wins over the default
 var saidWords = null;        // the state words last drawn, to announce the ones that change
 
+var lastFeed = feedView;     // what the rows show when you come back from the changes; Changes itself is not remembered
 function setFeed(v) {
-  feedView = v; try { localStorage.setItem('cockpit-feed', v); } catch (e) {}
-  showFeed(); logSig = ''; dirty = true;
+  feedView = v;
+  if (v === 'changes') loadChanges();
+  else { lastFeed = v; try { localStorage.setItem('cockpit-feed', v); } catch (e) {} }
+  showFeed(); placeSlot(); logSig = ''; dirty = true;
 }
 function showFeed() {
   document.querySelectorAll('[data-feed]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-feed') === feedView)); });
+  var changes = feedView === 'changes';
+  document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-pressed', String(!changes && b.getAttribute('data-view') === view)); });
   $('log-panel').hidden = feedView !== 'details';
+  $('changes-panel').hidden = !changes; $('gantt-panel').hidden = $('legend').hidden = changes;
 }
 document.querySelectorAll('[data-feed]').forEach(function (b) { b.addEventListener('click', function () { setFeed(b.getAttribute('data-feed')); }); });
 showFeed();
@@ -255,12 +283,15 @@ function lineOf(tk, tone, items, t) {
   if (tone === 'ready') return 'Ready to start';
   var it = tone === 'needs' ? openItem('waiting', tk.key) : tone === 'stuck' ? openItem('stuck', tk.key) : null;
   if (tone === 'stuck' && !it) return 'No activity for ' + dur(t - Core.lastActivity(st, tk));
-  if (tone === 'done') it = items.filter(function (x) { return x.kind === 'done'; }).pop();
+  if (tone === 'done') {
+    it = items.filter(function (x) { return x.kind === 'done'; }).pop();
+    if (!it) return 'Finished at ' + clockTime(tk.done) + (tk.started ? ', after ' + dur(tk.done - tk.started) : ''); // the story keeps only so much
+  }
   it = it || items[items.length - 1];
   return it ? sentence(it, tk, t) : tk.activeForm || TONES[tone][0];
 }
 function storyHtml(items, tk, t) {
-  if (!items.length) return '<p class="ds">Nothing has happened here yet.</p>';
+  if (!items.length) return '<p class="ds">' + (tk && tk.started ? 'Started at ' + esc(clockTime(tk.started)) + (tk.done ? ', finished at ' + esc(clockTime(tk.done)) : '') + '. Earlier activity is no longer kept.' : 'Nothing has happened here yet.') + '</p>';
   return '<ol class="story">' + items.map(function (it) {
     return '<li><time>' + esc(clockTime(it.t)) + '</time><span class="' + (STORY_CLS[it.kind] || '') + '">' + esc(sentence(it, tk, t)) + '</span></li>';
   }).join('') + '</ol>';
@@ -277,7 +308,7 @@ function newRow(key) {
   el.setAttribute('data-key', key);
   r.body.id = 'tb-' + key; r.btn.setAttribute('aria-controls', r.body.id);
   r.btn.addEventListener('click', function () { userOpen[key] = r.btn.getAttribute('aria-expanded') !== 'true'; dirty = true; });
-  var copy = add(r.act, 'button', 'btn'); copy.textContent = 'Copy recovery prompt';
+  var copy = r.copy = add(r.act, 'button', 'btn'); copy.textContent = 'Copy recovery prompt';
   copy.addEventListener('click', function () {
     var tk = st.tasks[key], p = tk && Core.recoveryPrompt(st, tk, now());
     if (p) copyText(p, function (ok) { copy.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(function () { copy.textContent = 'Copy recovery prompt'; }, 1500); });
@@ -289,15 +320,51 @@ function drawRow(key, tone, name, line, open, body) {
   if (r.tone !== tone) { r.tone = tone; r.el.className = 'task s-' + tone; }
   put(r.btn, '<span class="t1"><span class="nm">' + name + '</span><span class="wd">' + TONES[tone][0] + '</span></span><span class="sn">' + esc(line) + '</span>');
   if (r.open !== open) { r.open = open; setOpen(r.btn, r.body, open); }
-  r.act.hidden = !(open && tone === 'stuck');
+  // A stuck task's recovery prompt, and a note to Claude where this page can send one.
+  var note = open && key !== 'fold' && CockpitReply.noteButton(key === 'mission' ? null : key);
+  if (note) { if (note.parentNode !== r.act) r.act.appendChild(note); } else if (open && r.note) r.note.remove();
+  r.note = note || (open ? null : r.note);
+  r.copy.hidden = tone !== 'stuck';
+  r.act.hidden = !(open && (note || tone === 'stuck'));
   if (open) put(r.body, body());
+}
+// Text (or a pick) somebody has put in the fields of el.
+function typedIn(el) {
+  return !!el && [].some.call(el.querySelectorAll('input,textarea'), function (i) { return i.type === 'radio' || i.type === 'checkbox' ? i.checked : i.value.trim(); });
+}
+// The order of the rows: what needs you, what is stuck, the Mission row, then the plan. Once more than five tasks are
+// done and something is still open, all but the last finished one share one row. Nothing moves by itself while
+// somebody points at the list, touches it or is inside it.
+var order = { m: 0, keys: [], folded: {} }, atRows = false, rowsBox = $('gantt-wrap');
+rowsBox.addEventListener('pointerenter', function () { atRows = true; });
+rowsBox.addEventListener('pointerleave', function () { atRows = false; dirty = true; });
+rowsBox.addEventListener('focusout', function () { dirty = true; });
+function arrange(m, plan, hasMission, tones) {
+  var all = (hasMission ? ['mission'] : []).concat(plan), keys, folded = {};
+  if (order.m === m && (atRows || rowsBox.contains(document.activeElement))) {
+    keys = order.keys.filter(function (k) { return k === 'fold' || all.indexOf(k) >= 0; });
+    folded = order.folded;
+    all.forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); });
+  } else {
+    var done = plan.filter(function (k) { return tones[k] === 'done'; }).sort(function (a, b) { return st.tasks[a].done - st.tasks[b].done; });
+    if (done.length > 5 && done.length < plan.length) done.slice(0, -1).forEach(function (k) { if (!(rowEls[k] && typedIn(rowEls[k].note))) folded[k] = 1; });
+    var rank = function (k) { return tones[k] === 'needs' ? 0 : tones[k] === 'stuck' ? 1 : k === 'mission' ? 2 : 3; };
+    all.sort(function (a, b) { return rank(a) - rank(b); });
+    var inFold = all.filter(function (k) { return folded[k]; });
+    keys = all.filter(function (k) { return !folded[k]; });
+    if (inFold.length) keys.splice.apply(keys, [all.indexOf(inFold[0]), 0, 'fold'].concat(inFold));
+  }
+  order = { m: m, keys: keys, folded: folded };
 }
 // Brings the rows up to date and says where the page put them, for the chart behind (Gantt.tasks opts.layout).
 function renderRows(m, t) {
   var box = $('rows'), groups = Core.storyGroups(st, m || 1), rest = groups.length && !groups[groups.length - 1].task ? groups.pop() : null, seen = {}, words = {}, said = [];
   var ask = rest && st.waiting && rest.items.indexOf(openItem('waiting', null)) >= 0;
-  // The Mission row first, then a row per task. Rows are only ever inserted or removed, never moved.
-  var keys = (rest ? ['mission'] : []).concat(groups.map(function (g) { return g.task; })), at = box.firstChild;
+  var plan = groups.map(function (g) { return g.task; }), tones = { mission: ask ? 'needs' : 'none' };
+  plan.forEach(function (k) { tones[k] = toneOf(st.tasks[k], t); });
+  arrange(m, plan, !!rest, tones);
+  var inFold = order.keys.filter(function (k) { return order.folded[k]; });
+  var keys = order.keys.filter(function (k) { return k === 'fold' ? inFold.length : !order.folded[k] || userOpen.fold; }), at = box.firstChild;
   keys.forEach(function (k) { seen[k] = 1; });
   Object.keys(rowEls).forEach(function (k) {
     if (seen[k]) return;
@@ -307,34 +374,41 @@ function renderRows(m, t) {
     el.remove();
   });
   keys.forEach(function (k) {
-    if (rowEls[k]) { at = rowEls[k].el.nextSibling; return; }
-    rowEls[k] = newRow(k); box.insertBefore(rowEls[k].el, at);
+    var el = (rowEls[k] || (rowEls[k] = newRow(k))).el;
+    if (el === at) { at = el.nextSibling; return; }
+    var sc = el.contains(slotEl) && slotEl.querySelector('.rp-card:not([hidden]) .rp-scroll'), top = sc ? sc.scrollTop : 0;
+    box.insertBefore(el, at);
+    if (top) sc.scrollTop = top; // moving an element resets its scroll
   });
+  if (rowEls.fold) {
+    drawRow('fold', 'none', inFold.length + ' done', inFold.map(function (k) { return '#' + st.tasks[k].id; }).join(', '), !!userOpen.fold, function () { return ''; });
+    rowEls.fold.body.hidden = true; // it opens to the rows below it
+  }
   if (rest) {
-    var tone = ask ? 'needs' : 'none', isOpen = 'mission' in userOpen ? userOpen.mission : ask;
-    drawRow('mission', tone, 'Mission', sentence(ask ? openItem('waiting', null) : rest.items.filter(function (x) { return x.kind !== 'mission'; }).pop() || rest.items[0], null, t), !!isOpen, function () {
+    var tone = tones.mission, isOpen = 'mission' in userOpen ? userOpen.mission : ask;
+    drawRow('mission', tone, 'Mission', sentence(ask ? openItem('waiting', null) : rest.items.filter(function (x) { return x.kind !== 'mission' && !(x.task && st.tasks[x.task] && st.tasks[x.task].deleted); }).pop() || rest.items[0], null, t), !!isOpen, function () {
       return feedView === 'details' ? taskLog(null) : storyHtml(rest.items, null, t);
     });
   }
   groups.forEach(function (g) {
-    var tk = st.tasks[g.task], tone = toneOf(tk, t), dflt = tone === 'work' || tone === 'stuck' || tone === 'needs';
+    var tk = st.tasks[g.task], tone = tones[g.task], dflt = tone === 'work' || tone === 'stuck' || tone === 'needs';
     words[g.task] = tone;
     if (saidWords && saidWords[g.task] && saidWords[g.task] !== tone) said.push('Task ' + tk.id + ' ' + Core.trunc(tk.subject, 60) + ': ' + TONES[tone][0]);
-    drawRow(g.task, tone, '<i>#' + esc(tk.id) + '</i>' + esc(tk.subject), lineOf(tk, tone, g.items, t), g.task in userOpen ? userOpen[g.task] : dflt, function () {
+    if (rowEls[g.task]) drawRow(g.task, tone, '<i>#' + esc(tk.id) + '</i>' + esc(tk.subject), lineOf(tk, tone, g.items, t), g.task in userOpen ? userOpen[g.task] : dflt, function () {
       return (tk.description ? '<p class="ds">' + esc(tk.description) + '</p>' : '') + (feedView === 'details' ? taskLog(g.task) : storyHtml(g.items, tk, t));
     });
   });
   if (said.length) $('live').textContent = said.join('. ');
   saidWords = words;
   placeSlot();
-  return groups.map(function (g) { return g.task; });
+  return plan;
 }
 // Read after every row is written, so the browser lays the page out once.
 function rowLayout(keys, over) {
-  var rows = {}, first = rowEls[keys[0]].slot;
+  var rows = {}, first = (rowEls[keys.filter(function (k) { return rowEls[k]; })[0]] || rowEls.fold).slot;
   keys.forEach(function (k) {
-    var r = rowEls[k], h = r.slot.offsetHeight, c = TONES[r.tone];
-    rows[k] = { y: r.el.offsetTop, h: r.th.offsetHeight, cy: r.slot.offsetTop + h / 2, tone: r.tone, color: c[1], fill: r.tone === 'needs' ? '#2a1d05' : null };
+    var r = rowEls[k] || rowEls.fold, h = r.slot.offsetHeight, tone = rowEls[k] ? r.tone : 'done';
+    rows[k] = { y: r.el.offsetTop, h: r.th.offsetHeight, cy: r.slot.offsetTop + h / 2, tone: tone, folded: !rowEls[k], color: TONES[tone][1], fill: r.tone === 'needs' ? '#2a1d05' : null };
   });
   return { left: first.offsetLeft, over: over, names: first.offsetLeft > 100, height: $('rows').offsetHeight, rows: rows };
 }
@@ -347,7 +421,7 @@ if (typeof ResizeObserver !== 'undefined') new ResizeObserver(function () { dirt
 var slotKey = null, slotEl = $('reply-slot'), slotHome = $('slot-home');
 function replySlot(key) { slotKey = key; placeSlot(); return slotEl; }
 function placeSlot() {
-  var row = slotKey != null && view === 'tasks' && !hangarMode && rowEls[slotKey], to = row ? row.el : slotHome;
+  var row = slotKey != null && view === 'tasks' && feedView !== 'changes' && !hangarMode && rowEls[slotKey], to = row ? row.el : slotHome;
   if (slotEl.parentNode === to) return;
   // Moving an element takes the focus out of it: put it back, with the cursor where it was.
   var a = document.activeElement, had = a && slotEl.contains(a), from = null, upto = null;
@@ -359,7 +433,43 @@ function placeSlot() {
 }
 window.CockpitPage = { replySlot: replySlot };
 
+/* ---------- Changes: the session's files and diffs, by task (review.js) ---------- */
+var changesData = null, changesBusy = false;
+function loadChanges() {
+  if (demo === true) { changesData = CockpitDemo.changes(st); return; }
+  if (changesBusy || !CockpitReply.paired()) return;
+  changesBusy = true;
+  // getChanges holds the key and takes only the session, so load's own path and headers are not used.
+  CockpitReview.load(sessionId, '', function () { return CockpitReply.getChanges(sessionId); }).then(function (d) {
+    changesBusy = false; dirty = true;
+    if (d.status !== 403) changesData = d; // 403: the lock shows; what was there, and its comments, stay
+  });
+}
+function renderChanges() {
+  var on = demo === true || CockpitReply.paired(), go = $('changes-go');
+  $('changes').hidden = !on; go.hidden = on === null || (demo === 'replay' && !on); go.disabled = changesBusy;
+  $('changes-say').textContent = on === false ? 'To see the changed files and their diffs, turn on answering. It takes one code, once per browser, and also lets you answer Claude from here.'
+    : demo === true ? 'Sample changes from the demo, by task. Select a line to comment on it.'
+    : 'What changed in the project folder since this session started, by task. Select a line to comment on it.' + (changesData && changesData.note ? ' ' + changesData.note : '');
+  go.textContent = on === false ? 'Turn on answering' : changesBusy ? 'Reading' : 'Refresh';
+  if (!on) return;
+  CockpitReview.render($('changes'), { data: changesData, onNote: function (text, taskKey) {
+    return demo === true ? Promise.resolve({ ok: false, message: 'This is a demo, so nothing is sent. Your comments are still here.' }) : CockpitReply.note(text, taskKey);
+  } });
+}
+$('changes-go').addEventListener('click', function () {
+  if (demo !== true && CockpitReply.paired() === false) return CockpitReply.turnOn();
+  loadChanges(); dirty = true;
+});
+// Something for Claude that has not been sent: this page then never leaves by itself.
+function unsent() { return CockpitReply.hasDraft() || CockpitReview.hasDraft($('changes')); }
+
 function renderGantt() {
+  if (feedView === 'changes') { // the chart is out of sight: only the header needs its forecast
+    if (Core.missionTasks(st, curMission()).length) renderEta(Core.forecast(st, curMission(), now()), pvaFor(curMission()), now());
+    saidWords = null;
+    return renderChanges();
+  }
   if (view === 'agents') return renderLanes();
   var wrap = $('gantt-wrap'), svg = $('gantt'), t = now(), m = curMission();
   $('rows').hidden = false;
@@ -422,7 +532,7 @@ function filesHtml(tk) {
 function taskTip(tk, full) {
   var s = lastSch && lastSch[tk.key];
   var own = ownerOf(tk), rp = full && Core.recoveryPrompt(st, tk, now());
-  var rows = [['STATUS', Core.isBlocked(st, tk) ? 'BLOCKED' : tk.status.replace('_', ' ').toUpperCase()], ['OWNER', own ? own.name : 'unassigned'], ['FILED', hhmmss(tk.created)]];
+  var rows = [['STATUS', Core.isBlocked(st, tk) ? 'BLOCKED' : tk.status.replace('_', ' ').toUpperCase()], ['OWNER', !own ? 'unassigned' : own.key === 'main' ? 'Claude' : own.name], ['FILED', hhmmss(tk.created)]];
   if (tk.started) rows.push(['STARTED', hhmmss(tk.started)]);
   if (tk.done) rows.push(['DONE', hhmmss(tk.done) + '  (' + dur(tk.done - tk.started) + ')']);
   else if (s && s.proj) rows.push(['FORECAST', 'done ≈ ' + hhmmss(s.e)]);
@@ -607,7 +717,15 @@ $('theme-btn').addEventListener('click', function () { var t = theme === 'light'
 function frame() { if (dirty && !hangarMode) { dirty = false; renderAll(); } requestAnimationFrame(frame); }
 // Redraw each second while work is live, and once more when a silent turn turns idle (#35).
 var shownStatus = '';
-setInterval(function () { if (hangarMode) return; renderClock(); var cur = Core.statusAt(st, now()); if (cur === 'active' || cur === 'waiting' || cur !== shownStatus) dirty = true; }, 1000);
+var wasPaired = null, wasAsked = null;
+setInterval(function () {
+  if (hangarMode) return;
+  renderClock();
+  // Pairing and cards change with no event of the session's own.
+  var p = CockpitReply.paired(), ask = CockpitReply.showing(), el = ask && ask.el;
+  if (p !== wasPaired || el !== wasAsked) { if (p && !wasPaired && feedView === 'changes') loadChanges(); wasPaired = p; wasAsked = el; dirty = true; }
+  var cur = Core.statusAt(st, now()); if (cur === 'active' || cur === 'waiting' || cur !== shownStatus) dirty = true;
+}, 1000);
 window.addEventListener('resize', function () { dirty = true; });
 // Live events only: the init replay applies history with Core.apply directly, so past
 // missions don't each fire a liftoff when the page loads.
@@ -617,7 +735,7 @@ function feed(ev) { var m = st.mission; Core.apply(st, ev); dirty = true; notify
 /* ---------- launch board (1.3.0) ---------- */
 var Launch = (function () {
   var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var CHECKS = ['UPLINK', 'TELEMETRY', 'FLIGHT PLAN', 'CREW', 'COMMS'];
+  var CHECKS = ['UPLINK', 'TELEMETRY', 'TASKS', 'AGENTS', 'STORY'];
   var STEP = 160, LEAD = 200, HOLD = 500;
   function powerUp() {
     document.body.classList.add('powerup');
@@ -673,16 +791,17 @@ var openMode = 'first-task', offer = null, noKeyShown = false, unreachable = fal
 function renderNotice() {
   var html = '';
   if (noKeyShown) html = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit.';
+  else if (demoSaid) html = esc(demoSaid);
   else if (unreachable) html = 'Can\'t reach the cockpit. Trying again.';
   else if (offer) html = 'NEW SESSION · ' + esc((offer.project || 'SESSION').toUpperCase() + ' — ' + Core.trunc(offer.label || offer.id, 50)) +
     ' <a class="btn" href="/s/' + encodeURIComponent(offer.id) + '">FOLLOW IT →</a><button class="btn" id="notice-x" title="Dismiss">✕</button>';
-  else if (!demo && !hangarMode && st.meta.status === 'ended') html = 'SESSION ENDED · ' + (openMode === 'never' ? 'You can close this window.' : 'This window switches to your next session.');
+  else if (!demo && !hangarMode && st.meta.status === 'ended') html = 'SESSION ENDED · ' + (openMode === 'never' ? 'You can close this window.' : unsent() ? 'This window stays here while it holds text you have not sent.' : 'This window switches to your next session.');
   var n = $('notice'); put(n, html); n.style.display = html ? 'flex' : 'none';
 }
 $('notice').addEventListener('click', function (e) { if (e.target.id === 'notice-x') { offer = null; renderNotice(); } });
 function onNext(m, mayFollow) {
   var d = JSON.parse(m.data);
-  if (mayFollow && d.auto) { location.href = '/s/' + encodeURIComponent(d.id); return; }
+  if (mayFollow && d.auto && !unsent()) { location.href = '/s/' + encodeURIComponent(d.id); return; }
   offer = d; renderNotice();
 }
 // Chrome parks a page left behind in its back/forward cache with its streams still open, and the
@@ -719,6 +838,8 @@ function showTeam(t) {
 }
 /* team-footer:end */
 function setLink(cls, title) { var l = $('link'); l.className = 'lamp ' + cls; l.title = title; }
+// The open cards and notes, from the server. Only a paired browser's request gets that far.
+function askAgain() { CockpitReply.refresh().then(function () { dirty = true; }); }
 function connectSession(id) {
   sessionId = id;
   if (es) es.close();
@@ -729,7 +850,9 @@ function connectSession(id) {
     if (/[?&]replay\b/.test(location.search)) return startReplay();
     st = Core.replay(d.events, coreOpts); seedAlerts(); logSig = ''; var em = $('gantt-wrap').querySelector('.empty'); if (em) em.remove(); // redraw the first-run text for this open mode
     dirty = true; setLink('ok', 'Live link to Claude Code');
+    askAgain(); // a reconnect may have missed a `replies` event
   });
+  es.addEventListener('replies', askAgain);
   es.addEventListener('ev', function (m) { var ev = JSON.parse(m.data); recorded.push(ev); feed(ev); });
   es.addEventListener('team', function (m) { showTeam(JSON.parse(m.data)); });
   es.addEventListener('focus', function () { sel = null; dirty = true; });
@@ -760,6 +883,7 @@ $('copy-btn').addEventListener('click', function () {
   if (!md) return;
   copyText(md, function (ok) { b.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(function () { b.textContent = 'Copy summary'; }, 1500); });
 });
+$('recap-btn').addEventListener('click', function () { CockpitReview.recapDialog(Core.recap(st, curMission())); });
 
 /* ---------- ALL SESSIONS: attention inbox and status lanes (#74, #75) ---------- */
 var hangarList = null, hangarHtml = '';
@@ -794,11 +918,12 @@ function hangar() {
   hangarMode = true;
   document.body.classList.add('hangar'); placeSlot();
   $('cockpit').style.display = 'none'; $('progress').style.display = 'none';
-  $('picker-cell').style.display = 'none'; $('menu-btn').hidden = true;
+  $('picker-cell').style.display = 'none'; $('menu-btn').hidden = true; $('top').classList.remove('menu');
   $('mission-name').textContent = 'All Claude Code sessions';
   $('hangar').style.display = 'block';
   var src = hangarSrc = new EventSource('/api/stream?k=' + key);
-  src.onopen = function () { setLink('ok', 'Live'); };
+  src.onopen = function () { setLink('ok', 'Live'); askAgain(); };
+  src.addEventListener('replies', askAgain);
   src.onerror = function () { setLink('warn pulse', 'Reconnecting…'); checkKey(src); };
   src.addEventListener('next', function (m) { onNext(m, false); });
   src.addEventListener('team', function (m) { showTeam(JSON.parse(m.data)); });
@@ -814,17 +939,75 @@ function hangar() {
 // Both play a list of [delay ms, event], stamping each event with the current time so the
 // Gantt's NOW line and durations read naturally.
 var demoTimers = [];
-function play(script) {
+function play(script, then) {
   demoTimers.forEach(clearTimeout); demoTimers = [];
+  CockpitReply.demo(null); // a scripted or recorded session asks the server for nothing
   // Demo and REPLAY compress time, so a 60 s pause would never show as idle (#14).
   st = Core.createState(Object.assign({}, coreOpts, { idleMs: demo === 'replay' ? REPLAY_GAP_MS : 3000 })); sel = null; logSig = ''; dirty = true;
+  playOn(script, then);
+}
+function playOn(script, then) {
   var acc = 0;
   script.forEach(function (step) {
     acc += step[0];
     demoTimers.push(setTimeout(function () { feed(Object.assign({}, step[1], { t: now(), t0: step[1].t })); }, acc));
   });
+  if (then) demoTimers.push(setTimeout(then, acc));
 }
-function runDemo() { play(Core.demoScript()); }
+// The demo asks one question. The answer decides what Claude builds, after a look at the changed plan. A visitor
+// who does nothing sees Claude carry on with its own recommendation. Nothing leaves the page.
+var DEMO_WAIT_MS = 20e3, demoUntil = 0, demoSaid = '';
+function runDemo() {
+  demoUntil = 0; demoSaid = '';
+  if (feedView === 'changes') setFeed(lastFeed);
+  play(CockpitDemo.opening(), function () {
+    demoAsk(CockpitDemo.question(now()), 'Claude asked you a question', function (reply) {
+      var c = CockpitDemo.choice(reply);
+      if (reply) demoPlan(c, []);
+      else { demoSay('No answer, so Claude went with “' + c.name + '”.'); playOn(CockpitDemo.rest(c)); }
+    });
+  });
+}
+function demoPlan(c, comments) {
+  var card = CockpitDemo.plan(c, comments, now());
+  function said(decision) { feed({ kind: 'plan', version: card.version, decision: decision, t: now() }); }
+  said('shown');
+  demoAsk(card, 'Claude wants you to review a plan', function (reply) {
+    if (reply && reply.kind === 'sendback') {
+      said('sentback');
+      demoTimers.push(setTimeout(function () { demoPlan(c, comments.concat(Core.trunc(reply.text, 300))); }, 1500));
+      return;
+    }
+    if (reply) said('approved'); else demoSay('No answer, so the demo carried on.');
+    playOn(CockpitDemo.rest(c));
+  });
+}
+// Shows a card until it is answered or the time is up; it never runs out on someone who has started on it.
+function demoAsk(card, text, then) {
+  var over = false, el;
+  feed({ kind: 'waiting', text: text, t: now() });
+  function end(reply) {
+    if (over) return; over = true;
+    demoUntil = 0;
+    feed({ kind: 'tool', name: card.tool, summary: '', t: now() }); // what Claude Code reports once it is answered
+    then(reply && reply.kind !== 'released' ? reply : null);
+  }
+  function wait() {
+    demoUntil = now() + DEMO_WAIT_MS;
+    demoTimers.push(setTimeout(function () {
+      if (over) return;
+      if (el.contains(document.activeElement) || typedIn(el)) return wait();
+      CockpitReply.demo(null); end(null);
+    }, DEMO_WAIT_MS));
+  }
+  CockpitReply.demo(card, end);
+  el = CockpitReply.showing().el;
+  wait();
+}
+function demoSay(text) {
+  demoSaid = text; renderNotice();
+  demoTimers.push(setTimeout(function () { demoSaid = ''; renderNotice(); }, 8000));
+}
 function startDemo() {
   demo = true; setLink('demo', 'Demo feed');
   $('picker-cell').style.display = 'none';
@@ -852,6 +1035,20 @@ function startReplay() {
   $('replay').onclick = function () { play(replayScript(recorded)); };
   play(replayScript(recorded));
 }
+
+/* ---------- answering Claude (reply.js) ---------- */
+function shownSid() { return hangarMode ? null : demo === true ? 'demo' : sessionId; }
+CockpitReply.init({
+  slotFor: replySlot,
+  state: function () { return st; },
+  states: function () { // ALL SESSIONS: the list's items say who is waiting, for what and in which project
+    var all = {}, sid = shownSid();
+    if (hangarMode) (hangarList || []).forEach(function (s) { all[s.id] = s; }); else if (sid) all[sid] = st;
+    return all;
+  },
+  sid: shownSid,
+  pageKey: function () { return key; }
+});
 
 /* ---------- boot ---------- */
 function boot() {

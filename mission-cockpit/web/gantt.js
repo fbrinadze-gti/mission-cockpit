@@ -52,14 +52,15 @@
   }
   // One event mark: a small glyph at (xm, cy); its full-height line [y1, y2] shows on hover or focus (D11).
   // Failures are a red triangle, an agent looping an amber circle, a context compaction a violet diamond.
-  function markGlyph(mk, xm, cy, y1, y2) {
+  // quiet: no keyboard stop. On the page a mark's words are in its row's Details, and a long mission has hundreds.
+  function markGlyph(mk, xm, cy, y1, y2, quiet) {
     var k = mk.kind, c = k === 'err' ? '#ff5d5d' : k === 'compact' ? '#a78bfa' : '#ffb347';
     var sq = '<rect x="' + (xm - 3.5) + '" y="' + (cy - 3.5) + '" width="7" height="7" ';
     var shape = k === 'err' ? '<path d="M' + (xm - 4.5) + ',' + (cy - 3) + ' l4.5,7 l4.5,-7 z" fill="' + c + '"/>'
       : k === 'loop' ? '<circle cx="' + xm + '" cy="' + cy + '" r="4" fill="' + c + '"/>'
       : sq + 'fill="' + c + '" transform="rotate(45 ' + xm + ' ' + cy + ')"/>';
     var label = hhmmss(mk.t) + '  ' + mk.text;
-    return '<g class="mark" tabindex="0" role="img" aria-label="' + esc(label) + '"><title>' + esc(label) + '</title><line class="mline" x1="' + xm + '" y1="' + y1 + '" x2="' + xm + '" y2="' + y2 +
+    return '<g class="mark"' + (quiet ? '' : ' tabindex="0"') + ' role="img" aria-label="' + esc(label) + '"><title>' + esc(label) + '</title><line class="mline" x1="' + xm + '" y1="' + y1 + '" x2="' + xm + '" y2="' + y2 +
       '" stroke="' + c + '" stroke-opacity=".5"' + (k === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' +
       '<rect x="' + (xm - 7) + '" y="' + (cy - 7) + '" width="14" height="14" fill="transparent"/>' + shape + '</g>';
   }
@@ -75,7 +76,8 @@
 
   // TASKS view: one row per task. opts = { now, width (of the chart's box), theme, truth }.
   // opts.layout (the cockpit page, v1.13.0) draws the chart behind rows the page lays out itself: { left, height,
-  // names, over (nothing is going on any more), rows: { task key: { y, h, cy, tone, color, fill } } }. The page writes number, name and state; this draws
+  // names, over (nothing is going on any more), rows: { task key: { y, h, cy, tone, color, fill,
+  // folded (it shares a row with others: bar only) } } }. The page writes number, name and state; this draws
   // the bars at cy, in the row's state colour, from x = left. Without it the chart draws its own rows and labels.
   // Returns null when the mission has no tasks, else { svg, width, height, sch, fc, kinds, pva }.
   function tasks(st, m, opts) {
@@ -109,9 +111,10 @@
     var step = tickStep(chartW, span);
     out.push('<rect x="0" y="0" width="' + W + '" height="' + (top - 6) + '" fill="#0a0f14"/>');
     for (var v = 0; v <= span; v += step) {
-      var x = X(t0 + v);
+      var x = X(t0 + v), lbl = clockStr(v).replace(/^T\+/, '+');
       out.push('<line x1="' + x + '" y1="' + (top - 6) + '" x2="' + x + '" y2="' + H + '" stroke="#141c25"/>');
-      out.push('<text x="' + (x + 4) + '" y="16" fill="#7b8a99" font-size="11">' + clockStr(v).replace(/^T\+/, '+') + '</text>');
+      // Not where the NOW flag would cover it.
+      if (!L || L.over || x + 4 > X(t) + 20 || x + 4 + lbl.length * 7 < X(t) - 20) out.push('<text x="' + (x + 4) + '" y="16" fill="#7b8a99" font-size="11">' + lbl + '</text>');
     }
     if (!L) out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">TASK</text>');
     if (!L) out.push('<line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
@@ -137,7 +140,7 @@
       var blocked = Core.isBlocked(st, tk);
       var own = ownerOf(st, tk), oc = own ? color(st, own.key) : '#7b8a99';
       var word = tk.status === 'completed' ? 'done' : tk.status === 'in_progress' ? 'in flight' : blocked ? 'blocked' : 'ready';
-      var g = ['<g class="row" data-key="' + esc(tk.key) + '" tabindex="0" role="button" aria-label="' + esc('Task #' + tk.id + ': ' + tk.subject + ', ' + (L ? 'files and timing' : word)) + '">'];
+      var g = ['<g class="row" data-key="' + esc(tk.key) + '"' + (at.folded ? '>' : ' tabindex="0" role="button" aria-label="' + esc('Task #' + tk.id + ': ' + tk.subject + ', ' + (L ? 'files and timing' : word)) + '">')];
       if (at.fill) g.push('<rect x="0" y="' + y + '" width="' + W + '" height="' + at.h + '" fill="' + at.fill + '"/>');
       g.push('<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + at.h + '"/>');
       // status glyph
@@ -173,9 +176,9 @@
       if (own) {
         g.push('<rect x="' + xs + '" y="' + by + '" width="3" height="' + bh + '" fill="' + oc + '"' + (L ? ' stroke="#0a0f14"' : '') + '/>');
       }
-      if ((own && (!L || L.names)) || pv) {
+      if (!at.folded && ((own && (!L || L.names)) || pv)) {
         var diff = pv ? pv.actual - pv.predicted : 0;
-        g.push('<text x="' + (Math.max(xe, xg) + 6) + '" y="' + (cy + 4) + '" font-size="11" letter-spacing="1">' + (own && (!L || L.names) ? '<tspan fill="' + oc + '">' + esc(own.name) + '</tspan>' : '') +
+        g.push('<text x="' + (Math.max(xe, xg) + 6) + '" y="' + (cy + 4) + '" font-size="11" letter-spacing="1">' + (own && (!L || L.names) ? '<tspan fill="' + oc + '">' + esc(L && own.key === 'main' ? 'CLAUDE' : own.name) + '</tspan>' : '') +
           (pv ? '<tspan fill="' + (diff > 0 ? '#ffb347' : '#3ee08f') + '"' + (own ? ' dx="8"' : '') + '>' + esc(sdur(diff)) + '</tspan>' : '') + '</text>');
       }
       g.push('</g>');
@@ -186,7 +189,7 @@
     st.marks.forEach(function (mk) {
       if (mk.t < t0 || mk.t > t1) return;
       var rk = Core.markRow(st, mk), ym = rk != null && idx[rk] != null ? (L ? Y(idx[rk]) - 14 : top + idx[rk] * rowH + 5) : top - 9.5;
-      out.push(markGlyph(mk, X(mk.t), ym, top - 6, H));
+      out.push(markGlyph(mk, X(mk.t), ym, top - 6, H, !!L));
     });
 
     // now line; none once the work is over

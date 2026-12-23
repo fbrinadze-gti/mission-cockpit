@@ -154,9 +154,10 @@ test('working, stuck and needs-you tasks start open; your own choice wins over t
 
 test('opening a task moves the bars below it down and leaves the ones above', () => {
   const p = open(busy());
-  const before = [1, 3, 5].map(id => barY(p, id)), h = +p.$('gantt').getAttribute('height');
+  // What needs you comes first and then what is stuck, so #3 is above #2 and the rest are below.
+  const before = [3, 1, 5].map(id => barY(p, id)), h = +p.$('gantt').getAttribute('height');
   head(p, 2).click(); p.tick(); // it was open: close it
-  const after = [1, 3, 5].map(id => barY(p, id));
+  const after = [3, 1, 5].map(id => barY(p, id));
   assert.equal(after[0], before[0]);
   assert.ok(after[1] < before[1] && after[2] < before[2]);
   assert.equal(h - p.$('gantt').getAttribute('height'), before[2] - after[2]);

@@ -98,9 +98,33 @@ test('a task that still waits on another is not called unblocked', () => {
 test('an agent that finished its own task is not announced twice; Claude ticking it off takes no credit', () => {
   const head = [[0, file('1', 'Map the code')], ...agent('Explore', 'Map it (task #1)'), [0, go('1', 'x1')]];
   const own = run([...head, [4 * MIN, finish('1', 'x1')], [4 * MIN, { kind: 'agent_stop', agent_id: 'x1' }]]);
-  assert.deepEqual(lines(own).slice(1), ['The Explore agent started “Map it (task #1)”', 'The Explore agent finished “Map the code” in 4 min']);
+  assert.deepEqual(lines(own).slice(1), ['The Explore agent started “Map the code”', 'The Explore agent finished “Map the code” in 4 min']);
   const ticked = run([...head, [4 * MIN, { kind: 'agent_stop', agent_id: 'x1' }], [5 * MIN, finish('1')]]);
-  assert.deepEqual(lines(ticked).slice(2), ['The Explore agent finished “Map it (task #1)” in 4 min', 'Claude marked “Map the code” as done, after 5 min']);
+  assert.deepEqual(lines(ticked).slice(2), ['The Explore agent finished “Map the code” in 4 min', 'Claude marked “Map the code” as done, after 5 min']);
+});
+
+test('an agent goes by its task’s title, or by its assignment without the task number', () => {
+  const launch = desc => ({ kind: 'agent_launch', type: 'frontend', desc });
+  assert.equal(last(run([[0, file('4', 'Build the UI')], [1, launch('Frontend: button (task #4)')]])), 'The frontend agent started “Build the UI”');
+  assert.equal(last(run([[0, launch('Frontend: button (task #4)')]])), 'The frontend agent started “Frontend: button”');
+  assert.equal(last(run([[0, launch('(task #4)')]])), 'The frontend agent started work');
+  // Sent to look at finished work: it did not start that task again.
+  assert.equal(last(run([[0, file('4', 'Build the UI')], [1, finish('4')], [2, launch('Review the button (task #4)')]])), 'The frontend agent started “Review the button”');
+});
+
+test('stopping while agents still run is not your turn', () => {
+  const two = [...agent('Explore', 'Look'), ...agent('Test', 'Check', 'x2'), [1, { kind: 'stop' }]];
+  assert.equal(last(run(two)), 'Claude is waiting for 2 agents to finish');
+  const one = [...two, [2, { kind: 'agent_stop', agent_id: 'x2' }]];
+  const say = st => Core.storyText(st, of(st, 'standby')[0], st.meta.last);
+  assert.equal(say(run(one)), 'Claude is waiting for the Explore agent to finish');
+  assert.equal(say(run([...one, [3, { kind: 'agent_stop', agent_id: 'x1' }]])), 'Claude is finished for now. Your turn');
+});
+
+test('a plan shown, approved and sent back', () => {
+  const plan = (version, decision) => ({ kind: 'plan', version, decision });
+  const st = run([[0, read('a.js')], [1, plan(1, 'shown')], [2, plan(1, 'sentback')], [3, plan(2, 'shown')], [4, plan(2, 'approved')], [5, plan(3, 'other')]]);
+  assert.deepEqual(lines(st), ['Claude read a.js', 'Claude showed you plan version 1', 'You sent plan version 1 back', 'Claude showed you plan version 2', 'You approved plan version 2']);
 });
 
 test('a todo list: finishing one and starting the next in one event', () => {

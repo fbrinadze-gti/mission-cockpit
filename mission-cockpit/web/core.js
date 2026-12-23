@@ -575,7 +575,8 @@
   // end is null while a work, stuck, waiting or standby item is still going on; every other kind is a moment.
   // reads counts different files, the rest count calls. text is what the item is about (a prompt, a command, an
   // agent's assignment), ms how long it took, unblocked the task keys a completion set free, and etaDelta
-  // how far it moved the mission's finish in ms (negative = earlier). All text is raw: the page escapes it.
+  // how far it moved the mission's finish in ms (negative = earlier).
+  // A plan item also has its version, with the decision in text. All text is raw: the page escapes it.
   var STORY_CAP = 400, STORY_OPEN = { work: 1, stuck: 1, waiting: 1, standby: 1 };
   function storyAdd(st, t, kind, who, more) {
     var it = { id: ++st.storyId, t: t, end: STORY_OPEN[kind] ? null : t, kind: kind, who: who, task: null, reads: 0, edits: 0, runs: 0, searches: 0,
@@ -601,7 +602,13 @@
     return best ? best.key : soleTask(st.agents[who]);
   }
   function soleTask(ag) { return ag && ag.tasks.length === 1 ? ag.tasks[0] : null; }
-  function agentWork(ag) { return ag.desc === ag.type ? null : ag.desc; } // what it was sent to do, when we know
+  // What a new agent was sent to do: null when that is its task (told by the task's title) or unknown. A task
+  // already finished doesn't count: an agent sent to review #4 did not start #4 again.
+  function agentWork(st, ag) {
+    var tk = st.tasks[soleTask(ag)];
+    if (ag.desc === ag.type || (tk && tk.status !== 'completed')) return null;
+    return ag.desc.replace(/\s*\(task #?\d+\)\s*$/i, '') || null;
+  }
 
   // The tasks an event can change.
   function storyTouched(st, ev) {
@@ -639,13 +646,17 @@
     });
 
     for (var n = before.mission + 1; n <= st.mission; n++) storyAdd(st, t, 'mission', 'main', { text: st.missions[n - 1].label });
-    st.agentOrder.slice(before.agents).forEach(function (k) { storyAdd(st, t, 'start', k, { task: soleTask(st.agents[k]), text: agentWork(st.agents[k]) }); });
+    st.agentOrder.slice(before.agents).forEach(function (k) {
+      var ag = st.agents[k];
+      ag.work = agentWork(st, ag); // kept, so its end goes by the same name as its start
+      storyAdd(st, t, 'start', k, { task: soleTask(ag), text: ag.work });
+    });
     storyTasks(st, ev, t, who, before);
 
     before.running.forEach(function (k) {
       var ag = st.agents[k];
       if (stopped.indexOf(k) < 0) return;
-      var more = { task: soleTask(ag), text: agentWork(ag), ms: t - ag.started };
+      var more = { task: soleTask(ag), text: ag.work, ms: t - ag.started };
       if (ag.status === 'failed') { more.error = ev.error || null; storyAdd(st, t, 'failed', k, more); return; }
       // Its own "finished" lines for every task it had already say this.
       var told = ag.tasks.length && ag.tasks.every(function (key) {
@@ -657,6 +668,11 @@
     switch (ev.kind) {
       case 'prompt': storyAdd(st, t, 'prompt', 'main', { text: st.lastPrompt }); break;
       case 'compact': storyAdd(st, t, 'compact', 'main'); break;
+      case 'plan':
+        if (['shown', 'approved', 'sentback'].indexOf(ev.decision) < 0) break;
+        storyClose(st, t, 'work', who);
+        storyAdd(st, t, 'plan', who, { text: ev.decision, version: ev.version });
+        break;
       case 'stop':
         storyClose(st, t, 'work', 'main');
         if (!st.storyOpen['standby:main']) storyAdd(st, t, 'standby', 'main');
@@ -690,9 +706,9 @@
     }
     changed.forEach(function (tk) {
       if (tk.status !== 'in_progress') return;
-      // Launching an agent for this task already said it started, unless it is being reopened.
+      // Already told, by launching an agent for it or before a pause, unless it is being reopened.
       var told = (before.tasks[tk.key] || {}).status !== 'completed' && st.story.some(function (it) {
-        return it.kind === 'start' && it.task === tk.key && it.text != null && (it.who === who || it.who === tk.agentKey);
+        return it.kind === 'start' && it.task === tk.key && (it.who === who || it.who === tk.agentKey);
       });
       if (!told) storyAdd(st, t, 'start', who, { task: tk.key });
     });
@@ -799,7 +815,16 @@
       }
       case 'stuck': return w + (open ? ' is' : ' was') + ' stuck: ' + item.text;
       case 'waiting': return w + (open ? ' needs' : ' needed') + ' you: ' + storyAsk(item.text);
-      case 'standby': return item.text === 'ended' ? 'The session ended' : open ? w + ' is finished for now. Your turn' : w + ' finished its turn';
+      case 'standby': {
+        if (item.text === 'ended') return 'The session ended';
+        if (!open) return w + ' finished its turn';
+        // Agents silent for half an hour are taken as gone: their stop never arrived (see statusAt).
+        var left = now - (st.meta.last || 0) > HUNG_MS ? [] : st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; });
+        return left.length ? w + ' is waiting for ' + (left.length > 1 ? left.length + ' agents' : storyWho(st, left[0]).replace(/^The/, 'the')) + ' to finish'
+          : w + ' is finished for now. Your turn';
+      }
+      case 'plan': return item.text === 'shown' ? w + ' showed you plan version ' + item.version
+        : item.text === 'approved' ? 'You approved plan version ' + item.version : 'You sent plan version ' + item.version + ' back';
       case 'compact': return w + ' summarized the earlier conversation to free up space';
     }
     return item.text || '';

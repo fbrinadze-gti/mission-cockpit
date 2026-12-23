@@ -39,7 +39,7 @@ function capture(raw, agent) {
 function redact(s) {
   return String(s || '')
     .replace(/(authorization:\s*basic\s+)\S+/gi, '$1***')
-    .replace(/(\s(?:-u|--user)[\s=]+[^\s:=][^\s:]*:)\S+/g, '$1***')
+    .replace(/(\s(?:-u|--user)[\s=]+(?:[^\s:=][^\s:]*)?:)\S+/g, '$1***')
     .replace(/(\b[a-z][\w+.-]{0,15}:\/\/[^\s:/@]+:)[^\s@/]+@/gi, '$1***@')
     .replace(/(--password\s+)\S+/gi, '$1***')
     .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '***')

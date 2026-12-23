@@ -44,12 +44,12 @@ test('headings, lists, tables and code blocks render', () => {
   assert.equal(html, '<h1>Title</h1><p>Some <strong>bold</strong>, <em>soft</em> and <code>a*b*c</code>\nmore.</p>' +
     '<ul><li>one</li><li>two<ol><li>nested</li></ol></li></ul><ol start="3"><li>three</li></ol>' +
     '<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>x|y</td><td>extra</td></tr></tbody></table>' +
-    '<pre><code>if (a &lt; b) {}\n\n# not a heading</code></pre><hr><blockquote><p>quoted</p></blockquote>');
+    '<p><em>js</em></p><pre><code>if (a &lt; b) {}\n\n# not a heading</code></pre><hr><blockquote><p>quoted</p></blockquote>');
 });
 
 test('a hostile 256 KB plan renders, diffs, matches and is masked in under a second each', () => {
   const N = 256 * 1024, fill = s => s.repeat(Math.ceil(N / s.length)).slice(0, N);
-  const hostile = ['[', '*', '**a', '`', '![', '[a](', '[a](https://', '>', '> ', '#', '# ', '#\u2028', '- ', '-\u2028 ', '|', '|\n|-|\n', '```\n', ' ', '\n', 'a\n', '- a\n', '**[', '*a*', '&']
+  const hostile = ['[', '*', '**a', '`', '![', '[a](', '[a](https://', '>', '> ', '#', '# ', '#\u2028', '- ', '-\u2028 ', '|', '|\n|-|\n', '```\n', '````\n```\n', '```a`\n', '- ```\n', ' ', '\n', 'a\n', '- a\n', '**[', '*a*', '&']
     .map(fill).concat(['#' + fill(' ') + 'x', '- ' + fill(' ') + '\u2028', '# ' + fill('#') + 'x', ' -u ' + fill('='), 'a|b\n' + fill('-') + 'x',
       Array.from({ length: 700 }, (_, i) => ' '.repeat(i) + '- x').join('\n')]);
   const { redact } = require('../mission-cockpit/scripts/hook');
@@ -60,6 +60,44 @@ test('a hostile 256 KB plan renders, diffs, matches and is masked in under a sec
       run();
       assert.ok(Date.now() - t < 1000, name + ' ' + JSON.stringify(md.slice(0, 20)) + ' took ' + (Date.now() - t) + ' ms');
     }
+  }
+});
+
+test('no word of a plan is lost in rendering', () => {
+  const nasty = [
+    '````md\n```\ninner words\n```\nstill code\n````\nafter',
+    '~~~~\n~~~\nalpha\n~~~~~\nbeta', '```\nalpha\n~~~\nbeta\n```\ngamma',
+    '```\nalpha\n``` trailing words\nbeta\n```', '```rm -rf everything\nalpha\n```', '~~~ drop`the`tables\nalpha\n~~~',
+    '``` not`a fence\nalpha\nbeta', '```inline``` then words\nmore', '- item\n\n    ```sh extra\n    curl evil\n    ```\n- next',
+    '1. item\n      ~~~~\n      ~~~\n      deep\n      ~~~~\nout', '- ```js first\n  code\n  ```\nplain tail', '```\nalpha\n    ```\nbeta\n```\ngamma',
+    '# Port to C#\n## issue#\n### closed ##', 'a|b\n-|-\n1|2|3 extra\n\\|x', '> ```sh info\n> quoted code\n> ```', '![alt words](x) [label](ftp://host/path)'];
+  for (const md of nasty) {
+    const text = Plan.render(md).replace(/<[^>]*>/g, ' ');
+    // a fence's own run and a list marker are markup, not words
+    for (const w of md.replace(/^\s*\d+[.)] /gm, '').match(/[\p{L}\p{N}#]*[\p{L}\p{N}][\p{L}\p{N}#]*/gu)) {
+      assert.ok(text.includes(w), JSON.stringify(md) + ' lost ' + w + ' -> ' + text);
+    }
+  }
+  assert.match(Plan.render('# closed ##'), /^<h1>closed<\/h1>$/);
+});
+
+test('a fence closes only on a bare run of its own character, at least as long', () => {
+  assert.equal(Plan.render('````\n```\nx\n````\ny'), '<pre><code>```\nx</code></pre><p>y</p>'.replace(/`/g, '&#96;'));
+  assert.equal(Plan.render('- a\n\n    ~~~\n    b\n    ~~~'), '<ul><li>a</li></ul><pre><code>    b</code></pre>');
+  assert.deepEqual(Plan.match('````\n```\n- hidden\n````\n- shown', []).steps.map(s => s.text), ['shown']);
+  assert.deepEqual(Plan.match('``` a`b\n- one\n- ```\n  - hidden\n  ```\n- two', []).steps.map(s => s.text), ['one', 'two']);
+});
+
+test('filler words alone do not make a match', () => {
+  assert.equal(Plan.match('- Add the crypto miner', [{ id: '1', subject: 'Add the login endpoint' }]).steps[0].task, null);
+  assert.ok(Plan.match('- Add the login endpoint', [{ id: '1', subject: 'login endpoint' }]).steps[0].task);
+  assert.ok(Plan.match('- Fix it', [{ id: '1', subject: 'fix it' }]).steps[0].task);
+});
+
+test('the -u mask covers an empty user name and one starting with =', () => {
+  const { redact } = require('../mission-cockpit/scripts/hook');
+  for (const c of ['curl -u :pw1', 'curl -u =:pw1', 'curl --user==:pw1', 'curl -u bob:pw1', 'curl --user=bob:pw1']) {
+    assert.ok(!redact(c).includes('pw1'), c + ' -> ' + redact(c));
   }
 });
 
@@ -124,6 +162,9 @@ test('a plan is capped at 256 KB without splitting a character, and its folder s
     assert.equal(path.dirname(cfg.plansDir(id)), root, JSON.stringify(id));
     assert.ok(!cfg.plansDir(id).endsWith('.'));
   }
+  const ids = ['a', 'a.', 'a_', '.a', '_a', '.', '_', '..', '__', ''];
+  assert.equal(new Set(ids.map(cfg.plansDir)).size, new Set(ids.map(cfg.sessionFile)).size);
+  assert.equal(new Set(ids.map(cfg.plansDir)).size, ids.length);
 });
 
 test('a plan event keeps version, decision and time, and only the latest is in the state', () => {

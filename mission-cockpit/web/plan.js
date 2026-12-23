@@ -32,17 +32,29 @@
     return out + esc(s.slice(at));
   }
 
-  var FENCE = /^ {0,3}(```|~~~)/;
+  var FENCE = /^([ \t]*)(`{3,}|~{3,})([\s\S]*)$/;
   var HEADING = /^(#{1,6})[ \t]([\s\S]*)$/;
   var ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]([\s\S]*)$/;
   var QUOTE = /^ {0,3}>/;
   var MAX_DEPTH = 8; // nested lists
 
+  // Fences, at any indent (one under a list item is often 4+ spaces in). The opening line is the whole
+  // run plus an info string, which is shown; a backtick in a backtick fence's info means it is inline code.
+  function fence(line) {
+    var m = FENCE.exec(line);
+    return m && !(m[2][0] === '`' && m[3].indexOf('`') > -1) ? { indent: m[1].length, mark: m[2], info: m[3].trim() } : null;
+  }
+  // Only a bare run of the same character, at least as long and not indented 4 past the opener, closes it.
+  function closes(line, open) {
+    var f = fence(line);
+    return !!f && !f.info && f.mark[0] === open.mark[0] && f.mark.length >= open.mark.length && f.indent <= open.indent + 3;
+  }
   function heading(line) {
     var m = HEADING.exec(line);
     if (!m) return null;
     var text = m[2].trim(), n = text.length;
     while (n && text[n - 1] === '#') n--; // a loop: /#+$/ is quadratic on a long run
+    if (n && !/\s/.test(text[n - 1])) n = text.length; // a closing run follows a space; "C#" keeps its #
     return { level: m[1].length, text: text.slice(0, n).trim() };
   }
   function rule(line) { return /^(-{3,}|\*{3,}|_{3,})$/.test(line.replace(/\s+/g, '')); }
@@ -55,13 +67,21 @@
   }
   function startsBlock(all, i) {
     var l = all[i];
-    return !l.trim() || FENCE.test(l) || HEADING.test(l) || ITEM.test(l) || QUOTE.test(l) || rule(l) || isTable(all, i);
+    return !l.trim() || !!fence(l) || HEADING.test(l) || ITEM.test(l) || QUOTE.test(l) || rule(l) || isTable(all, i);
   }
   function row(tag, list) { return '<tr>' + list.map(function (c) { return '<' + tag + '>' + inline(c) + '</' + tag + '>'; }).join('') + '</tr>'; }
 
   function render(markdown) {
     var all = lines(markdown), out = [], open = [], i = 0, m, h; // open: lists, outermost first
     function closeLists(depth) { while (open.length > depth) out.push('</li></' + open.pop().tag + '>'); }
+    // The block opened by f on line i, to its closer or the end of the plan.
+    function codeBlock(f) {
+      var code = [];
+      for (i++; i < all.length && !closes(all[i], f); i++) code.push(all[i]);
+      i++;
+      if (f.info) out.push('<p><em>' + esc(f.info) + '</em></p>');
+      out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>');
+    }
     while (i < all.length) {
       var line = all[i];
       if ((m = ITEM.exec(line)) && !rule(line)) {
@@ -75,23 +95,22 @@
           var start = tag === 'ol' ? parseInt(m[2], 10) : 1;
           out.push('<' + tag + (start === 1 ? '' : ' start="' + start + '"') + '><li>');
         }
+        var opened = fence(m[3]); // "- ```sh": the item is a code block
+        if (opened) { opened.indent = indent + m[2].length + 1; codeBlock(opened); continue; }
         out.push(inline(m[3].trim()));
         i++;
         continue;
       }
-      if (open.length && line.trim() && /^[ \t]/.test(line) && !FENCE.test(line)) { out.push('\n' + inline(line.trim())); i++; continue; }
+      if (open.length && line.trim() && /^[ \t]/.test(line) && !fence(line)) { out.push('\n' + inline(line.trim())); i++; continue; }
       if (!line.trim()) { // a blank line ends the list unless the next item follows
         i++;
         if (i < all.length && all[i].trim() && !ITEM.test(all[i])) closeLists(0);
         continue;
       }
       closeLists(0);
-      if ((m = FENCE.exec(line))) {
-        var code = [];
-        for (i++; i < all.length && all[i].trim().indexOf(m[1]) !== 0; i++) code.push(all[i]);
-        i++;
-        out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>');
-      } else if ((h = heading(line))) {
+      var f = fence(line);
+      if (f) codeBlock(f);
+      else if ((h = heading(line))) {
         out.push('<h' + h.level + '>' + inline(h.text) + '</h' + h.level + '>');
         i++;
       } else if (rule(line)) {
@@ -152,7 +171,13 @@
   }
 
   // ---- match ----
-  function words(s) { return new Set(String(s || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []); }
+  var FILLER = new Set('a an the to and or of for in on with add update fix make build create implement write'.split(' '));
+  // Lower-cased words without the filler, unless that leaves nothing.
+  function words(s) {
+    var all = String(s || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+    var kept = all.filter(function (w) { return !FILLER.has(w); });
+    return new Set(kept.length ? kept : all);
+  }
   // Half or more of the shorter side's words, and never on one shared word unless the two are the same.
   function overlaps(a, b) {
     var shared = 0;
@@ -162,11 +187,12 @@
 
   // The plan's steps: its "Task/Step/Phase N" headings, else its top-level numbered items, else its bullets.
   function steps(markdown) {
-    var heads = [], numbered = [], bullets = [], fence = null, m, h;
+    var heads = [], numbered = [], bullets = [], open = null, m, h;
     lines(markdown).forEach(function (line) {
-      var f = FENCE.exec(line);
-      if (fence) { if (line.trim().indexOf(fence) === 0) fence = null; return; }
-      if (f) { fence = f[1]; return; }
+      if (open) { if (closes(line, open)) open = null; return; }
+      if ((open = fence(line))) return;
+      var item = ITEM.exec(line), f = item && !rule(line) && fence(item[3]);
+      if (f) { f.indent = item[1].length + item[2].length + 1; open = f; return; }
       if ((h = heading(line))) { if (/^(task|step|phase)\s*\d/i.test(h.text)) heads.push(h.text); }
       else if ((m = ITEM.exec(line)) && !m[1] && !rule(line)) (/\d/.test(m[2]) ? numbered : bullets).push(m[3]);
     });

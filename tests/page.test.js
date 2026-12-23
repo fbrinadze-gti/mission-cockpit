@@ -140,8 +140,8 @@ test('the page sends the key on every read and shows the notice without one (#50
   assert.match(html, /new EventSource\('\/api\/stream\?k=' \+ key\)/);
   assert.equal((html.match(/fetch\('\/api\/sessions\?k=' \+ key\)/g) || []).length, (html.match(/fetch\('\/api\/sessions/g) || []).length);
   assert.ok(html.includes('This tab has no key for the cockpit. Open it from Claude Code with /cockpit.'));
-  // The Pages demo returns before any of this: no key is read or needed there.
-  assert.match(html, /\|\| !\/\^\(127[^\n]*return startDemo\(\);\r?\n  key = pageKey\(\);/, 'demo path first');
+  // ?demo and file: return before any of this; the Pages demo falls back when /api/health is missing.
+  assert.match(html, /\|\| !\/\^https\?:\$\/\.test\(location\.protocol\)\) return startDemo\(\);\r?\n  key = pageKey\(\);/, 'demo path first');
 });
 
 test('the tab icon is a link with an id and gets a status dot (#62)', () => {

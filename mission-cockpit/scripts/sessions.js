@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { TOOLS } = require('./replies');
 
 function create({ cfg, Core, History }) {
   const sessions = new Map(); // id -> {id, events, state, clients:Set, openedAt}
@@ -77,6 +78,7 @@ function create({ cfg, Core, History }) {
       if (fs.statSync(p).mtimeMs < cutoff) {
         fs.unlinkSync(p);
         try { fs.unlinkSync(cfg.usageFile(id)); } catch (e) { /* no cache */ }
+        try { fs.rmSync(cfg.plansDir(id), { recursive: true, force: true }); } catch (e) { console.error(new Date().toISOString(), 'plans not deleted', e.message); }
         return;
       }
       const data = JSON.parse(fs.readFileSync(p, 'utf8'));
@@ -105,12 +107,19 @@ function create({ cfg, Core, History }) {
   }
 
   const KINDS = new Set(Core.KINDS);
-  const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks', 'agents', 'unpriced']);
+  const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks', 'agents', 'unpriced', 'items']);
 
   // Keep scalar fields; keep arrays only where an event carries a list (items are flat objects of strings/numbers).
   function clean(ev) {
     if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return null;
     if (typeof ev.sid !== 'string' || !KINDS.has(ev.kind)) return null;
+    // A plan event is version, decision and time, nothing else: plan text never reaches the event log.
+    if (ev.kind === 'plan') {
+      if (!Number.isInteger(ev.version) || ev.version < 1 || !Core.PLAN_DECISIONS.hasOwnProperty(ev.decision)) return null;
+      return { sid: ev.sid, kind: 'plan', version: ev.version, decision: ev.decision, ...(typeof ev.t === 'number' && { t: ev.t }) };
+    }
+    // Both can hold a question's or a plan's text, live and in a log an older version saved.
+    if (ev.kind === 'tool' && TOOLS.has(ev.name)) ev = { ...ev, summary: null, error: null };
     const out = {};
     for (const [k, v] of Object.entries(ev)) {
       if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) out[k] = v;

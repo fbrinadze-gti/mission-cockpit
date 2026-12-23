@@ -118,8 +118,14 @@ function now(value) {
   return p;
 }
 
-// events: what the stream's init carries. path: the page's location.pathname. store: what localStorage already holds.
-function openPage({ events = [], path: pathname = '/', store: saved = {} } = {}) {
+// A fetch that failed: then() is skipped, catch() runs.
+const failed = { then: () => failed, catch: fn => now(fn(new Error('no server'))) };
+
+// events: what the stream's init carries. path: the page's location.pathname.
+// health: false is a host with no cockpit behind it (GitHub Pages); up() brings one back.
+// key: the saved page key, or null for a browser that never got one.
+// store: what localStorage already holds.
+function openPage({ events = [], path: pathname = '/', protocol = 'http:', hostname = '127.0.0.1', health = true, key = 'a'.repeat(64), store: saved = {} } = {}) {
   const doc = { activeElement: null, hidden: false, title: '', on: {} };
   doc.lost = (el, self) => { const a = doc.activeElement; if (a && (self || a !== el) && el.contains(a)) doc.activeElement = null; };
   const root = new El('#root', doc);
@@ -131,7 +137,8 @@ function openPage({ events = [], path: pathname = '/', store: saved = {} } = {})
     addEventListener(type, fn) { (doc.on[type] = doc.on[type] || []).push(fn); }, hasFocus: () => true,
     body: root.querySelector('body'), documentElement: root.querySelector('html')
   });
-  const store = Object.assign({ 'cockpit-key': 'a'.repeat(64) }, saved);
+  const store = Object.assign(key ? { 'cockpit-key': key } : {}, saved);
+  const timers = [];
   const storage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
   const streams = [], frames = [], intervals = [];
   class EventSource {
@@ -144,20 +151,26 @@ function openPage({ events = [], path: pathname = '/', store: saved = {} } = {})
   const answers = { '/api/health': { app: 'mission-cockpit' }, '/api/sessions': [] };
   const ctx = {
     document: doc,
-    location: { protocol: 'http:', hostname: '127.0.0.1', pathname, search: '', hash: '' },
+    location: { protocol, hostname, pathname, search: '', hash: '' },
     localStorage: storage, sessionStorage: storage, history: { replaceState() {} }, navigator: {},
     matchMedia: q => ({ matches: /reduced-motion/.test(q), addEventListener() {} }),
-    fetch: url => now({ status: 200, json: () => now(answers[url.split('?')[0]]) }),
+    fetch: url => (health ? now({ status: 200, json: () => now(answers[url.split('?')[0]]) }) : failed),
     EventSource, addEventListener() {}, innerWidth: 1600, innerHeight: 900,
     requestAnimationFrame: fn => { frames.push(fn); },
-    setInterval: fn => intervals.push(fn), clearInterval() {}, setTimeout: () => 0, clearTimeout() {}
+    setInterval: fn => intervals.push(fn), clearInterval() {}, setTimeout: (fn, ms) => timers.push({ fn, ms }), clearTimeout() {}
   };
   ctx.window = ctx.self = ctx;
   vm.createContext(ctx);
   for (const s of root.querySelectorAll('script')) vm.runInContext(fs.readFileSync(path.join(WEB, s.getAttribute('src')), 'utf8'), ctx, { filename: s.getAttribute('src') });
   const frame = () => frames.splice(0).forEach(fn => fn());
   frame(); // the browser draws the empty page before the stream answers
-  return { $, doc, store, page: ctx.CockpitPage, stream: streams[0], frame, tick() { intervals.forEach(fn => fn()); frame(); } };
+  return {
+    $, doc, store, page: ctx.CockpitPage, frame, timers, get stream() { return streams[0]; },
+    tick() { intervals.forEach(fn => fn()); frame(); },
+    up() { health = true; },
+    // Run the pending timeouts of one length, e.g. the page's retry.
+    fire(ms) { timers.filter(t => t.ms === ms).forEach(t => { timers.splice(timers.indexOf(t), 1); t.fn(); }); frame(); }
+  };
 }
 
 module.exports = { openPage };

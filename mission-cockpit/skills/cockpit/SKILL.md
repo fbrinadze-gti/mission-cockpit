@@ -35,6 +35,9 @@ The control script is two folders up from this skill's base directory: `<base>/.
 | "a PR summary", "summarize the mission" | `node <base>/../../scripts/cli.js summary` |
 | "what's blocked?", the plan state as data | `node <base>/../../scripts/cli.js summary --json` |
 | "wait until the mission is done" | `node <base>/../../scripts/cli.js wait --until done --timeout 30m` (exit 0 done, 124 timeout) |
+| types a six-digit code from the page, or `pair <code>` | `node <base>/../../scripts/cli.js pair <code>` |
+
+Run `pair` only when the user types a code. Never ask for a code, look for one or guess one: pairing lets a page answer you, so it has to come from the user.
 
 When you open a pull request for work tracked in the cockpit, run `cli.js summary` and use its output in the PR body.
 

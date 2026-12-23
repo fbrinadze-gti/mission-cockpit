@@ -21,6 +21,10 @@ function sessionFile(id) { return path.join(sessionsDir, String(id).replace(/[^\
 // Per-session token-count cache (the hook reads transcripts from where the last Stop left off, #65).
 function usageFile(id) { return path.join(dir, 'usage', String(id).replace(/[^\w.-]/g, '_') + '.json'); }
 
+// One folder per session holds its plan versions (plans.js). The .d suffix does what .json does for the
+// session file: "." and ".." can't climb out, Windows can't drop a trailing dot, and ids stay apart.
+function plansDir(id) { return path.join(dir, 'plans', String(id).replace(/[^\w.-]/g, '_') + '.d'); }
+
 // Shared secret: the running server writes its token here (readable by this user only), and a
 // restarted server reuses it (#50).
 // The hook and CLI check the server knows it before sending anything, then use it to post.
@@ -40,6 +44,13 @@ function sameSecret(a, b) {
 function allowedHosts(p, remoteHost) {
   const names = ['127.0.0.1', 'localhost', '[::1]'];
   return new Set(names.map(n => `${n}:${p}`).concat(p === 80 ? names : [], remoteHost ? remoteHost.toLowerCase() : []));
+}
+
+// remoteHost in config.json (phone access): a bare DNS name, lowercased; '' for anything else (a port, a path, a wildcard, spaces,
+// localhost, or a name ending in a number, which URLs read as an IPv4 address).
+function hostName(v) {
+  const h = typeof v === 'string' ? v.toLowerCase() : '';
+  return h.length <= 253 && /^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*$/.test(h) && !/(^|\.)(localhost|\d+|0x[0-9a-f]*)$/.test(h) ? h : '';
 }
 
 // This plugin's version, from its manifest (always shipped with the plugin). A running server
@@ -103,13 +114,15 @@ function teamSettings(f, env) {
 }
 
 module.exports = {
-  dir, sessionsDir, sessionFile, usageFile,
+  dir, sessionsDir, sessionFile, usageFile, plansDir,
   loopSettings, teamSettings, team: teamSettings(file, process.env),
   // core.js options from the settings: the server's sessions, the page (sent in init) and cli summary.
   coreOpts: { loop: loopSettings(file) },
   version, isOlder,
   host, port, portSetting, pageUrl, call, identify, startServer,
   tokenFile, readToken, proof, sameSecret, allowedHosts,
+  // Off by default, and from config.json only: no environment variable can add a host.
+  hostName, remoteHost: hostName(file.remoteHost),
   // first-task: open when Claude starts building (first task or agent of a feature)
   // session:    open as soon as a Claude Code session starts
   // never:      don't open; visit the URL yourself or run /cockpit

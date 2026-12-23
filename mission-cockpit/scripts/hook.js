@@ -39,13 +39,13 @@ function capture(raw, agent) {
 function redact(s) {
   return String(s || '')
     .replace(/(authorization:\s*basic\s+)\S+/gi, '$1***')
-    .replace(/(\s(?:-u|--user)[\s=]+[^\s:]+:)\S+/g, '$1***')
+    .replace(/(\s(?:-u|--user)[\s=]+(?:[^\s:=][^\s:]*)?:)\S+/g, '$1***')
     .replace(/(\b[a-z][\w+.-]{0,15}:\/\/[^\s:/@]+:)[^\s@/]+@/gi, '$1***@')
     .replace(/(--password\s+)\S+/gi, '$1***')
     .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '***')
     .replace(/(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '***')
     .replace(/(bearer\s+)[\w.\-~+/]+=*/gi, '$1***')
-    .replace(/((?:api[_-]?key|token|secret|password|passwd|pwd|auth)[\w-]{0,64}\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1***')
+    .replace(/((?:api[_-]?key|token|secret|password|passwd|pwd|auth)[\w-]{0,64}(?:\\?["'])?\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1***')
     .replace(/\b(sk|pk|ghp|gho|xox[abp])[-_][\w-]{12,}/g, '***');
 }
 
@@ -57,7 +57,8 @@ function rel(file, cwd) {
   } catch (_) { return String(file); }
 }
 
-function gitBranch(cwd) {
+// The git folder of cwd's checkout and what its HEAD says, read from the files: a hook never runs git.
+function gitHeadFile(cwd) {
   try {
     let d = cwd;
     for (let i = 0; i < 25 && d; i++) {
@@ -68,9 +69,7 @@ function gitBranch(cwd) {
           const m = /gitdir:\s*(.+)/.exec(fs.readFileSync(g, 'utf8'));
           if (m) gitDir = path.resolve(d, m[1].trim());
         }
-        const head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim();
-        const m2 = /ref:\s*refs\/heads\/(.+)/.exec(head);
-        return m2 ? m2[1] : head.slice(0, 8);
+        return { gitDir, head: fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim() };
       }
       const up = path.dirname(d);
       if (up === d) break;
@@ -78,6 +77,30 @@ function gitBranch(cwd) {
     }
   } catch (_) {}
   return null;
+}
+
+function gitBranch(cwd) {
+  const g = gitHeadFile(cwd);
+  if (!g) return null;
+  const m = /ref:\s*refs\/heads\/(.+)/.exec(g.head);
+  return m ? m[1] : g.head.slice(0, 8);
+}
+
+const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+// The commit checked out in cwd, or null. A branch's ref is a file (in a linked worktree, under the
+// main repository's git folder) or a line of packed-refs.
+function gitCommit(cwd) {
+  const g = gitHeadFile(cwd);
+  if (!g) return null;
+  if (SHA.test(g.head)) return g.head;
+  const ref = (/^ref:\s*(refs\/\S+)$/.exec(g.head) || [])[1];
+  if (!ref || ref.includes('..')) return null;
+  const read = f => { try { return fs.readFileSync(f, 'utf8').trim(); } catch (_) { return null; } };
+  const c = read(path.join(g.gitDir, 'commondir'));
+  const common = c ? path.resolve(g.gitDir, c) : g.gitDir;
+  let sha = read(path.join(g.gitDir, ref)) || read(path.join(common, ref));
+  if (!sha) sha = (String(read(path.join(common, 'packed-refs')) || '').split('\n').find(l => l.trim().endsWith(' ' + ref)) || '').split(' ')[0];
+  return SHA.test(sha) ? sha : null;
 }
 
 function extractId(resp) {
@@ -101,6 +124,7 @@ function summarize(name, ti, cwd) {
     case 'Glob': return ti.pattern;
     case 'WebFetch': try { return new URL(ti.url).host; } catch (_) { return ti.url; }
     case 'WebSearch': return ti.query;
+    case 'AskUserQuestion': case 'ExitPlanMode': return ''; // question and plan text stays out of events
     default: {
       const first = Object.values(ti).find(v => typeof v === 'string');
       return redact(first || '');
@@ -123,7 +147,7 @@ function normalize(input, mode) {
     const failed = ev === 'PostToolUseFailure';
     if ((ev !== 'PostToolUse' && !failed) || !name) return null;
     if (failed && input.is_interrupt) return null; // the operator pressed Esc: not an error
-    const error = failed ? trunc(redact(input.error), 200) : undefined;
+    const error = failed && !/^(AskUserQuestion|ExitPlanMode)$/.test(name) ? trunc(redact(input.error), 200) : undefined;
     if (failed && AGENT_TOOLS.has(name)) return { kind: 'agent_result', desc: trunc(ti.description || ti.name, 120), ok: false, error, agent };
     if (TASK_TOOLS.has(name)) return null;
     const file = ti.file_path || ti.notebook_path;
@@ -137,7 +161,7 @@ function normalize(input, mode) {
   }
 
   switch (ev) {
-    case 'SessionStart': return { kind: 'session_start', cwd, branch: gitBranch(cwd), source: input.source, app: AGENT === 'codex' ? 'codex' : 'claude' };
+    case 'SessionStart': return { kind: 'session_start', cwd, root, branch: gitBranch(cwd), head: gitCommit(root), source: input.source, app: AGENT === 'codex' ? 'codex' : 'claude' };
     case 'UserPromptSubmit': return { kind: 'prompt', text: trunc(redact(input.prompt), 300) };
     case 'PreToolUse':
       if (AGENT_TOOLS.has(name)) return { kind: 'agent_launch', type: ti.subagent_type || 'general-purpose', desc: trunc(ti.description || ti.name, 120), prompt: trunc(redact(ti.prompt), 600), bg: !!ti.run_in_background, agent };

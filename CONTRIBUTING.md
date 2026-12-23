@@ -30,9 +30,9 @@ See [How it works](README.md#how-it-works) for the hooks, scripts, reducer and s
 
 ## Ground rules
 
-- **Never block Claude.** Hooks must exit 0 fast, even on bad input or a dead server.
+- **Never block Claude.** Hooks never delay Claude or the terminal, and every failure exits 0 with no output, even on bad input or a dead server. One hook may stay open beside a prompt that is already waiting for the user: `scripts/ask.js`, on `PermissionRequest`. Its notes waiter runs in the background (`asyncRewake`). Anything else that waits is a bug. After changing either, repeat the live check in [scripts/spike-dialog.md](scripts/spike-dialog.md).
 - **No runtime dependencies.** The plugin has to work right after install.
-- **Nothing leaves the machine unless you turn on a feature that says it will.** The only such feature is the opt-in team board. Don't add anything else that sends data off the machine, and don't widen what the team board sends: its payload is an allowlist built in `web/core.js` and every new field needs a test that shows what it carries. Team settings are read only from the user-level `config.json`, and nothing may turn certificate checks off.
+- **Nothing leaves the machine unless you turn on a feature that says it will.** Only two do, both off by default: the team board and phone access (`remoteHost`). Don't add anything else that sends data off the machine, and don't widen what the team board sends: its payload is an allowlist built in `web/core.js` and every new field needs a test that shows what it carries. Team settings are read only from the user-level `config.json`, and nothing may turn certificate checks off.
 - **State logic goes in `core.js`** so the server and the page stay in sync. Add a test for every new event kind.
 - **Check the page by eye.** Run `npm run demo` and look at it before opening a PR that changes the UI. Include a screenshot.
 

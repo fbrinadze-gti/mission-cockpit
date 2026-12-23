@@ -9,6 +9,13 @@
             "command": "node",
             "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/hook.js", "--tasks"],
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/ask.js", "--notes"],
+            "timeout": 86400,
+            "asyncRewake": true
           }
         ]
       }
@@ -107,6 +114,13 @@
             "command": "node",
             "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/hook.js", "--tasks"],
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/ask.js", "--notes"],
+            "timeout": 86400,
+            "asyncRewake": true
           }
         ]
       }
@@ -133,6 +147,19 @@
             "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/hook.js", "--activity"],
             "timeout": 10,
             "asyncRewake": true
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "AskUserQuestion|ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/ask.js"],
+            "timeout": 86400
           }
         ]
       }

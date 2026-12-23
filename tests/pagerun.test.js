@@ -58,3 +58,265 @@ for (const kind of ['idle', 'ended', 'active']) test(`opening an ${kind} session
   p.stream.init(); p.tick();
   assert.match(p.$('gantt-wrap').innerHTML, /Map the code/);
 });
+
+/* ---------- v1.13.0: the living timeline ---------- */
+const fs = require('fs');
+const path = require('path');
+const WEB = path.join(__dirname, '..', 'mission-cockpit', 'web');
+
+// #1 done, #2 under way by a stuck agent, #3 waiting on the user (main), #4 blocked by #2 and #3, #5 ready.
+function busy(more = []) {
+  const t = Date.now() - 600e3;
+  const fail = { kind: 'tool', name: 'Bash', summary: 'npm audit', fp: 'x', ok: false, error: 'Exit code 1', agent: 'a1' };
+  return [
+    { kind: 'session_start', cwd: '/code/acme', source: 'startup' },
+    { kind: 'prompt', text: 'Add passkeys' },
+    ...['Map the code', 'Review security', 'Build the screen', 'Write tests', 'Update docs'].map((subject, i) => ({ kind: 'task_create', id: String(i + 1), subject })),
+    { kind: 'task_update', id: '4', addBlockedBy: ['2', '3'] },
+    { kind: 'task_update', id: '1', status: 'in_progress' },
+    { kind: 'task_update', id: '1', status: 'completed', dt: 60e3 },
+    { kind: 'agent_launch', type: 'security', desc: 'Review security (task #2)', bg: true },
+    { kind: 'agent_start', agent_id: 'a1', agent_type: 'security' },
+    { kind: 'task_update', id: '2', status: 'in_progress', agent: 'a1' },
+    fail, fail, fail,
+    { kind: 'task_update', id: '3', status: 'in_progress' },
+    { kind: 'tool', name: 'Edit', summary: 'src/a.ts', file: 'src/a.ts', dt: 400e3 },
+    { kind: 'waiting', text: 'Claude needs your permission to use Bash' },
+    ...more
+  ].map(((at) => ({ dt = 1000, ...e }) => Object.assign({ t: (at += dt) }, e))(t));
+}
+function open(events, o) { const p = openPage({ events, path: '/s/abc', ...o }); p.stream.init(); p.tick(); return p; }
+const row = (p, id) => p.$('rows').querySelector(`[data-key="1:${id}"]`);
+const head = (p, id) => row(p, id).querySelector('button');
+const isOpen = (p, id) => head(p, id).getAttribute('aria-expanded') === 'true';
+const feedBtn = (p, name) => p.doc.querySelector(`[data-feed="${name}"]`);
+// The bars' own y positions in the chart, by task.
+const barY = (p, id) => +/<rect class="row-bg"[^>]* y="([\d.]+)"/.exec(p.$('gantt').querySelector(`[data-key="1:${id}"]`).innerHTML)[1];
+
+test('every id the page looks up is in the markup, and there is one reply slot', () => {
+  const src = fs.readFileSync(path.join(WEB, 'page.js'), 'utf8'), html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
+  const made = ['launch', 'liftoff', 'replay']; // made by the script (replay is in the markup too, and again in the REPLAY bar)
+  const ids = [...new Set([...src.matchAll(/\$\('([\w-]+)'\)/g)].map(m => m[1]))].filter(id => !made.includes(id));
+  assert.deepEqual(ids.filter(id => !html.includes(`id="${id}"`)), []);
+  assert.equal((html.match(/id="reply-slot"/g) || []).length, 1);
+  assert.doesNotMatch(src, /id="reply-slot"/);
+});
+
+test("Story is the default and Details shows today's log", () => {
+  const p = open(busy());
+  assert.equal(feedBtn(p, 'story').getAttribute('aria-pressed'), 'true');
+  assert.equal(p.$('log-panel').hidden, true);
+  assert.match(row(p, 2).textContent, /is stuck: ‘npm audit’ failed 3 times in a row/);
+  feedBtn(p, 'details').click(); p.tick();
+  assert.equal(p.$('log-panel').hidden, false);
+  assert.match(p.$('log').textContent, /TASK #1 FILED/);
+  assert.match(p.$('log').textContent, /LOOPING/);
+  // An open task shows its own part of that log.
+  assert.match(row(p, 2).textContent, /Bash failed|LOOPING/);
+  assert.doesNotMatch(row(p, 2).textContent, /src\/a\.ts/);
+});
+
+test('the choice is remembered', () => {
+  const p = open(busy());
+  feedBtn(p, 'details').click();
+  assert.equal(p.store['cockpit-feed'], 'details');
+  const again = open(busy(), { store: { 'cockpit-feed': 'details' } });
+  assert.equal(feedBtn(again, 'details').getAttribute('aria-pressed'), 'true');
+  assert.equal(again.$('log-panel').hidden, false);
+});
+
+test('each task says its state in a word and what is happening in a sentence', () => {
+  const p = open(busy());
+  const said = id => head(p, id).textContent;
+  assert.match(said(1), /Done/); assert.match(said(1), /Claude finished this task in 1 min/);
+  assert.match(said(2), /Stuck/);
+  assert.match(said(3), /Needs you/); assert.match(said(3), /may it run a shell command\?/);
+  assert.match(said(4), /Waiting/); assert.match(said(4), /Waiting for #2 and #3/);
+  assert.match(said(5), /Ready/); assert.match(said(5), /Ready to start/);
+  const on = open(busy([{ kind: 'tool', name: 'Edit', summary: 'src/b.ts', file: 'src/b.ts' }]));
+  assert.match(head(on, 3).textContent, /Working/); assert.match(head(on, 3).textContent, /Claude is editing src\/b\.ts/);
+});
+
+test('a task still open when the session ends is paused, not working', () => {
+  const p = open(busy([{ kind: 'session_end' }]));
+  assert.match(head(p, 3).textContent, /Paused/);
+  assert.doesNotMatch(p.$('rows').textContent, /Working|Stuck|Needs you/);
+});
+
+test('working, stuck and needs-you tasks start open; your own choice wins over that and over redraws', () => {
+  const p = open(busy());
+  assert.deepEqual([1, 2, 3, 4, 5].map(id => isOpen(p, id)), [false, true, true, false, false]);
+  head(p, 1).click(); head(p, 2).click(); p.tick();
+  p.stream.emit('ev', { kind: 'tool', name: 'Read', summary: 'x', path: 'x', agent: 'a1', t: Date.now() }); p.tick();
+  assert.deepEqual([1, 2].map(id => isOpen(p, id)), [true, false]);
+  assert.match(row(p, 1).textContent, /Claude started this task/);
+});
+
+test('opening a task moves the bars below it down and leaves the ones above', () => {
+  const p = open(busy());
+  const before = [1, 3, 5].map(id => barY(p, id)), h = +p.$('gantt').getAttribute('height');
+  head(p, 2).click(); p.tick(); // it was open: close it
+  const after = [1, 3, 5].map(id => barY(p, id));
+  assert.equal(after[0], before[0]);
+  assert.ok(after[1] < before[1] && after[2] < before[2]);
+  assert.equal(h - p.$('gantt').getAttribute('height'), before[2] - after[2]);
+});
+
+test('what belongs to no task is in the Mission row', () => {
+  const p = open(busy());
+  const m = p.$('rows').querySelector('[data-key="mission"]');
+  assert.match(m.textContent, /Mission/);
+  m.querySelector('button').click(); p.tick();
+  assert.match(m.textContent, /You asked: “Add passkeys”/);
+  // Before any task is filed the prompt still shows.
+  const early = open(busy().slice(0, 2));
+  assert.match(early.$('rows').textContent, /You asked: “Add passkeys”/);
+  assert.match(early.$('gantt-wrap').textContent, /Tasks appear here as Claude files them/);
+});
+
+test('text typed in #reply-slot survives a redraw', () => {
+  const p = open(busy());
+  const slot = p.page.replySlot('1:3'), box = p.doc.createElement('textarea');
+  slot.appendChild(box); box.value = 'In account settings'; box.focus();
+  assert.ok(row(p, 3).contains(slot));
+  p.stream.emit('ev', { kind: 'tool', name: 'Edit', summary: 'b', file: 'b', agent: 'a1', t: Date.now() }); p.tick(); p.tick();
+  assert.ok(slot.contains(box)); assert.equal(box.value, 'In account settings');
+  assert.equal(p.doc.activeElement, box);
+});
+
+test('moving #reply-slot keeps focus and text, and the same target touches nothing', () => {
+  const p = open(busy());
+  const slot = p.$('reply-slot'), home = slot.parentNode, box = p.doc.createElement('input');
+  slot.appendChild(box); box.value = 'half a sent'; box.selectionStart = 4; box.selectionEnd = 6;
+  let range = null; box.setSelectionRange = (a, b) => { range = [a, b]; };
+  box.focus();
+  assert.equal(p.page.replySlot('1:3'), slot);
+  assert.equal(slot.parentNode, row(p, 3));
+  assert.equal(p.doc.activeElement, box); assert.deepEqual(range, [4, 6]);
+  const ins = row(p, 3).insertBefore; row(p, 3).insertBefore = () => assert.fail('moved again');
+  p.page.replySlot('1:3'); p.tick();
+  row(p, 3).insertBefore = ins;
+  // No such row, or the AGENTS view: under the header, and back when its row is.
+  p.doc.querySelector('[data-view="agents"]').click(); p.tick();
+  assert.equal(slot.parentNode, home); assert.equal(p.doc.activeElement, box);
+  p.doc.querySelector('[data-view="tasks"]').click(); p.tick();
+  assert.equal(slot.parentNode, row(p, 3));
+  p.page.replySlot('9:9'); assert.equal(slot.parentNode, home);
+  p.page.replySlot(null); assert.equal(slot.parentNode, home);
+  assert.equal(box.value, 'half a sent'); assert.equal(p.doc.activeElement, box);
+});
+
+test('a row that goes away leaves the reply slot behind', () => {
+  const p = open(busy());
+  const slot = p.page.replySlot('1:3');
+  p.stream.emit('ev', { kind: 'task_update', id: '3', status: 'deleted', t: Date.now() }); p.tick();
+  assert.equal(row(p, 3), null);
+  assert.equal(p.$('reply-slot'), slot);
+});
+
+test('a task named <img src=x onerror=alert(1)> shows as text', () => {
+  const bad = '<img src=x onerror=alert(1)>', t = Date.now();
+  const p = open([{ kind: 'session_start', cwd: '/c', source: 'startup' }, { kind: 'prompt', text: bad }, { kind: 'task_create', id: '1', subject: bad, description: bad, activeForm: bad },
+    { kind: 'agent_launch', type: bad, desc: bad }, { kind: 'agent_start', agent_id: 'z', agent_type: bad }, { kind: 'task_update', id: '1', status: 'in_progress', agent: 'z' },
+    { kind: 'tool', name: 'Edit', summary: bad, file: bad, agent: 'z' }, { kind: 'waiting', text: bad }].map(e => ({ t, ...e })));
+  for (const feed of ['story', 'details']) for (const view of ['tasks', 'agents']) {
+    feedBtn(p, feed).click(); p.doc.querySelector(`[data-view="${view}"]`).click(); p.$('crew-btn').click(); p.tick();
+    p.$('rows').querySelectorAll('button').forEach(b => { if (b.getAttribute('aria-expanded') === 'false') b.click(); }); p.tick();
+    assert.equal(p.doc.querySelectorAll('img').length, 0, feed + ' ' + view);
+  }
+  assert.ok(head(p, 1).textContent.includes(bad));
+});
+
+test('REPLAY: a path with a quote or an angle bracket stays text in the way back', () => {
+  const bad = '/s/a"><img src=x onerror=alert(1)>';
+  const p = open(busy(), { path: bad });
+  p.$('replay-btn').click();
+  const back = p.$('demo').querySelector('a');
+  assert.equal(p.$('demo').querySelectorAll('img').length, 0);
+  assert.equal(back.textContent, 'Back to live');
+  assert.equal(back.getAttribute('href'), bad);
+});
+
+test("a finished mission's chart ends with its work, not with today", () => {
+  const day = 86400e3, p = open(busy().slice(0, 10).filter(e => !(e.id > 1)).map(e => ({ ...e, t: e.t - day })).concat({ kind: 'session_end', t: Date.now() - day }));
+  const bar = /width="([\d.]+)" height="20" fill="#3ee08f"/.exec(p.$('gantt').innerHTML);
+  assert.ok(+bar[1] > 300, 'a one-minute task still has a bar to look at: ' + bar[1]);
+  assert.doesNotMatch(p.$('gantt').textContent, /NOW/);
+  assert.match(open(busy()).$('gantt').textContent, /NOW/);
+});
+
+test('a row is not rebuilt when nothing in it changed', () => {
+  const p = open(busy());
+  const els = p.$('rows').children.slice(), writes = () => [...p.$('rows').all()].reduce((n, e) => n + e.writes, 0), n = writes();
+  p.tick(); p.tick();
+  assert.equal(writes(), n);
+  assert.deepEqual(p.$('rows').children.map((e, i) => e === els[i]), els.map(() => true));
+});
+
+test('a change of state is announced once, not on every tick', () => {
+  const p = open(busy()), live = p.$('live');
+  assert.equal(live.getAttribute('role'), 'status');
+  assert.equal(live.textContent, '', 'nothing to say on load');
+  p.stream.emit('ev', { kind: 'task_update', id: '3', status: 'completed', t: Date.now() }); p.tick();
+  assert.match(live.textContent, /Task 3 .*Done/);
+  const n = live.writes; p.tick(); p.tick(); assert.equal(live.writes, n);
+  // The waiting banner is an alert: its running time sits outside it.
+  assert.doesNotMatch(p.$('waiting-age').parentNode.getAttribute('role') || '', /alert/);
+});
+
+test('the header shows progress, finish and cost; the rest is behind More numbers', () => {
+  const p = open(busy([{ kind: 'usage', input: 1000, output: 100, cost: 1.84 }]));
+  assert.equal(p.$('done-of').textContent, '1 of 5');
+  assert.match(p.$('eta').textContent, /^About \d/);
+  assert.equal(p.$('cost').textContent, '$1.84');
+  assert.equal(p.$('kpis').hidden, true);
+  p.$('nums-btn').click();
+  assert.equal(p.$('kpis').hidden, false); assert.equal(p.$('nums-btn').getAttribute('aria-expanded'), 'true');
+  assert.equal(p.$('k-run').textContent, '2');
+});
+
+test('the crew line names who is working and opens the full cards', () => {
+  const p = open(busy());
+  assert.match(p.$('crew-btn').textContent, /security/i);
+  assert.equal(p.$('agents').hidden, true);
+  p.$('crew-btn').click(); p.tick();
+  assert.equal(p.$('agents').hidden, false);
+  assert.match(p.$('agents').textContent, /Review security \(task #2\)/);
+});
+
+test('ALL SESSIONS keeps the reply slot under the header and hides the mission', () => {
+  const p = openPage({ path: '/' });
+  p.stream.emit('sessions', []);
+  assert.equal(p.$('cockpit').style.display, 'none');
+  assert.equal(p.$('cockpit').contains(p.$('reply-slot')), false);
+  assert.match(p.$('hangar').textContent, /HANGAR EMPTY/);
+});
+
+test('the page has no horizontal scroll at 390 px', () => {
+  const css = /<style>([\s\S]*?)<\/style>/.exec(fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'))[1];
+  const phone = /@media \(max-width:720px\)\{([\s\S]*?)\n\}/.exec(css)[1];
+  assert.match(phone, /\.th\{[^}]*display:block/, 'the bar goes under the text');
+  assert.match(css, /#gantt-wrap\.lanes\{[^}]*overflow-x:auto/, 'the agents chart scrolls in its own box');
+  assert.match(css, /#reply-slot\{[^}]*overflow-wrap:anywhere/);
+  // No fixed width or min-width a 390 px screen cannot hold.
+  const wide = [...css.replace(/@media[^{]*/g, '').matchAll(/(?:^|[;{\s])(?:min-)?width:(\d+)px/g)].filter(m => +m[1] > 358).map(m => m[0]);
+  assert.deepEqual(wide, []);
+});
+
+test('40 tasks and 20,000 events: a frame stays under 200 ms', t => {
+  const at = Date.now() - 3600e3, events = [{ kind: 'session_start', cwd: '/code/acme', source: 'startup', t: at }];
+  for (let i = 1; i <= 40; i++) events.push({ kind: 'task_create', id: String(i), subject: 'Task number ' + i, t: at });
+  for (let i = 2; i <= 40; i++) events.push({ kind: 'task_update', id: String(i), addBlockedBy: [String(i - 1)], t: at });
+  while (events.length < 20000) {
+    const n = events.length, id = String(1 + Math.floor(n / 500) % 40), now = at + n * 170;
+    if (n % 500 === 0) events.push({ kind: 'task_update', id, status: 'in_progress', t: now });
+    else if (n % 500 === 499) events.push({ kind: 'task_update', id, status: 'completed', t: now });
+    else events.push({ kind: 'tool', name: n % 3 ? 'Edit' : 'Bash', summary: 'step ' + n, file: n % 3 ? 'src/f' + n % 90 + '.ts' : undefined, ok: n % 41 !== 0, t: now });
+  }
+  const p = open(events), times = [];
+  p.$('rows').querySelectorAll('button').forEach(b => { if (b.getAttribute('aria-expanded') === 'false') b.click(); }); // worst case: all open
+  for (let i = 0; i < 20; i++) { const s = process.hrtime.bigint(); p.tick(); times.push(Number(process.hrtime.bigint() - s) / 1e6); }
+  times.sort((a, b) => a - b);
+  t.diagnostic(`frame time, 40 open tasks and 20,000 events: median ${times[10].toFixed(1)} ms, slowest ${times[19].toFixed(1)} ms`);
+  assert.ok(times[10] < 200, `median ${times[10]} ms`);
+});

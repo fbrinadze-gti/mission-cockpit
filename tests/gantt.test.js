@@ -36,3 +36,19 @@ for (const f of fs.readdirSync(GOLD).filter(n => n.endsWith('.json'))) {
     assert.equal(r.svg, g.out.svg);
   });
 }
+
+test('with a layout, bars sit where the page put its rows, in their state colour, with no labels of their own', () => {
+  const Gantt = require('../mission-cockpit/web/gantt.js');
+  const st = Core.createState();
+  demo.events.forEach(e => Core.apply(st, e));
+  const rows = {}, list = Core.missionTasks(st, st.mission);
+  list.forEach((tk, i) => { rows[tk.key] = { y: 30 + i * 200, h: 64, cy: 62 + i * 200, tone: 'work', color: '#4fd1ff', fill: null }; });
+  const r = Gantt.tasks(st, st.mission, { now: st.meta.last, width: 390, theme: 'dark', layout: { left: 0, names: false, height: 1500, rows } });
+  assert.deepEqual([r.width, r.height], [390, 1500]);
+  list.forEach((tk, i) => {
+    const g = r.svg.slice(r.svg.indexOf('<g class="row" data-key="' + tk.key + '"')), bar = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="20"/.exec(g);
+    assert.equal(+bar[2], 52 + i * 200);
+    assert.ok(+bar[1] >= 0 && +bar[1] + +bar[3] <= 390);
+    assert.ok(!r.svg.includes('>' + Core.esc(tk.subject) + '<'));
+  });
+});

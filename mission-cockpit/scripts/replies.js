@@ -11,8 +11,10 @@ const MAX_REPLY = 4000, MAX_NOTE = 2000;
 const HOLD_MS = 24 * 3600e3; // the hooks' own timeout: a request held longer is an orphan
 // A note is handed over by a hook that runs beside the Stop event's own, so a stop this soon after is that same turn ending.
 const SAME_STOP_MS = 3000;
-// Main-thread events that show Claude moved on after a note was handed over.
-const PROGRESS = new Set(['prompt', 'tool', 'tool_start', 'task_create', 'task_update', 'todo_write', 'agent_launch', 'agent_result', 'stop']);
+// Main-thread events that show Claude moved on after a note was handed over. Starts only: a call that ends may
+// have been running before it. ponytail: Read and Edit post no start, so a turn of only those shows at its stop.
+const PROGRESS = new Set(['prompt', 'tool_start', 'agent_launch', 'stop']);
+const LATE_MS = 3000; // how far apart a prompt's ask and its end can arrive in the wrong order
 
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const isText = (v, max) => typeof v === 'string' && !!v.trim() && v.length <= max;
@@ -59,6 +61,8 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
   const pairs = new Map();   // ticket -> {code, t, granted}
   let wrong = 0;             // wrong codes since the last time none was open
   const cards = new Map();   // id -> {card, resolve}
+  const answered = new Set(); // sid, agent and tool of cards already closed here, whose tool has yet to settle
+  const settled = new Map(); // the same -> when a tool settled that never had a card
   const noteLists = new Map(); // sid -> [{id, text, task, state, sentAt}]
   const waiters = new Map(); // sid -> {sid, t, got, done}
 
@@ -95,15 +99,20 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
   }
 
   /* ---------- cards ---------- */
+  const keyOf = (sid, agent, tool) => JSON.stringify([sid, agent || null, tool]);
+  // -> { id, card, done }; id is null, with no card, when the prompt was over before its hook got here: nothing opens.
   function ask({ sid, agent, tool, input } = {}) {
     const body = cardBody(tool, input);
     if (!body || !isText(sid, 200) || !(agent == null || isText(agent, 200))) throw new Error('not a question or a plan');
     if (pending().filter(c => c.sid === sid).length >= MAX_CARDS) throw new Error('too many open cards');
+    const key = keyOf(sid, agent, tool), at = settled.get(key);
+    settled.delete(key);
+    if (now() - at < LATE_MS) return { id: null, done: Promise.resolve({ kind: 'released' }) };
     // Random, so an id from before a restart can never name another question.
     const card = { id: crypto.randomUUID(), sid, agent: agent || null, tool, t: now(), ...body };
     const done = new Promise(resolve => cards.set(card.id, { card, resolve }));
     onChange();
-    return { id: card.id, done };
+    return { id: card.id, card, done };
   }
   function take(id, r) { const c = cards.get(id); cards.delete(id); c.resolve(r); }
   function reply(id, r) {
@@ -112,6 +121,7 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
     const ok = cleanReply(c.card, r);
     if (!ok) return 'invalid';
     take(id, ok);
+    if (ok.kind !== 'sendback') answered.add(keyOf(c.card.sid, c.card.agent, c.card.tool)); // a denied tool never settles
     onChange();
     return 'ok';
   }
@@ -173,9 +183,22 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
     const over = c => ended || (c.t <= t && (ev.kind === 'prompt' || ev.kind === 'stop' ||
       (ev.kind === 'tool' && ev.name === c.tool && (ev.agent || null) === c.agent) ||
       (ev.kind === 'agent_stop' && !!c.agent && ev.agent_id === c.agent)));
-    let changed = false;
-    for (const c of pending()) if (c.sid === ev.sid && over(c)) { take(c.id, { kind: 'released' }); changed = true; }
+    let gone = pending().filter(c => c.sid === ev.sid && over(c));
+    if (ev.kind === 'tool' && TOOLS.has(ev.name)) {
+      const key = keyOf(ev.sid, ev.agent, ev.name);
+      // Nobody's end yet: it belongs to a card opened a moment too late, or to an ask still on its way.
+      if (!answered.delete(key) && !gone.length) {
+        gone = pending().filter(c => keyOf(c.sid, c.agent, c.tool) === key && c.t - t < LATE_MS);
+        if (!gone.length) settled.set(key, now());
+      }
+    }
+    for (const c of gone) take(c.id, { kind: 'released' });
+    let changed = gone.length > 0;
     if (ended && waiters.has(ev.sid)) waiters.get(ev.sid).done([]);
+    if (ended && noteLists.delete(ev.sid)) changed = true;
+    if (ended || ev.kind === 'prompt' || ev.kind === 'stop') { // the turn is over: nothing is left to match
+      for (const k of [...answered, ...settled.keys()]) if (JSON.parse(k)[0] === ev.sid) { answered.delete(k); settled.delete(k); }
+    }
     if (!ev.agent && PROGRESS.has(ev.kind)) {
       for (const n of noteLists.get(ev.sid) || []) {
         if (n.state === 'sent' && t > n.sentAt + (ev.kind === 'stop' ? SAME_STOP_MS : 0)) { n.state = 'picked'; changed = true; }

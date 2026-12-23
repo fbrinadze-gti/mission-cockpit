@@ -721,9 +721,10 @@ test('the page key and a foreign Origin cannot use a sending route', async () =>
     for (const origin of ['https://evil.example', 'null', '', 'not a url', 'http://127.0.0.1:1', 'http://127.0.0.1.evil.example:' + PORT]) {
       assert.equal(await status({ 'x-cockpit-send': send, origin }), 403, what + ' from ' + origin);
     }
-    // The right key, from no Origin or our own: past the guard. The route itself comes later.
-    assert.equal(await status({ 'x-cockpit-send': send }), 404, what);
-    for (const host of ['127.0.0.1', 'localhost', '[::1]']) assert.equal(await status({ 'x-cockpit-send': send, origin: `http://${host}:${PORT}` }), 404, what + ' from ' + host);
+    // The right key, from no Origin or our own: past the guard. These bodies name no card and no session.
+    const past = { 'POST /api/reply': 410, 'POST /api/note': 404, 'GET /api/replies': 200 }[what] || 404;
+    assert.equal(await status({ 'x-cockpit-send': send }), past, what);
+    for (const host of ['127.0.0.1', 'localhost', '[::1]']) assert.equal(await status({ 'x-cockpit-send': send, origin: `http://${host}:${PORT}` }), past, what + ' from ' + host);
   }
 });
 

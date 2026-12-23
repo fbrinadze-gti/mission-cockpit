@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cockpit control:  node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m]>
+// Cockpit control:  node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url | pair <code> | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m]>
 // wait exits 0 when met, 124 on timeout, 1 on error, 2 on bad arguments. COCKPIT_WAIT_MS sets its poll interval (default 2000; for tests).
 'use strict';
 const fs = require('fs');
@@ -150,6 +150,12 @@ async function main() {
     for (const s of list.slice(0, 10)) {
       console.log(`- ${s.status.padEnd(6)} ${s.project || '?'}  ${s.done}/${s.total} tasks, ${s.agentsActive} agents active  ${cfg.pageUrl(s.id, pageKey(auth))}\n    ${s.label || ''}`);
     }
+    return;
+  }
+  if (cmd === 'pair') {
+    const r = await call('POST', '/api/pair/confirm', { code: String(arg || '') });
+    console.log(r.ok ? 'This page can now answer Claude.' : 'That code is wrong or has expired. Get a new one on the page.');
+    if (!r.ok) process.exitCode = 1;
     return;
   }
   if (cmd === 'open') {

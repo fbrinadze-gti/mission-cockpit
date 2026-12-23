@@ -36,10 +36,10 @@ function sameSecret(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-// Host headers the server answers. Clients omit the port when it's 80.
-function allowedHosts(p) {
+// Host headers the server answers. Clients omit the port when it's 80. remoteHost is one extra name, as sent.
+function allowedHosts(p, remoteHost) {
   const names = ['127.0.0.1', 'localhost', '[::1]'];
-  return new Set(names.map(n => `${n}:${p}`).concat(p === 80 ? names : []));
+  return new Set(names.map(n => `${n}:${p}`).concat(p === 80 ? names : [], remoteHost ? remoteHost.toLowerCase() : []));
 }
 
 // This plugin's version, from its manifest (always shipped with the plugin). A running server
@@ -62,7 +62,7 @@ function call(method, p, body, key = '', timeout = 2000) {
     const data = body ? JSON.stringify(body) : '';
     const req = http.request({ host, port, path: p, method, timeout,
       headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'x-cockpit': key } }, res => {
-      let d = ''; res.on('data', c => (d += c)); res.on('end', () => { try { resolve(JSON.parse(d) || {}); } catch (_) { resolve({}); } });
+      let d = ''; res.setEncoding('utf8'); res.on('data', c => (d += c)); res.on('end', () => { try { resolve(JSON.parse(d) || {}); } catch (_) { resolve({}); } });
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', reject);

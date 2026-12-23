@@ -4,7 +4,9 @@
 //   GET  /api/sessions           session list
 //   GET  /api/stream             live session list (SSE)
 //   GET  /api/s/:id/stream       live events for one session (SSE)
-//        (these three need a key: the token as header x-cockpit, or the page key as ?k= or header) (#50)
+//        (every /api/ GET but /api/health needs a key: the token as header x-cockpit, the page key as ?k= or
+//        header, or the sending key as header x-cockpit-send) (#50)
+//        /api/reply, /api/note, /api/replies   only the sending key, from an allowed or absent Origin
 //   POST /api/open[/:id][?force=1] open the page in the browser (cli.js); only with active work unless forced
 //   POST /api/shutdown           stop the server
 //   GET  /, /s/:id               the cockpit page
@@ -30,6 +32,9 @@ const TOKEN = reuseToken(cfg.readToken()) || crypto.randomBytes(32).toString('he
 // The page's key: read-only, derived from TOKEN, and the only key a link ever carries. A program that
 // later squats the port and reads it from a tab learns nothing it could use to pass as the cockpit (#50).
 const PAGE_KEY = cfg.proof(TOKEN, 'page');
+// The key that may send to Claude. Header x-cockpit-send only: never in a URL, a log, output or an event.
+const SEND_KEY = cfg.proof(TOKEN, 'send');
+const SEND_ROUTES = new Set(['/api/reply', '/api/note', '/api/replies']);
 const WEB = path.join(__dirname, '..', 'web');
 fs.mkdirSync(cfg.sessionsDir, { recursive: true });
 
@@ -124,6 +129,7 @@ function handleEvent(raw) {
 function readBody(req, limit = 256 * 1024) {
   return new Promise((resolve, reject) => {
     let d = '';
+    req.setEncoding('utf8'); // a chunk can end inside a multi-byte character
     req.on('data', c => { d += c; if (d.length > limit) { reject(new Error('too large')); req.destroy(); } });
     req.on('end', () => resolve(d));
     req.on('error', reject);
@@ -136,6 +142,14 @@ function readOk(req, url) {
   const h = req.headers['x-cockpit'];
   return cfg.sameSecret(h, TOKEN) || cfg.sameSecret(h || url.searchParams.get('k'), PAGE_KEY);
 }
+
+// A browser names the page it posts from; a foreign one (or "null") is refused. Scripts send no Origin.
+function originOk(req) {
+  const o = req.headers.origin;
+  if (o === undefined) return true;
+  try { return ALLOWED_HOSTS.has(new URL(o).host); } catch (_) { return false; }
+}
+function sendOk(req) { return originOk(req) && cfg.sameSecret(req.headers['x-cockpit-send'], SEND_KEY); }
 
 function json(res, code, obj) {
   res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -169,6 +183,8 @@ const server = http.createServer(async (req, res) => {
   // and could send x-cockpit or read the streams, but its requests still carry its own Host.
   if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(421); return res.end('wrong host'); }
   try {
+    // Before any method branch, so no other key ever reaches a sending route.
+    if (SEND_ROUTES.has(p)) return sendOk(req) ? json(res, 404, {}) : json(res, 403, { ok: false });
     if (req.method === 'POST') {
       // The header carries the token from cfg.tokenFile, which only this user can read. A web page
       // couldn't send a custom header anyway without a CORS preflight we never answer.
@@ -193,7 +209,8 @@ const server = http.createServer(async (req, res) => {
         // Hex nonces only, so a proof can never be the page key, HMAC(token, 'page') (#50).
         proof: nonce && /^[0-9a-f]{1,128}$/.test(nonce) ? cfg.proof(TOKEN, nonce) : undefined });
     }
-    if (/^\/api\/(sessions|stream|s\/[^/]+\/stream|v1\/sessions|v1\/s\/[^/]+\/state)$/.test(p) && !readOk(req, url)) return json(res, 403, { ok: false });
+    // Closed by default: a new /api/ route needs a key without being listed anywhere.
+    if (p.startsWith('/api/') && !readOk(req, url) && !sendOk(req)) return json(res, 403, { ok: false });
     if (p === '/api/sessions') return json(res, 200, listSessions());
     // The documented read API (#87, docs/api.md).
     if (p === '/api/v1/sessions') return json(res, 200, { api: 1, sessions: listSessions() });

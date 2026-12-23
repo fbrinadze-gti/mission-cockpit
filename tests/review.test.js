@@ -275,6 +275,45 @@ test('the view tells the browser its theme, so scrollbars match', () => {
   assert.match(css, /\[data-theme=light\] \.rv\{color-scheme:light\}/);
 });
 
+test('comment and finding boxes are as wide as the visible diff, not as the longest line', () => {
+  const css = fs.readFileSync(path.join(WEB, 'review.css'), 'utf8');
+  assert.match(css, /\.rv-diff\{[^}]*container-type:inline-size/);
+  assert.match(css, /\.rv-diff \.rv-finding,\.rv-diff \.rv-editor\{[^}]*position:sticky;left:12px;width:calc\(100cqw - 24px\)/);
+});
+
+test('each session keeps its own comments and send status across a switch', async () => {
+  let answer;
+  const onNote = () => new Promise(r => { answer = r; });
+  const el = opened(onNote), other = () => ({ ...data(), sid: 's2' });
+  comment(el, 'rv-add', 'mine');
+  click(byText(el, 'Send 1 comment'));
+  await tick();
+  R.render(el, { data: null, onNote });
+  R.render(el, { data: other(), onNote });
+  assert.doesNotMatch(el.textContent, /mine/);
+  R.render(el, { data: data(), onNote });
+  assert.equal(byText(el, 'Send 1 comment').disabled, true, 'still on its way');
+  R.render(el, { data: other(), onNote });
+  answer(false);
+  await tick();
+  assert.doesNotMatch(el.textContent, /not sent/);
+  R.render(el, { data: data(), onNote });
+  assert.match(el.textContent, /mine/);
+  assert.match(el.textContent, /not sent/);
+});
+
+test('a failed load leaves a half-written comment unadded, and it comes back with the next good one', () => {
+  const el = opened(() => {});
+  click(one(el, 'rv-add'));
+  type(textarea(el), 'not added yet');
+  R.render(el, { data: { sid: 's1', files: [], groups: [], reason: 'The cockpit server did not answer.' }, onNote() {} });
+  assert.doesNotMatch(el.textContent, /not added yet/);
+  assert.equal(byText(el, 'Send 1 comment'), undefined);
+  R.render(el, { data: data(), onNote() {} });
+  assert.equal(textarea(el).value, 'not added yet');
+  assert.equal(byText(el, 'Send 1 comment'), undefined);
+});
+
 test('the page loads the review files and the server and the site serve them', () => {
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   for (const f of ['review.js', 'review.css']) {

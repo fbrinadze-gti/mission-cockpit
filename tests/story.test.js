@@ -154,6 +154,13 @@ test('a loop names a file outside the project by name only', () => {
   assert.equal(last(run([1, 2, 3, 4].map(i => [i, read(out)]))), 'Claude is stuck: it keeps making the same call, Read n.txt 4 times in a row');
 });
 
+test('a long outside path in a loop is cut to its name, not to a folder', () => {
+  const dir = 'C:\\Users\\me\\' + 'secret-folder\\'.repeat(9), four = e => last(run([1, 2, 3, 4].map(i => [i, e])));
+  assert.equal(four({ ...read(dir + 'n.txt'), summary: Core.trunc(dir, 60) }), 'Claude is stuck: it keeps making the same call, Read n.txt 4 times in a row');
+  assert.equal(four({ kind: 'tool', name: 'Grep', summary: '"x" in ' + dir + 'lib' }), 'Claude is stuck: it keeps making the same call, Grep "x" in lib 4 times in a row');
+  assert.equal(four(bash('cat /etc/hosts')), 'Claude is stuck: it keeps making the same call, Bash cat /etc/hosts 4 times in a row', 'commands stay exact');
+});
+
 test('files seen are forgotten when the work closes', () => {
   assert.deepEqual(run([[0, read('a.js')], [1, { kind: 'stop' }]]).storySeen, {});
 });
@@ -172,6 +179,22 @@ test('stopping while agents still run is not your turn', () => {
   const say = st => Core.storyText(st, of(st, 'standby')[0], st.meta.last);
   assert.equal(say(run(one)), 'Claude is waiting for the Explore agent to finish');
   assert.equal(say(run([...one, [3, { kind: 'agent_stop', agent_id: 'x1' }]])), 'Claude is finished for now. Your turn');
+});
+
+test('only agents that really run are waited for: not a launch that was denied', () => {
+  const launch = bg => [0, { kind: 'agent_launch', type: 'Explore', desc: 'Look', bg }], stop = [1, { kind: 'stop' }];
+  assert.equal(last(run([launch(false), stop])), 'Claude is finished for now. Your turn');
+  assert.equal(last(run([launch(true), stop])), 'Claude is waiting for the Explore agent to finish');
+  assert.equal(last(run([launch(false), ...agent('Test', 'Check'), stop])), 'Claude is waiting for the Test agent to finish');
+});
+
+test('an agent resumed after your turn is waited for again, until it stops', () => {
+  const ev = [...agent('Explore', 'Look'), [1, { kind: 'stop' }], [MIN, { kind: 'agent_stop', agent_id: 'x1' }]];
+  const say = st => Core.storyText(st, of(st, 'standby')[0], st.meta.last);
+  assert.equal(say(run(ev)), 'Claude is finished for now. Your turn');
+  const again = [...ev, [3 * MIN, read('b', 'x1')]];
+  assert.equal(say(run(again)), 'Claude is waiting for the Explore agent to finish');
+  assert.equal(say(run([...again, [4 * MIN, { kind: 'agent_stop', agent_id: 'x1' }]])), 'Claude is finished for now. Your turn');
 });
 
 test('a plan shown, approved and sent back', () => {

@@ -69,7 +69,7 @@ function gitHeadFile(cwd) {
           const m = /gitdir:\s*(.+)/.exec(fs.readFileSync(g, 'utf8'));
           if (m) gitDir = path.resolve(d, m[1].trim());
         }
-        return { gitDir, head: fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim() };
+        return { top: d, gitDir, head: fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim() };
       }
       const up = path.dirname(d);
       if (up === d) break;
@@ -84,6 +84,13 @@ function gitBranch(cwd) {
   if (!g) return null;
   const m = /ref:\s*refs\/heads\/(.+)/.exec(g.head);
   return m ? m[1] : g.head.slice(0, 8);
+}
+
+// The folder a session's review compares: the project folder, unless cwd is in another checkout (a desktop-app
+// worktree session names the main checkout as the project), then the top of cwd's.
+function reviewRoot(cwd, root) {
+  const a = gitHeadFile(cwd), b = gitHeadFile(root);
+  return a && (!b || path.relative(a.top, b.top) !== '') ? a.top : root;
 }
 
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
@@ -168,7 +175,10 @@ function normalize(input, mode) {
   }
 
   switch (ev) {
-    case 'SessionStart': return { kind: 'session_start', cwd, root, branch: gitBranch(cwd), head: gitCommit(root), source: input.source, app: AGENT === 'codex' ? 'codex' : 'claude' };
+    case 'SessionStart': {
+      const top = reviewRoot(cwd, root);
+      return { kind: 'session_start', cwd, root: top, branch: gitBranch(cwd), head: gitCommit(top), source: input.source, app: AGENT === 'codex' ? 'codex' : 'claude' };
+    }
     case 'UserPromptSubmit': return { kind: 'prompt', text: trunc(redact(input.prompt), 300) };
     case 'PreToolUse':
       if (AGENT_TOOLS.has(name)) return { kind: 'agent_launch', type: ti.subagent_type || 'general-purpose', desc: trunc(ti.description || ti.name, 120), prompt: trunc(redact(ti.prompt), 600), bg: !!ti.run_in_background, agent };

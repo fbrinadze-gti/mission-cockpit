@@ -73,10 +73,10 @@ rm -rf "$COCKPIT_DIR"
 | 1. Page first | 2.1.357 | Windows 11 | 2026-12-23 | Pass. Claude named the picks |
 | 2. Terminal first | 2.1.357 | Windows 11 | 2026-12-23 | Pass. Card gone 0.8 s after the terminal answer; a late reply got 410 |
 | 3. Terminal says no | 2.1.357 | Windows 11 | 2026-12-23 | Pass. Card gone 1.3 s after Esc, no hook left |
-| 4. Plan back, then approved | 2.1.357 | Windows 11 | 2026-12-23 | Pass from the page: version 1 sent back, version 2 approved, history shown, sent back, shown, approved, no plan text in events. Approval in the terminal not run |
+| 4. Plan back, then approved | 2.1.357 | Windows 11 | 2026-12-23 | Pass from the page: version 1 sent back, version 2 approved, history shown, sent back, shown, approved, no plan text in events. Approved in the terminal: card gone in 0.3 s, approval recorded, a late reply refused |
 | 5. Note, idle | 2.1.357 | Windows 11 | 2026-12-23 | Pass. Woke in 2.5 s, state picked |
 | 6. Note, running | 2.1.357 | Windows 11 | 2026-12-23 | Pass. Answered after the running turn |
-| 7. `/exit` and closed window | 2.1.357 | Windows 11 | 2026-12-23 | Pass for `/exit`: 2.2 s, no hook left 4 s later. Closed window not run |
-| 8. `-p` run | 2.1.357 | Windows 11 | 2026-12-23 | Failed before the fix: hung until the notes waiter ended (stopped at 80 s, twice; 8 s with `COCKPIT_DISABLE=1`). `ask.js --notes` now waits only when `CLAUDE_CODE_ENTRYPOINT` is `cli`. To be rerun |
-| 9. Waiting notice | 2.1.357 | Windows 11 | 2026-12-23 | Not run |
+| 7. `/exit` and closed window | 2.1.357 | Windows 11 | 2026-12-23 | Pass for `/exit`: 2.2 s, no hook left 4 s later. Closed window: card gone in 0.3 s, no hook left 3 s later |
+| 8. `-p` run | 2.1.357 | Windows 11 | 2026-12-23 | Failed before the fix: hung until the notes waiter ended (stopped at 80 s, twice; 8 s with `COCKPIT_DISABLE=1`). `ask.js --notes` now waits only when `CLAUDE_CODE_ENTRYPOINT` is `cli`. Rerun: pass, 2.4 s and 3.9 s, no hook left |
+| 9. Waiting notice | 2.1.357 | Windows 11 | 2026-12-23 | Found a second, bare notice "Claude needs your permission" that replaced the question on the page. Fixed: the question and its wait time now stay |
 | 10. Oldest version | 2.1.357 | Windows 11 | 2026-12-23 | Not run |

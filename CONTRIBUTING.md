@@ -19,12 +19,28 @@ Run `npm run stop` to stop the local server after you change server code, so the
 
 ## Where things live
 
-See [How it works](README.md#how-it-works) for the hooks, scripts, reducer and skill. Under `mission-cockpit/`:
+See [How it works](README.md#how-it-works) for how the parts talk. Under `mission-cockpit/`:
 
-- `web/index.html` is the cockpit page (vanilla JS + SVG), with its script in `web/page.js`. `web/gantt.js` is the Flight Plan renderer (TASKS and AGENTS views), shared by the cockpit page and the board page.
-- `web/board.html`, `web/board.css` and `web/board-page.js` are the team board page.
-- `scripts/sessions.js` holds session state, saving and retention. `scripts/server.js` is the local HTTP, auth and routing.
-- `scripts/gitremote.js` reads the git remote for the project id. `scripts/team.js` is the opt-in publisher. `scripts/board.js` is the board server.
+| Path | What it is |
+|---|---|
+| `hooks/hooks.json`, `hooks/codex-hooks.json` | What Claude Code and Codex run, and when |
+| `scripts/hook.js`, `scripts/codex.js` | Turns hook payloads into events and masks secrets |
+| `scripts/ask.js` | Waits beside a question or plan prompt, and hands over notes |
+| `scripts/server.js`, `scripts/config.js` | Local HTTP, keys and routing; settings |
+| `scripts/sessions.js` | Session state, saving and retention |
+| `scripts/replies.js` | Pairing, open cards and notes, in memory only |
+| `scripts/plans.js`, `scripts/changes.js` | Saved plan versions; the read-only git diff |
+| `scripts/cli.js`, `scripts/doctor.js`, `scripts/mcp.js`, `scripts/history.js` | Commands, install checks, MCP server, duration history |
+| `scripts/gitremote.js`, `scripts/team.js`, `scripts/board.js` | Project id; opt-in publisher; board server |
+| `web/core.js` | The reducer and story, shared by server and page |
+| `web/index.html`, `web/page.js` | The cockpit page (vanilla JS and SVG) |
+| `web/gantt.js` | The timeline chart, shared with the board |
+| `web/reply.js`, `web/reply.css` | Pairing, answer cards, plan review and notes |
+| `web/plan.js` | Plan display, diff and matching |
+| `web/review.js`, `web/review.css` | Changes by task and the recap picture |
+| `web/board.html`, `web/board.css`, `web/board-page.js` | The team board page |
+
+A new file in `web/` also needs adding to the server's static list and to `.github/workflows/pages.yml`. `scripts/spike-dialog.md` is the live check for answering.
 
 `tests/` holds `node:test` suites named by subject. **Each new test file must be added to the explicit list in the `test` script of `package.json`**, or CI won't run it. See [docs/team-board.md](docs/team-board.md) for how a board is set up.
 

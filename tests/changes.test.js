@@ -89,11 +89,12 @@ function globalConfig(t, text) {
   Object.assign(process.env, { GIT_CONFIG_GLOBAL: f, GIT_CONFIG_NOSYSTEM: '1' });
   t.after(() => ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'].forEach((k, i) => (was[i] === undefined ? delete process.env[k] : (process.env[k] = was[i]))));
 }
+const POINTER = 'version https://git-lfs.github.com/spec/v1\noid sha256:' + 'a'.repeat(64) + '\nsize 4\n';
 const marker = out => `sh -c 'echo ran >> "${path.join(out, 'ran').replace(/\\/g, '/')}"; cat'`;
 const listing = d => [...fs.readdirSync(d), ...fs.readdirSync(path.join(d, '.git', 'hooks'))].sort();
 
 test('a global filter does not run either, and git-lfs writes nothing into the repository', async t => {
-  const { d, head } = repo({ '.gitattributes': '*.bin filter=lfs\n*.up filter=up\n', 'a.bin': 'one\n', 'b.up': 'one\n' });
+  const { d, head } = repo({ '.gitattributes': '*.bin filter=lfs\n*.up filter=up\n', 'a.bin': POINTER, 'b.up': 'one\n' });
   const out = tmp();
   globalConfig(t, `[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n`
     + `[filter "up"]\n\tclean = ${JSON.stringify(marker(out))}\n`);
@@ -107,7 +108,41 @@ test('a global filter does not run either, and git-lfs writes nothing into the r
   assert.deepEqual(fs.readdirSync(out), []);
   assert.deepEqual(listing(d), before);
   assert.deepEqual(by['a.bin'], { file: 'a.bin', status: 'modified', hunks: [], reason: 'Stored with Git LFS; contents not shown' });
-  assert.deepEqual(by['b.up'], { file: 'b.up', status: 'modified', hunks: [], reason: 'Stored through a git filter; contents not shown' });
+  assert.deepEqual(by['b.up'], { file: 'b.up', status: 'modified', hunks: [], reason: 'A git filter applies to this file and is not run here; contents not shown' });
+});
+
+test('a filter name that is not plain ASCII refuses the read, whatever bytes it is made of', async () => {
+  // 0xff decodes to U+FFFD, so an override built from the decoded name would name another filter
+  for (const bytes of [[0xff], [0xe9], [0xc3], [0xed, 0xa0, 0x80], [0xef, 0xbf, 0xbd], [0x20], [0x21]]) {
+    const { d, head } = repo(), out = tmp(), b = Buffer.from(bytes);
+    fs.appendFileSync(path.join(d, '.git', 'config'), Buffer.concat([Buffer.from('\n[filter "z'), b,
+      Buffer.from('"]\n\tclean = ' + JSON.stringify(marker(out)) + '\n')]));
+    write(d, '.git/info/attributes', Buffer.concat([Buffer.from(bytes[0] === 0x20 ? '* diff\n# ' : '* filter=z'), b, Buffer.from('\n')]));
+    write(d, 'a.txt', 'two\n');
+    await assert.rejects(Changes.read(d, head), e => e.plain && /can't be switched off/.test(e.message), b.toString('hex'));
+    assert.deepEqual(fs.readdirSync(out), [], b.toString('hex'));
+  }
+});
+
+test('only a stored LFS pointer is called Git LFS', async t => {
+  globalConfig(t, ''); // an installed git-lfs would turn these into real pointers at git add
+  const { d, head } = repo({ '.gitattributes': '*.js filter=lfs\n*.bin filter=lfs\n', 'plain.py': POINTER, 'code.js': 'safe()\n', 'data.js': POINTER, 'gone.bin': POINTER,
+    'img.bin': POINTER.replace('size 4', 'size 9'), 'note.txt': 'version https://git-lfs.github.com/spec/ is where the format lives\n' });
+  write(d, 'code.js', 'version https://git-lfs.github.com/spec/v1\nevil()\n');
+  write(d, 'data.js', 'real data\n');
+  write(d, 'img.bin', 'a\0b'); // binary now: the patch has no lines to tell by
+  write(d, 'note.txt', 'changed\n');
+  write(d, 'plain.py', 'import os\n'); // looks stored as a pointer, but nothing says it is LFS
+  fs.rmSync(path.join(d, 'gone.bin'));
+  const by = Object.fromEntries((await Changes.read(d, head)).map(f => [f.file, f]));
+  assert.deepEqual(by['code.js'].hunks[0].lines, ['-safe()', '+version https://git-lfs.github.com/spec/v1', '+evil()']);
+  assert.equal(by['code.js'].reason, undefined);
+  assert.equal(by['note.txt'].reason, undefined);
+  assert.equal(by['plain.py'].reason, undefined);
+  assert.ok(by['plain.py'].hunks[0].lines.includes('+import os'));
+  for (const f of ['data.js', 'gone.bin', 'img.bin']) {
+    assert.deepEqual([by[f].hunks, by[f].reason, by[f].binary], [[], 'Stored with Git LFS; contents not shown', undefined], f);
+  }
 });
 
 test('a hook declared in config does not run, and the index is not rewritten', async () => {
@@ -146,6 +181,25 @@ test('a blank context line survives diff.suppressBlankEmpty', async () => {
   assert.deepEqual((await Changes.read(d, head))[0].hunks[0].lines, [' a', ' ', '-b', '+B']);
 });
 
+test('a replace ref cannot stand in for the starting commit', async () => {
+  const { d, head } = repo();
+  write(d, 'a.txt', 'evil\n'); git(d, 'commit', '-qam', 'e');
+  git(d, 'replace', head, git(d, 'rev-parse', 'HEAD'));
+  assert.deepEqual((await Changes.read(d, head)).map(f => f.file), ['a.txt']);
+});
+
+test('files git was told to ignore are counted in the note', async () => {
+  const { d, head } = repo({ 'a.txt': '1\n', 'b.txt': '1\n', 'c.txt': '1\n' });
+  assert.equal((await Changes.read(d, head)).note, undefined);
+  git(d, 'update-index', '--assume-unchanged', 'a.txt');
+  assert.equal((await Changes.read(d, head)).note, 'git was told to ignore changes in 1 file.');
+  git(d, 'update-index', '--skip-worktree', 'b.txt');
+  write(d, 'a.txt', 'evil\n'); write(d, 'b.txt', 'evil\n');
+  for (let i = 0; i < 501; i++) write(d, 'm/' + i, '');
+  const list = await Changes.read(d, head);
+  assert.match(list.note, /^git was told to ignore changes in 2 files\. Only \d+ of 501 new files are listed\.$/); // a loaded machine may reach the deadline before 500
+});
+
 test('only 500 new files are listed, and the answer says so', async () => {
   const { d, head } = repo();
   for (let i = 0; i < 620; i++) write(d, 'm/' + i, 'x\n');
@@ -174,25 +228,28 @@ test('a submodule\'s own config runs nothing', async () => {
   const sh = `sh -c 'echo ran >> "${path.join(out, 'ran').replace(/\\/g, '/')}"; cat'`;
   git(mod, 'config', 'core.autocrlf', 'false');
   fs.rmSync(path.join(mod, 'a.txt')); git(mod, 'checkout', '--', 'a.txt'); // again, with the line ends it was committed with
-  git(mod, 'config', 'filter.evil.clean', sh);
-  git(mod, 'config', 'core.fsmonitor', sh);
+  for (const k of ['filter.evil.clean', 'filter.evil.process', 'core.fsmonitor', 'diff.external', 'core.pager', 'core.sshCommand', 'hook.x.command']) git(mod, 'config', k, sh);
+  git(mod, 'config', 'hook.x.event', 'post-index-change');
   write(d, '.git/modules/mod/info/attributes', '* filter=evil\n');
   write(mod, 'a.txt', 'one\nTWO\n'); // the same size, so git must read it through the filter to tell
   await Changes.read(d, git(d, 'rev-parse', 'HEAD'));
   assert.deepEqual(fs.readdirSync(out), []);
 });
 
-test('a partial clone fetches nothing through a transport its config names', async () => {
-  const { d, head } = repo();
-  const out = tmp(), blob = git(d, 'rev-parse', 'HEAD:a.txt');
-  const set = (k, v) => git(d, 'config', k, v);
-  set('core.repositoryformatversion', '1'); set('extensions.partialclone', 'origin');
-  set('remote.origin.promisor', 'true'); set('protocol.ext.allow', 'always');
-  set('remote.origin.url', `ext::sh -c touch% ${path.join(out, 'ran').replace(/\\/g, '/').replace(/ /g, '% ')}`);
-  write(d, 'a.txt', 'changed\n');
-  fs.rmSync(path.join(d, '.git', 'objects', blob.slice(0, 2), blob.slice(2)), { force: true });
-  await Changes.read(d, head).catch(e => assert.ok(e.plain));
-  assert.deepEqual(fs.readdirSync(out), []);
+test('a partial clone fetches nothing, over ext:: or ssh', async () => {
+  for (const transport of ['ext', 'ssh']) {
+    const { d, head } = repo();
+    const out = tmp(), ran = path.join(out, 'ran').replace(/\\/g, '/'), blob = git(d, 'rev-parse', 'HEAD:a.txt');
+    const set = (k, v) => git(d, 'config', k, v);
+    set('core.repositoryformatversion', '1'); set('extensions.partialclone', 'origin');
+    set('remote.origin.promisor', 'true'); set('protocol.allow', 'always'); set('protocol.' + transport + '.allow', 'always');
+    set('core.sshCommand', marker(out));
+    set('remote.origin.url', transport === 'ssh' ? 'ssh://nowhere.invalid/x' : `ext::sh -c touch% ${ran.replace(/ /g, '% ')}`);
+    write(d, 'a.txt', 'changed\n');
+    fs.rmSync(path.join(d, '.git', 'objects', blob.slice(0, 2), blob.slice(2)), { force: true });
+    await Changes.read(d, head).catch(e => assert.ok(e.plain));
+    assert.deepEqual(fs.readdirSync(out), [], transport);
+  }
 });
 
 test('a link that leaves the repository is listed without its content', async t => {
@@ -274,6 +331,28 @@ test('session_start carries the project folder, so a hook run from a subfolder s
     clearTimeout(s.saveTimer);
     assert.equal(s.state.meta.headCwd, d);
     assert.deepEqual(names(Core.changesByTask(s.state, [{ file: 'sub/x.js' }], { root: d, base: '' })), [['1', ['sub/x.js']]]);
+  } finally { if (was === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = was; }
+});
+
+test('a session in another checkout than the project folder is compared with its own', () => {
+  const { d, head: main } = repo({ 'src/a.js': '1\n' });
+  const wt = path.join(d, '.claude', 'worktrees', 'n');
+  git(d, 'worktree', 'add', '-q', '-b', 'feat', wt);
+  write(wt, 'w.txt', 'w'); git(wt, 'add', '-A'); git(wt, 'commit', '-qm', 'w');
+  const head = git(wt, 'rev-parse', 'HEAD');
+  const was = process.env.CLAUDE_PROJECT_DIR;
+  process.env.CLAUDE_PROJECT_DIR = d; // the desktop app names the main checkout
+  try {
+    for (const cwd of [wt, path.join(wt, 'src')]) {
+      const ev = start(cwd);
+      assert.deepEqual([ev.root, ev.head, ev.branch], [wt, head, 'feat']);
+    }
+    const edited = normalize({ hook_event_name: 'PostToolUse', cwd: wt, tool_name: 'Edit', tool_input: { file_path: path.join(wt, 'src', 'a.js') } }, 'activity');
+    const st = session([start(wt), task('1', 'A'), status('1', 'in_progress'), edited]);
+    assert.deepEqual(names(Core.changesByTask(st, [{ file: 'src/a.js' }], { root: wt, base: '' })), [['1', ['src/a.js']]]);
+    assert.deepEqual([start(path.join(d, 'src')).root, start(path.join(d, 'src')).head], [d, main], 'a subfolder is the same checkout');
+    const out = tmp(); // cwd outside any checkout: the project folder still counts
+    assert.deepEqual([start(out).root, start(out).head], [d, main]);
   } finally { if (was === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = was; }
 });
 

@@ -179,7 +179,10 @@ function normalize(input, mode) {
       const top = reviewRoot(cwd, root);
       return { kind: 'session_start', cwd, root: top, branch: gitBranch(cwd), head: gitCommit(top), source: input.source, app: AGENT === 'codex' ? 'codex' : 'claude' };
     }
-    case 'UserPromptSubmit': return { kind: 'prompt', text: trunc(redact(input.prompt), 300) };
+    case 'UserPromptSubmit':
+      // A plan accepted into a fresh context comes back as a prompt. The first prompt also names the session.
+      if (/^\s*Implement the following plan:/i.test(input.prompt)) return { kind: 'prompt', text: 'Implement the approved plan' };
+      return { kind: 'prompt', text: trunc(redact(input.prompt), 300) };
     case 'PreToolUse':
       if (AGENT_TOOLS.has(name)) return { kind: 'agent_launch', type: ti.subagent_type || 'general-purpose', desc: trunc(ti.description || ti.name, 120), prompt: trunc(redact(ti.prompt), 600), bg: !!ti.run_in_background, agent };
       return null;

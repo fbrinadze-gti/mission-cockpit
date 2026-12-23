@@ -33,6 +33,7 @@ Version 1.12.0 was never tagged or released, so its changes are listed here.
 - **The local API is closed by default.** Every `/api/` read needs a key, except the health check.
 - **A second key for anything the page sends.** Question text, plan text, diffs and notes are readable only with it, and it is given only after pairing. It guards against leaked links and other websites, not against your coding agent, which runs as you.
 - **Plan and question text stays out of the event log.** Before, the first 160 characters of a plan were logged. A log saved earlier keeps them until the session is saved again or expires.
+- **Opening the browser on Windows.** The server started `cmd` by its short name, and Windows looks in the current folder first. If you opened a hostile project folder with its own `cmd.exe` in it, that program could have run when the cockpit opened your browser. It now uses the full path. Earlier versions are affected, mostly when the cockpit is started from your own terminal.
 - **More secrets masked**, including quoted `"password": "..."` pairs.
 
 ## [1.11.1] - 2026-12-16

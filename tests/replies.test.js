@@ -121,6 +121,20 @@ test('questions that share their text never become a card: the answer could not 
   assert.throws(() => ask({ input: { questions: [QUESTION.questions[0], QUESTION.questions[0]] } }), /not a question/);
 });
 
+test('what the user types reaches Claude without control characters', async () => {
+  const { r, ask } = setup();
+  const typed = 'a\u001b[31mb\u0000\u0007\u007f\u009bc\r\nd\re\tf\u2028g\u2029h', clean = 'a[31mbc\nd\ne\tf\ng\nh';
+  r.addNote({ sid: 's', text: typed });
+  assert.equal(r.notes('s')[0].text, clean);
+  const plan = ask({ tool: 'ExitPlanMode', input: PLAN }), q = ask();
+  r.reply(plan.id, { kind: 'sendback', text: typed });
+  assert.deepEqual(await plan.done, { kind: 'sendback', text: clean });
+  r.reply(q.id, { kind: 'answer', picks: [{ options: [], text: typed }, { options: [0] }] });
+  assert.equal((await q.done).picks[0].text, clean);
+  assert.throws(() => r.addNote({ sid: 's', text: '\u001b\u0000' }), /a note needs/);
+  assert.equal(r.reply(ask({ tool: 'ExitPlanMode', input: PLAN }).id, { kind: 'sendback', text: '\u0007' }), 'invalid');
+});
+
 test('a reply to a withdrawn card is "gone"', () => {
   const { r, ask } = setup();
   const c = ask();

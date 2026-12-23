@@ -17,6 +17,8 @@ const PROGRESS = new Set(['prompt', 'tool_start', 'agent_launch', 'stop']);
 const LATE_MS = 3000; // how far apart a prompt's ask and its end can arrive in the wrong order
 
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+// What the user typed, for Claude and its terminal: no control characters but newline and tab.
+const plain = v => (typeof v !== 'string' ? v : v.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ''));
 const isText = (v, max) => typeof v === 'string' && !!v.trim() && v.length <= max;
 
 // The parts of the tool's input the page shows, or null when it doesn't have the expected shape.
@@ -38,14 +40,15 @@ function cleanReply(card, r) {
   if (r.kind === 'released') return { kind: 'released' };
   if (card.tool === 'ExitPlanMode') {
     if (r.kind === 'approve') return { kind: 'approve' };
-    return r.kind === 'sendback' && isText(r.text, MAX_REPLY) ? { kind: 'sendback', text: r.text } : null;
+    const text = plain(r.text);
+    return r.kind === 'sendback' && isText(text, MAX_REPLY) ? { kind: 'sendback', text } : null;
   }
   if (r.kind !== 'answer' || !Array.isArray(r.picks) || r.picks.length !== card.questions.length) return null;
   const picks = [];
   for (const [i, q] of card.questions.entries()) {
     const p = r.picks[i];
     if (!isObj(p)) return null;
-    const options = p.options === undefined ? [] : p.options, text = p.text == null ? '' : p.text;
+    const options = p.options === undefined ? [] : p.options, text = p.text == null ? '' : plain(p.text);
     if (!Array.isArray(options) || new Set(options).size !== options.length) return null;
     if (!options.every(n => Number.isInteger(n) && n >= 0 && n < q.options.length)) return null;
     if (typeof text !== 'string' || text.length > MAX_REPLY) return null;
@@ -131,6 +134,7 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
 
   /* ---------- notes ---------- */
   function addNote({ sid, task, text } = {}) {
+    text = plain(text);
     if (!isText(sid, 200)) throw new Error('a note needs a session');
     if (!isText(text, MAX_NOTE)) throw new Error('a note needs 1 to ' + MAX_NOTE + ' characters');
     if (task != null && !/^[\w:.-]{1,40}$/.test(String(task))) throw new Error('bad task');

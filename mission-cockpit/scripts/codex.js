@@ -10,9 +10,9 @@ const first = (...v) => v.find(x => typeof x === 'string' && x) || undefined;
 
 function patchPaths(patch) {
   const out = [];
-  const re = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$/gm;
+  const re = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
   let m;
-  while ((m = re.exec(String(patch || '')))) out.push(m[1]);
+  while ((m = re.exec(String(patch || '')))) if (m[1].trim()) out.push(m[1].trim());
   return out;
 }
 

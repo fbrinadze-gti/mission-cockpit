@@ -18,7 +18,6 @@
 'use strict';
 const http = require('http');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const crypto = require('crypto');
@@ -63,11 +62,7 @@ const replies = Replies.create({ onChange: () => broadcast('replies', {}) });
 function openBrowser(url) {
   if (cfg.noBrowser) return false;
   try {
-    let cmd, args;
-    if (process.platform === 'win32') { cmd = 'cmd'; args = ['/c', 'start', '""', url]; }
-    else if (process.platform === 'darwin') { cmd = 'open'; args = [url]; }
-    else if (/microsoft/i.test(os.release())) { cmd = 'cmd.exe'; args = ['/c', 'start', '""', url]; }
-    else { cmd = 'xdg-open'; args = [url]; }
+    const [cmd, args] = cfg.opener(url);
     const c = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: process.platform === 'win32' });
     c.on('error', () => {});
     c.unref();
@@ -383,7 +378,7 @@ const server = http.createServer(async (req, res) => {
       s.clients.add(res);
       lastActivity = Date.now();
       broadcastHangar();
-      res.on('close', () => { s.clients.delete(res); broadcastHangar(); });
+      res.on('close', () => { s.clients.delete(res); store.dropEmpty(s); broadcastHangar(); });
       return;
     }
     const base = p.slice(p.lastIndexOf('/') + 1);

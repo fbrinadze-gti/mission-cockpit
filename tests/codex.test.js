@@ -170,6 +170,13 @@ test('nothing to say gives no output', () => {
     assert.deepEqual(output(res, mode, agent), { stdout: null, stderr: null, exitCode: 0 });
 });
 
+test('patch paths are read in linear time and trimmed', () => {
+  const { patchPaths } = require('../mission-cockpit/scripts/codex.js');
+  const t = Date.now();
+  assert.deepEqual(patchPaths('*** Update File: a' + ' '.repeat(40000) + 'b\n*** Add File: my file.js  \r\n*** Move to:    \n'), ['a' + ' '.repeat(40000) + 'b', 'my file.js']);
+  assert.ok(Date.now() - t < 100, 'took ' + (Date.now() - t) + ' ms');
+});
+
 test('the real hook script translates a Codex payload end to end, and Stop writes no usage file', async () => {
   const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-codex-'));
   const env = { ...process.env, COCKPIT_DIR: DIR, COCKPIT_PORT: String(freePort()), COCKPIT_NO_BROWSER: '1' };

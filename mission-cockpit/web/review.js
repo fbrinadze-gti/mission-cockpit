@@ -113,20 +113,51 @@
   }
   function list(obj) { return Object.keys(obj || {}).map(function (k) { return obj[k]; }); }
 
+  // Every line a comment can sit on, as the ids the view uses, per task.
+  function lineId(file, r) { return file + '\n' + (r.kind === 'del' ? '-' : '+') + r.line; }
+  function present(data) {
+    var files = Object.create(null), out = Object.create(null);
+    (data.files || []).forEach(function (f) { files[f.file] = f; });
+    (data.groups || []).forEach(function (g) {
+      var k = g.task ? g.task.key : '';
+      g.files.forEach(function (e) {
+        rows(files[e.file] && files[e.file].hunks).forEach(function (r) { if (r.line != null) out[k + '\n' + lineId(e.file, r)] = 1; });
+      });
+    });
+    return out;
+  }
+
   // opts: { state, data, onNote(text, taskKey) }. Calling it again with the same data changes nothing,
   // so open diffs, focus and half-written comments survive the page's redraws. onNote returns a promise:
   // if it rejects or resolves false (or { ok: false }) the comments are kept.
   function render(el, opts) {
     var data = opts.data, s = el._review;
-    if (!s || s.sid !== (data && data.sid)) s = el._review = { sid: data && data.sid, open: {}, drafts: {}, editor: null, status: {} };
+    // only another session starts clean; "no data yet" forgets nothing
+    if (!s || (data && s.sid !== undefined && s.sid !== data.sid)) {
+      s = el._review = { open: {}, drafts: {}, typed: {}, tasks: {}, live: {}, sending: {}, editor: null, status: {} };
+    }
+    if (data) s.sid = data.sid;
     s.onNote = opts.onNote;
     if (s.data === data && s.view && el.children[0] === s.view) return;
     s.data = data;
     var doc = el.ownerDocument;
+    var input = s.editor && s.editor.input;
+    if (input && doc.activeElement === input) s.cursor = [input.selectionStart, input.selectionEnd];
+    if (s.editor) s.editor.input = s.editor.close = null;
     el.textContent = '';
+    s.live = {};
     var view = s.view = make(doc, 'div', 'rv');
     el.appendChild(view);
     if (!data) { view.appendChild(make(doc, 'p', 'rv-reason', 'Reading the changes\u2026')); return; }
+    // a half-written comment whose line has gone becomes a listed comment, so it can't drop out of sight
+    var here = present(data);
+    Object.keys(s.typed).forEach(function (key) {
+      if (here[key]) return;
+      var t = s.typed[key], k = key.slice(0, key.indexOf('\n'));
+      if (t.text.trim()) (s.drafts[k] || (s.drafts[k] = {}))[key.slice(k.length + 1)] = t;
+      delete s.typed[key];
+      if (s.editor && s.editor.group + '\n' + s.editor.id === key) { s.editor = null; s.cursor = null; }
+    });
     var groups = data.groups || [], byName = Object.create(null);
     (data.files || []).forEach(function (f) { byName[f.file] = f; });
     if (data.reason) view.appendChild(make(doc, 'p', 'rv-reason', data.reason));
@@ -138,12 +169,27 @@
       var sec = make(doc, 'section', 'rv-task'), taskKey = g.task ? g.task.key : null, k = taskKey || '';
       sec.appendChild(put(make(doc, 'h3'), taskTitle(g.task, many)));
       var box = make(doc, 'div', 'rv-note');
-      var group = { task: g.task, taskKey: taskKey, k: k, drafts: s.drafts[k] || (s.drafts[k] = {}), box: box };
+      var group = s.live[k] = { task: g.task, taskKey: taskKey, k: k, drafts: s.drafts[k] || (s.drafts[k] = {}), box: box };
+      s.tasks[k] = { task: g.task, taskKey: taskKey, many: many };
       g.files.forEach(function (entry) { sec.appendChild(fileView(doc, s, group, entry, byName[entry.file], !!data.reason)); });
       sec.appendChild(box);
       drawNote(doc, s, group);
       view.appendChild(sec);
     });
+    Object.keys(s.drafts).forEach(function (k) {
+      if (s.live[k] || !(list(s.drafts[k]).length || s.sending[k] || s.status[k])) return;
+      var t = s.tasks[k], sec = make(doc, 'section', 'rv-task'), box = make(doc, 'div', 'rv-note');
+      var group = s.live[k] = { task: t.task, taskKey: t.taskKey, k: k, drafts: s.drafts[k], box: box };
+      sec.appendChild(put(make(doc, 'h3'), taskTitle(t.task, t.many) + ' (no longer in the changes)'));
+      sec.appendChild(box);
+      drawNote(doc, s, group);
+      view.appendChild(sec);
+    });
+    if (s.cursor && s.editor && s.editor.input) {
+      s.editor.input.focus({ preventScroll: true });
+      s.editor.input.setSelectionRange(s.cursor[0], s.cursor[1]);
+    }
+    s.cursor = null;
   }
 
   function fileView(doc, s, group, entry, file, noDiff) {
@@ -191,7 +237,7 @@
     diff.appendChild(inner);
     all.forEach(function (r) {
       if (r.kind === 'hunk' || r.kind === 'meta') { inner.appendChild(put(make(doc, 'div', 'rv-' + r.kind), r.text)); return; }
-      var removed = r.kind === 'del', id = entry.file + '\n' + (removed ? '-' : '+') + r.line;
+      var removed = r.kind === 'del', id = lineId(entry.file, r), key = group.k + '\n' + id;
       var b = button(doc, 'rv-line rv-' + r.kind, null, function () { edit(); });
       var word = removed ? 'Removed line ' : r.kind === 'add' ? 'Added line ' : 'Line ';
       b.setAttribute('aria-label', word + r.line + ': ' + visible(r.text) + '. Add a comment');
@@ -216,15 +262,16 @@
       if (!removed) findings.forEach(function (f) { if (f.line === r.line) inner.appendChild(finding(doc, f, false)); });
       function edit() {
         if (s.editor && s.editor.close) s.editor.close();
-        var draft = group.drafts[id];
-        s.editor = { group: group.k, id: id, value: draft ? draft.text : '' };
+        s.editor = { group: group.k, id: id };
         open(true);
       }
       function open(focus) {
         var ed = s.editor, box = make(doc, 'div', 'rv-editor');
         var label = make(doc, 'label', '', 'Comment on ' + visible(entry.file) + (removed ? ' removed line ' : ' line ') + r.line);
         var input = make(doc, 'textarea'), left = make(doc, 'span', 'rv-left');
-        input.value = ed.value;
+        var kept = s.typed[key] || group.drafts[id];
+        input.value = kept ? kept.text : '';
+        ed.input = input;
         input.setAttribute('rows', '3');
         label.appendChild(input);
         function draftsWith(text) {
@@ -234,30 +281,37 @@
           return next;
         }
         function count() {
-          ed.value = input.value;
           var n = NOTE_MAX - noteText(group.task, list(draftsWith(input.value))).length;
           left.textContent = n < 0 ? -n + ' characters over the note limit. Shorten this to add it.' : n + ' characters left in this task\'s note';
           left.className = 'rv-left' + (n < 0 ? ' bad' : '');
           add.disabled = n < 0;
         }
         function close() { slot.textContent = ''; s.editor = null; }
+        // what is typed is kept per line until it is added or cancelled
+        function keep() {
+          var saved = group.drafts[id];
+          if (input.value === (saved ? saved.text : '')) delete s.typed[key];
+          else s.typed[key] = { file: entry.file, line: r.line, removed: removed, text: input.value };
+          count();
+        }
         var add = button(doc, 'rv-btn rv-go', 'Add comment', function () {
           if (add.disabled) return;
           var next = draftsWith(input.value);
           if (next[id]) group.drafts[id] = next[id]; else delete group.drafts[id];
           delete s.status[group.k];
+          delete s.typed[key];
           close();
           drawNote(doc, s, group);
           b.focus();
         });
-        var cancel = button(doc, 'rv-btn', 'Cancel', function () { close(); b.focus(); });
+        var cancel = button(doc, 'rv-btn', 'Cancel', function () { delete s.typed[key]; close(); b.focus(); });
         var act = make(doc, 'div', 'rv-act');
         act.appendChild(add);
         act.appendChild(cancel);
         act.appendChild(left);
         box.appendChild(label);
         box.appendChild(act);
-        input.addEventListener('input', count);
+        input.addEventListener('input', keep);
         input.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); close(); b.focus(); } });
         slot.appendChild(box);
         ed.close = close;
@@ -279,25 +333,32 @@
       var ul = make(doc, 'ul');
       Object.keys(group.drafts).forEach(function (id) {
         var c = group.drafts[id], li = make(doc, 'li');
-        li.appendChild(put(make(doc, 'span'), c.file + (c.removed ? ' removed line ' : ' line ') + c.line + ': ' + c.text));
+        var what = make(doc, 'span');
+        what.appendChild(put(make(doc, 'span', 'rv-name'), c.file));
+        what.appendChild(doc.createTextNode((c.removed ? ' removed line ' : ' line ') + c.line + ': '));
+        what.appendChild(put(make(doc, 'span', 'rv-said'), c.text));
+        li.appendChild(what);
         li.appendChild(button(doc, 'rv-btn', 'Remove', function () { delete group.drafts[id]; delete s.status[group.k]; drawNote(doc, s, group); }));
         ul.appendChild(li);
       });
       box.appendChild(ul);
       var send = button(doc, 'rv-btn rv-go', comments.length === 1 ? 'Send 1 comment' : 'Send ' + comments.length + ' comments', function () {
-        if (send.disabled) return;
+        if (send.disabled || s.sending[group.k]) return;
+        s.sending[group.k] = true;
+        delete s.status[group.k];
         send.disabled = true;
         var sent = {};
         Object.keys(group.drafts).forEach(function (id) { sent[id] = group.drafts[id]; });
         function done(ok) {
           if (ok) Object.keys(sent).forEach(function (id) { if (group.drafts[id] === sent[id]) delete group.drafts[id]; });
+          delete s.sending[group.k];
           s.status[group.k] = ok ? 'Note sent.' : 'The note was not sent. Your comments are still here.';
-          drawNote(doc, s, group);
+          if (s.live[group.k]) drawNote(doc, s, s.live[group.k]); // the view may have been redrawn since
         }
         new Promise(function (ok) { ok(s.onNote(text, group.taskKey)); })
           .then(function (res) { done(res !== false && !(res && res.ok === false)); }, function () { done(false); });
       });
-      send.disabled = left < 0;
+      send.disabled = left < 0 || !!s.sending[group.k];
       var act = make(doc, 'div', 'rv-act');
       act.appendChild(send);
       act.appendChild(make(doc, 'span', 'rv-left' + (left < 0 ? ' bad' : ''), left < 0
@@ -305,6 +366,7 @@
         : left + ' characters left'));
       box.appendChild(act);
     }
+    if (s.sending[group.k]) status = 'Sending\u2026';
     if (status) {
       var p = make(doc, 'p', 'rv-reason', status);
       p.setAttribute('role', 'status');
@@ -314,12 +376,12 @@
 
   // ---- the recap picture ----
 
-  // Everything the picture says: the title, the numbers that are not null, and the repo address.
+  // Everything the picture says: the title, the numbers that are not null, the product and its address.
   function recapParts(data, title) {
     var stats = [];
     function stat(v, one, many, color, suffix) { if (v != null) stats.push({ value: v + (suffix || ''), label: v === 1 ? one : many, color: color }); }
     stat(data.tasks, 'Task', 'Tasks', '#4fd1ff');
-    stat(data.agents, 'Agent', 'Agents', '#a78bfa');
+    stat(data.agents || null, 'Agent', 'Agents', '#a78bfa');
     stat(data.minutes, 'Minute', 'Minutes', '#ffb347');
     stat(data.accuracy, 'Estimate accuracy', 'Estimate accuracy', '#3ee08f', '%');
     return { title: visible(String(title == null ? data.title || '' : title)).trim(), stats: stats, repo: REPO };
@@ -382,7 +444,7 @@
     ctx.font = '400 24px ' + FONT;
     ctx.fillStyle = '#7b8a99';
     ctx.textAlign = 'right';
-    ctx.fillText(p.repo, 1120, 556);
+    ctx.fillText('Mission Cockpit \u00b7 ' + p.repo, 1120, 556);
   }
 
   function recap(data, title) {
@@ -399,7 +461,11 @@
   function recapDialog(data) {
     var doc = document, d = make(doc, 'dialog', 'rv rv-dialog'), form = make(doc, 'form');
     var label = make(doc, 'label', '', 'Title on the picture'), input = make(doc, 'input'), status = make(doc, 'p', 'rv-reason');
+    // the box shows exactly what will be drawn: invisible characters are taken out, not hidden in it
+    function clean() { var v = String(input.value).replace(HIDDEN, ''); if (v !== input.value) input.value = v; }
     input.value = data.title || '';
+    clean();
+    input.addEventListener('input', clean);
     input.setAttribute('maxlength', '90');
     label.appendChild(input);
     var save = make(doc, 'button', 'rv-btn rv-go', 'Save picture'), act = make(doc, 'div', 'rv-act');

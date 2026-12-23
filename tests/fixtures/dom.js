@@ -61,6 +61,7 @@ class El {
   get children() { return this.nodes.filter(n => n instanceof El); }
   get firstChild() { return this.nodes[0] || null; }
   get nextSibling() { const s = this.parentNode ? this.parentNode.nodes : []; return s[s.indexOf(this) + 1] || null; }
+  get ownerDocument() { return this.doc; }
   get id() { return this.attrs.id || ''; } set id(v) { this.attrs.id = String(v); }
   get className() { return this.attrs.class || ''; } set className(v) { this.attrs.class = String(v); }
   get title() { return this.attrs.title || ''; } set title(v) { this.attrs.title = String(v); }
@@ -96,7 +97,7 @@ class El {
   }
   click() { this.emit('click'); }
   focus() { this.doc.activeElement = this; }
-  select() {} scrollIntoView() {}
+  select() {} scrollIntoView() {} setSelectionRange() {}
   // Every block stacks: an element is as tall as its children, a line of text 20 px. Enough to see a chart move.
   get offsetHeight() {
     if (this.hidden) return 0;
@@ -124,8 +125,9 @@ const failed = { then: () => failed, catch: fn => now(fn(new Error('no server'))
 // events: what the stream's init carries. path: the page's location.pathname.
 // health: false is a host with no cockpit behind it (GitHub Pages); up() brings one back.
 // key: the saved page key, or null for a browser that never got one.
-// store: what localStorage already holds.
-function openPage({ events = [], path: pathname = '/', protocol = 'http:', hostname = '127.0.0.1', health = true, key = 'a'.repeat(64), store: saved = {} } = {}) {
+// store: what localStorage already holds. phone: a narrow screen. search: the page's location.search.
+// api: (path, options) => [status, body], for every request but the health check and the session list.
+function openPage({ api = null, phone = false, search = '', events = [], path: pathname = '/', protocol = 'http:', hostname = '127.0.0.1', health = true, key = 'a'.repeat(64), store: saved = {} } = {}) {
   const doc = { activeElement: null, hidden: false, title: '', on: {} };
   doc.lost = (el, self) => { const a = doc.activeElement; if (a && (self || a !== el) && el.contains(a)) doc.activeElement = null; };
   const root = new El('#root', doc);
@@ -133,13 +135,15 @@ function openPage({ events = [], path: pathname = '/', protocol = 'http:', hostn
   const byId = {}; // ids are looked up on every frame: remember where each one was
   const $ = id => { if (byId[id] && root.contains(byId[id])) return byId[id]; return (byId[id] = root.querySelector('#' + id)); };
   Object.assign(doc, {
-    getElementById: $, createElement: tag => new El(tag, doc), querySelector: s => root.querySelector(s), querySelectorAll: s => root.querySelectorAll(s),
+    getElementById: $, createTextNode(s) { const e = new El('#text', doc); e.nodes.push(String(s)); return e; }, createElement: tag => new El(tag, doc), querySelector: s => root.querySelector(s), querySelectorAll: s => root.querySelectorAll(s),
     addEventListener(type, fn) { (doc.on[type] = doc.on[type] || []).push(fn); }, hasFocus: () => true,
     body: root.querySelector('body'), documentElement: root.querySelector('html')
   });
   const store = Object.assign(key ? { 'cockpit-key': key } : {}, saved);
   const timers = [];
-  const storage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+  const storage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
+  const calls = [];
+  let ahead = 0, ids = 0; // how far advance() has moved the page's clock; timers handed out
   const streams = [], frames = [], intervals = [];
   class EventSource {
     constructor(url) { this.url = url; this.readyState = 1; this.on = {}; streams.push(this); }
@@ -151,23 +155,43 @@ function openPage({ events = [], path: pathname = '/', protocol = 'http:', hostn
   const answers = { '/api/health': { app: 'mission-cockpit' }, '/api/sessions': [] };
   const ctx = {
     document: doc,
-    location: { protocol, hostname, pathname, search: '', hash: '' },
+    location: { protocol, hostname, pathname, search, hash: '' },
     localStorage: storage, sessionStorage: storage, history: { replaceState() {} }, navigator: {},
-    matchMedia: q => ({ matches: /reduced-motion/.test(q), addEventListener() {} }),
-    fetch: url => (health ? now({ status: 200, json: () => now(answers[url.split('?')[0]]) }) : failed),
+    matchMedia: q => ({ matches: /reduced-motion/.test(q) || (phone && /max-width:720px/.test(q)), addEventListener() {} }),
+    fetch: (url, o = {}) => {
+      if (!health) return failed;
+      const at = url.split('?')[0], known = at in answers;
+      if (!known) calls.push({ url, method: o.method || 'GET', headers: o.headers || {}, body: o.body && JSON.parse(o.body) });
+      const [status, body] = known ? [200, answers[at]] : api ? api(url, o) : [404, {}];
+      return now({ status, ok: status === 200, json: () => now(body == null ? body : JSON.parse(JSON.stringify(body))) });
+    },
+    performance: { now: () => Date.now() + ahead },
+    getSelection: () => ({ isCollapsed: true, anchorNode: null, focusNode: null, toString: () => '' }),
     EventSource, addEventListener() {}, innerWidth: 1600, innerHeight: 900,
     requestAnimationFrame: fn => { frames.push(fn); },
-    setInterval: fn => intervals.push(fn), clearInterval() {}, setTimeout: (fn, ms) => timers.push({ fn, ms }), clearTimeout() {}
+    setInterval: fn => intervals.push(fn), clearInterval() {}, setTimeout: (fn, ms) => { timers.push({ fn, ms, at: ahead + (ms || 0), id: ++ids }); return ids; },
+    clearTimeout: id => { const t = timers.find(x => x.id === id); if (t) t.fn = () => {}; }
   };
   ctx.window = ctx.self = ctx;
   vm.createContext(ctx);
+  vm.runInContext('(ahead => { const real = Date.now; Date.now = () => real() + ahead(); })', ctx)(() => ahead);
   for (const s of root.querySelectorAll('script')) vm.runInContext(fs.readFileSync(path.join(WEB, s.getAttribute('src')), 'utf8'), ctx, { filename: s.getAttribute('src') });
   const frame = () => frames.splice(0).forEach(fn => fn());
   frame(); // the browser draws the empty page before the stream answers
   return {
-    $, doc, store, page: ctx.CockpitPage, frame, timers, get stream() { return streams[0]; },
+    $, doc, store, win: ctx, calls, page: ctx.CockpitPage, frame, timers, get stream() { return streams[0]; },
     tick() { intervals.forEach(fn => fn()); frame(); },
     up() { health = true; },
+    // Move the page's clock on, running what falls due in order. Its intervals run once, at the end.
+    advance(ms) {
+      const end = ahead + ms;
+      for (;;) {
+        const t = timers.filter(x => x.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0];
+        if (!t) break;
+        timers.splice(timers.indexOf(t), 1); ahead = Math.max(ahead, t.at); t.fn();
+      }
+      ahead = end; this.tick();
+    },
     // Run the pending timeouts of one length, e.g. the page's retry.
     fire(ms) { timers.filter(t => t.ms === ms).forEach(t => { timers.splice(timers.indexOf(t), 1); t.fn(); }); frame(); }
   };

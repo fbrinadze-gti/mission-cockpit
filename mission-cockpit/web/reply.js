@@ -523,6 +523,11 @@
       pairUi.code.focus();
     }).catch(function () { if (pair !== mine) return; pair = null; sayFailed('No code: the cockpit didn\'t answer. Try again.'); });
   }
+  // Pairing with no question open: the panel shows, with a code.
+  function turnOn() {
+    if (pair && !pair.starting && !pair.over) { pairUi.code.focus(); return; }
+    lostNote = true; show(); startPair();
+  }
   function codeOver() {
     var had = focusIn(pairUi.root);
     setText(pairUi.start, 'Get a new code');
@@ -562,6 +567,26 @@
   }
 
   // ---- notes ----
+  // A note written elsewhere on the page (the comments on a diff). Resolves { ok, message }.
+  function note(text, taskKey) {
+    var tk = taskKey == null ? null : O.state().tasks[taskKey];
+    if (unreachable(O.sid())) return Promise.resolve({ ok: false, message: NO_NOTES });
+    return sendCall('/api/note', { sid: O.sid(), task: tk ? String(tk.id) : null, text: text }).then(function (r) {
+      if (r.status === 200) { refresh(); return { ok: true }; }
+      if (r.status === 403) { unpair(); lostNote = true; show(); } // offers pairing with no question open
+      return { ok: false, message: (r.status === 403 ? 'Not sent. Turn on answering again.'
+        : r.status ? 'Not sent: ' + (r.body && r.body.error || 'the cockpit refused it.')
+        : 'The cockpit didn\'t answer, so this may have gone through.') + ' Your comments are still here.' };
+    });
+  }
+  // A session's changes, for CockpitReview.load: shaped like fetch's answer, so the key stays in here.
+  function getChanges(sid) {
+    return sendCall('/api/s/' + encodeURIComponent(sid) + '/changes').then(function (r) {
+      if (r.status === 0) throw new Error('no answer');
+      if (r.status === 403) { unpair(); show(); }
+      return { status: r.status, json: function () { return Promise.resolve(r.body); } };
+    });
+  }
   // The note control for a task's row (null: the session as a whole), or null when this page can't send.
   // The same element comes back every time, so a draft survives a rebuilt row.
   function noteButton(taskKey) {
@@ -678,6 +703,11 @@
     each(noteViews, function (v) { any = any || v.busy || !!v.input.value.trim(); });
     return any;
   }
+  // The card on screen that can still be answered: who asks, with what, and its element. null when there is none.
+  function showing() {
+    var v = views[cur];
+    return v && !v.closed ? { sid: v.card.sid, agent: v.card.agent, tool: v.card.tool, t: v.card.t, el: v.root } : null;
+  }
   // Demo: a card that sends nothing; onAnswer(reply) gets the pick. A new one replaces the last, null removes it.
   // From then on this page neither asks the server for cards nor offers pairing. A plan card may carry `versions`.
   function demo(c, onAnswer) {
@@ -687,7 +717,8 @@
     show();
   }
 
-  return { init: init, refresh: refresh, noteButton: noteButton, hasDraft: hasDraft, demo: demo,
+  return { init: init, refresh: refresh, noteButton: noteButton, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing,
+    paired: function () { return paired; }, // true, false, or null until the server has said
     heldUp: heldUp, taskOf: taskOf, rank: rank, asks: asks, toPicks: toPicks, problem: problem,
     joinComments: joinComments, quoteOf: quoteOf, hunks: hunks, commands: commands, countdown: countdown };
 });

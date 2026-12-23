@@ -127,9 +127,16 @@
     return out;
   }
 
+  // Whether any session's view on el holds a comment that has not been sent.
+  function hasDraft(el) {
+    return list(el._reviews).some(function (s) {
+      return list(s.typed).some(function (t) { return t.text.trim(); }) || list(s.drafts).some(function (d) { return list(d).length; });
+    });
+  }
+
   // opts: { state, data, onNote(text, taskKey) }. Calling it again with the same data changes nothing,
   // so open diffs, focus and half-written comments survive the page's redraws. onNote returns a promise:
-  // if it rejects or resolves false (or { ok: false }) the comments are kept.
+  // if it rejects or resolves false (or { ok: false, message }) the comments are kept.
   function render(el, opts) {
     var data = opts.data, s = el._review;
     // each session keeps its own comments; "no data yet" forgets nothing
@@ -233,6 +240,7 @@
     findings.forEach(function (f) { if (!shown[f.line]) body.appendChild(finding(doc, f, true)); });
     var why = file && file.binary ? 'This is a binary file, so there is no diff to show.'
       : file && file.truncated ? 'This file is too large to show here.'
+      : file && file.reason ? file.reason + '.'
       : !file ? (noDiff ? '' : 'This file has not changed since the session started.')
       : !all.length ? 'No lines changed.' : '';
     if (why) body.appendChild(make(doc, 'p', 'rv-reason', why));
@@ -353,14 +361,14 @@
         send.disabled = true;
         var sent = {};
         Object.keys(group.drafts).forEach(function (id) { sent[id] = group.drafts[id]; });
-        function done(ok) {
+        function done(ok, why) {
           if (ok) Object.keys(sent).forEach(function (id) { if (group.drafts[id] === sent[id]) delete group.drafts[id]; });
           delete s.sending[group.k];
-          s.status[group.k] = ok ? 'Note sent.' : 'The note was not sent. Your comments are still here.';
+          s.status[group.k] = ok ? 'Note sent.' : why || 'The note was not sent. Your comments are still here.';
           if (s.live[group.k]) drawNote(doc, s, s.live[group.k]); // the view may have been redrawn since
         }
         new Promise(function (ok) { ok(s.onNote(text, group.taskKey)); })
-          .then(function (res) { done(res !== false && !(res && res.ok === false)); }, function () { done(false); });
+          .then(function (res) { done(res !== false && !(res && res.ok === false), res && res.message); }, function () { done(false); });
       });
       send.disabled = left < 0 || !!s.sending[group.k];
       var act = make(doc, 'div', 'rv-act');
@@ -502,6 +510,6 @@
     return d;
   }
 
-  return { render: render, load: load, recap: recap, recapDialog: recapDialog, draw: draw, recapParts: recapParts,
+  return { render: render, hasDraft: hasDraft, load: load, recap: recap, recapDialog: recapDialog, draw: draw, recapParts: recapParts,
     visible: visible, segments: segments, rows: rows, counts: counts, noteText: noteText, NOTE_MAX: NOTE_MAX };
 });

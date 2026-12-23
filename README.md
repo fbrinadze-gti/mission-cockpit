@@ -198,7 +198,7 @@ Settings are read when the cockpit server starts. After changing them, run `/coc
 - Answering from the page works with Claude Code only.
 - Notes reach interactive terminal sessions only. They do not reach `claude -p`, the Agent SDK or Codex.
 - The changes view needs git. Submodule changes are not listed, and files that use a git filter (such as Git LFS) may show no contents.
-- The way the page answers Claude was tried on Claude Code 2.1.357 on Windows.
+- Answering, plan review and notes were checked in real sessions on Claude Code 2.1.357 on Windows.
 - Not tested on macOS or Linux with the real Claude Code dialog, and not tried on a real phone.
 - Codex support is experimental.
 

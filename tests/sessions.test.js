@@ -27,6 +27,13 @@ test('onChange fires once per recorded event, with the session', () => {
   assert.equal(S.get('a').events.length, 2);
 });
 
+test('which app a session runs in survives intake and the saved log', () => {
+  const S = store();
+  S.handle({ sid: 'c', kind: 'session_start', app: 'codex', t: B });
+  assert.equal(S.get('c').events[0].app, 'codex');
+  assert.equal(S.get('c').state.meta.app, 'codex');
+});
+
 test('planned is set only by the event that files a mission\'s first task (#57)', () => {
   const S = store(), h = ev => S.handle(Object.assign({ sid: 'p', t: B }, ev)).planned;
   assert.equal(h({ kind: 'session_start' }), false);

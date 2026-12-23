@@ -150,17 +150,19 @@ function filesGone() {
   process.exit(0);
 }
 
-function serveFile(res, file, type) {
+function serveFile(res, file, type, headers) {
   fs.readFile(path.join(WEB, file), (err, buf) => {
     if (err) { if (err.code === 'ENOENT') filesGone(); res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' });
+    res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache', ...headers });
     res.end(buf);
   });
 }
 
+// The cockpit page runs only its own script files, and nothing may frame it (v1.13.0).
+const PAGE_HEADERS = { 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'" };
 const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port);
 // Scripts the page loads, served by basename from this fixed list so nothing else reaches the disk (v1.7.0).
-const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8']]);
+const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8']]);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -223,7 +225,7 @@ const server = http.createServer(async (req, res) => {
     const base = p.slice(p.lastIndexOf('/') + 1);
     if (STATIC.has(base)) return serveFile(res, base, STATIC.get(base));
     if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
-    if (p === '/' || p.startsWith('/s/')) return serveFile(res, 'index.html', 'text/html; charset=utf-8');
+    if (p === '/' || p.startsWith('/s/')) return serveFile(res, 'index.html', 'text/html; charset=utf-8', PAGE_HEADERS);
     res.writeHead(404); res.end('not found');
   } catch (e) {
     json(res, 400, { ok: false, error: String(e.message || e) });

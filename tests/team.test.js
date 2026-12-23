@@ -513,7 +513,7 @@ test('a hostile 30x board leaves the server answering and logs one line', async 
 
 // ---------- the page footer ----------
 test('footer: "Sharing with <host>" and the last result, by textContent; nothing when off', () => {
-  const html = fs.readFileSync(path.join(ROOT, 'web', 'index.html'), 'utf8');
+  const html = ['index.html', 'page.js'].map(f => fs.readFileSync(path.join(ROOT, 'web', f), 'utf8')).join('\n');
   assert.match(html, /<footer id="foot">[\s\S]*id="team"/);
   const src = /\/\* team-footer:start \*\/([\s\S]*?)\/\* team-footer:end \*\//.exec(html)[1];
   assert.ok(!/innerHTML|insertAdjacent|outerHTML|document\.write/.test(src), 'no HTML sink in the team code');

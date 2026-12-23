@@ -19,7 +19,7 @@ function req(method, p, body, headers = {}, port = PORT) {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : '';
     const r = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), ...headers } }, res => {
-      let d = ''; res.on('data', c => (d += c)); res.on('end', () => resolve({ status: res.statusCode, body: d }));
+      let d = ''; res.on('data', c => (d += c)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: d }));
     });
     r.on('error', reject); r.end(data);
   });
@@ -85,6 +85,16 @@ test('health and page are served', async () => {
   assert.equal((await req('GET', '/gantt.js', null, { host: 'evil.example:' + PORT })).status, 421);
   assert.match(page, /\.loopbadge\{/, 'LOOPING badge (#13)');
   assert.doesNotMatch(page, /k-budget/, 'no budget meter (#72)');
+});
+
+test('the page carries a content policy that allows only its own scripts', async () => {
+  for (const p of ['/', '/s/abc']) {
+    const r = await req('GET', p);
+    assert.equal(r.headers['content-security-policy'], "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'", p);
+    // the policy blocks inline script, so the page must have none
+    assert.doesNotMatch(r.body, /<script(?![^>]*\bsrc=)|<[^>]*\son[a-z]+=/i, p);
+  }
+  assert.match((await req('GET', '/s/page.js')).body, /CockpitCore/);
 });
 
 test('events without the x-cockpit header are refused', async () => {

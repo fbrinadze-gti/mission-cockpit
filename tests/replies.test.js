@@ -305,8 +305,9 @@ test('pairing over HTTP: page key and own Origin to ask, cli.js pair to confirm,
     assert.equal((await req('POST', '/api/pair/start', null, h)).status, 403);
     assert.equal((await req('GET', '/api/pair', null, h)).status, 403);
   }
-  const { code, ticket } = (await req('POST', '/api/pair/start', null, { ...P, origin: 'http://127.0.0.1:' + PORT })).body;
+  const { code, ticket, cli } = (await req('POST', '/api/pair/start', null, { ...P, origin: 'http://127.0.0.1:' + PORT })).body;
   const poll = () => req('GET', '/api/pair', null, { ...P, 'x-cockpit-ticket': ticket });
+  assert.equal(cli, path.join(SCRIPTS, 'cli.js'), 'the path for the command the page shows');
   assert.deepEqual((await poll()).body, { state: 'waiting' });
   for (const h of [P, S]) assert.equal((await req('POST', '/api/pair/confirm', { code }, h)).status, 403, 'the page cannot confirm itself');
   const bad = await run('cli.js', ['pair', other(code)]);

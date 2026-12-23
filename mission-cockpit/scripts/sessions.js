@@ -106,7 +106,7 @@ function create({ cfg, Core, History }) {
   }
 
   const KINDS = new Set(Core.KINDS);
-  const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks', 'agents', 'unpriced']);
+  const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks', 'agents', 'unpriced', 'items']);
 
   // Keep scalar fields; keep arrays only where an event carries a list (items are flat objects of strings/numbers).
   function clean(ev) {

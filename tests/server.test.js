@@ -712,7 +712,7 @@ test('the page key and a foreign Origin cannot use a sending route', async () =>
   assert.equal((await req('POST', '/api/reply', {}, { 'x-cockpit-send': send, origin: 'https://evil.example' })).status, 403);
   assert.equal((await req('GET', '/api/replies?k=' + send)).status, 403); // never accepted in a URL
   for (const [method, p] of [['POST', '/api/reply'], ['POST', '/api/note'], ['GET', '/api/replies'],
-    ['GET', '/api/replies/1'], ['GET', '/api/s/nobody/plans'], ['GET', '/api/s/k/changes'], ['HEAD', '/api/replies'], ['OPTIONS', '/api/reply']]) {
+    ['GET', '/api/replies/1'], ['GET', '/api/s/nobody/plans'], ['GET', '/api/s/none/changes'], ['HEAD', '/api/replies'], ['OPTIONS', '/api/reply']]) {
     const status = async h => (await req(method, p, method === 'POST' ? {} : null, h)).status;
     const what = method + ' ' + p;
     // Neither of the other keys, in either header, sends.
@@ -771,7 +771,7 @@ test('a remote Host is refused unless config.json names it', async () => {
     assert.equal((await get('/api/health', { host: REMOTE })).status, 200);
     assert.equal((await get('/api/sessions', { host: REMOTE })).status, 403, 'no key, no sessions');
     for (const host of [REMOTE + '.evil.example', 'evil' + REMOTE, REMOTE + ':8443']) assert.equal((await get('/api/health', { host })).status, 421, host);
-    assert.equal(await origin(get, token, 'https://' + REMOTE), 404, 'past the guard');
+    assert.equal(await origin(get, token, 'https://' + REMOTE), 400, 'past the guard: the route refuses the empty body');
     for (const o of ['http://' + REMOTE, 'https://' + REMOTE + ':8443', 'https://' + REMOTE + '.evil.example', 'https://evil' + REMOTE, 'ftp://' + REMOTE]) {
       assert.equal(await origin(get, token, o), 403, o);
     }

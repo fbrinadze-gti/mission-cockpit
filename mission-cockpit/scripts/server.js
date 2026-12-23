@@ -2,6 +2,7 @@
 // Claude Cockpit local server. Zero dependencies. Listens on 127.0.0.1 only.
 //   POST /api/event              event from hook.js (needs header x-cockpit: <token>)
 //   GET  /api/sessions           session list
+//   GET  /api/s/:id/changes      changed files and their diffs, by task (sending key only)
 //   GET  /api/stream             live session list (SSE)
 //   GET  /api/s/:id/stream       live events for one session (SSE)
 //        (every /api/ GET but /api/health needs a key: the token as header x-cockpit, the page key as ?k= or
@@ -29,6 +30,7 @@ const Plans = require('./plans');
 const Team = require('./team');
 const Replies = require('./replies');
 const Gitremote = require('./gitremote');
+const Changes = require('./changes');
 
 const VERSION = cfg.version; // from plugin.json, so it can't drift again
 // Written to cfg.tokenFile only once this process owns the port, so a losing racer never overwrites it.
@@ -192,9 +194,10 @@ async function sendRoute(req, res, p) {
     if (typeof b.sid !== 'string' || !findSession(b.sid)) return json(res, 404, { ok: false, error: 'no such session' });
     return json(res, 200, { ok: true, id: replies.addNote(b) });
   }
-  const m = req.method === 'GET' && /^\/api\/s\/([^/]+)\/plans$/.exec(p);
+  const m = req.method === 'GET' && /^\/api\/s\/([^/]+)\/(plans|changes)$/.exec(p);
   const s = m && findSession(decodeURIComponent(m[1]));
-  if (s) return json(res, 200, Plans.list(s.id));
+  if (s && m[2] === 'plans') return json(res, 200, Plans.list(s.id));
+  if (s && s.events.length) return changes(res, s);
   return json(res, 404, {});
 }
 
@@ -227,6 +230,20 @@ function originOk(req) {
   } catch (_) { return false; }
 }
 function sendOk(req) { return originOk(req) && cfg.sameSecret(req.headers['x-cockpit-send'], SEND_KEY); }
+
+// What changed since the session started, by task. The folder and commit come from the stored session only.
+async function changes(res, s) {
+  const { head, headCwd, cwd } = s.state.meta;
+  let files = [], where, reason;
+  try {
+    where = await Changes.read(headCwd || cwd, head);
+    files = where;
+  } catch (e) {
+    if (!e.plain) console.error(new Date().toISOString(), 'changes', e && e.stack || e);
+    reason = e.plain ? e.message : 'The changes could not be read.';
+  }
+  json(res, 200, { files, reason, groups: Core.changesByTask(s.state, files, where) });
+}
 
 function json(res, code, obj) {
   res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });

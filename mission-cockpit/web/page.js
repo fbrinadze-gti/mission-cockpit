@@ -651,7 +651,7 @@ function startReplay() {
 /* ---------- boot ---------- */
 function boot() {
   Launch.boot();
-  if (/[?&]demo\b/.test(location.search) || !/^https?:$/.test(location.protocol) || !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) return startDemo();
+  if (/[?&]demo\b/.test(location.search) || !/^https?:$/.test(location.protocol)) return startDemo();
   key = pageKey();
   var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   var to = setTimeout(function () { if (ctl) ctl.abort(); }, 1500);

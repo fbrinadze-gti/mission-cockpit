@@ -38,8 +38,12 @@ function now(value) {
   return p;
 }
 
+// A fetch that failed: then() is skipped, catch() runs.
+const failed = { then: () => failed, catch: fn => now(fn(new Error('no server'))) };
+
 // events: what the stream's init carries. path: the page's location.pathname.
-function openPage({ events = [], path: pathname = '/' } = {}) {
+// health: false is a host with no cockpit behind it (GitHub Pages).
+function openPage({ events = [], path: pathname = '/', protocol = 'http:', hostname = '127.0.0.1', health = true } = {}) {
   const els = {}, $ = id => els[id] || (els[id] = element(id));
   $('gantt-wrap').children.push($('gantt'));
   $('favicon').setAttribute('href', "data:image/svg+xml,%3Csvg%3E%3C/svg%3E");
@@ -60,10 +64,10 @@ function openPage({ events = [], path: pathname = '/' } = {}) {
       addEventListener() {}, hasFocus: () => true, hidden: false, activeElement: null, title: '',
       body: element('body'), documentElement: element('html')
     },
-    location: { protocol: 'http:', hostname: '127.0.0.1', pathname, search: '', hash: '' },
+    location: { protocol, hostname, pathname, search: '', hash: '' },
     localStorage: storage, sessionStorage: storage, history: { replaceState() {} }, navigator: {},
     matchMedia: q => ({ matches: /reduced-motion/.test(q), addEventListener() {} }),
-    fetch: url => now({ status: 200, json: () => now(answers[url.split('?')[0]]) }),
+    fetch: url => (health ? now({ status: 200, json: () => now(answers[url.split('?')[0]]) }) : failed),
     EventSource, addEventListener() {}, innerWidth: 1600, innerHeight: 900,
     requestAnimationFrame: fn => { frames.push(fn); },
     setInterval: fn => intervals.push(fn), clearInterval() {}, setTimeout: () => 0, clearTimeout() {}

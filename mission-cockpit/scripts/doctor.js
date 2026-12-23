@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const cfg = require('./config');
 
-const KNOWN_KEYS = ['port', 'open', 'noBrowser', 'summaryFooter', 'retentionDays', 'history', 'historyDays', 'idleShutdownHours', 'loop', 'team'];
+const KNOWN_KEYS = ['port', 'open', 'noBrowser', 'summaryFooter', 'retentionDays', 'history', 'historyDays', 'idleShutdownHours', 'loop', 'team', 'remoteHost'];
 const OPEN_VALUES = ['first-task', 'session', 'never'];
 const DAY = 864e5;
 
@@ -103,6 +103,7 @@ async function config() {
     problems.push('unknown key "' + k + '"' + (s ? ' (did you mean "' + s + '"?)' : ''));
   }
   if ('open' in data && !OPEN_VALUES.includes(data.open)) problems.push('"open" is "' + data.open + '"; use ' + OPEN_VALUES.join(', '));
+  if ('remoteHost' in data && !cfg.hostName(data.remoteHost)) problems.push('"remoteHost" is ignored; use a bare host name (no port, path, wildcard or spaces), e.g. mybox.tail1234.ts.net');
   return problems.length ? warn('config.json: ' + problems.join('; '), 'edit ' + file) : ok('config.json is valid');
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cockpit control:  node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m]>
+// Cockpit control:  node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url | phone | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m]>
 // wait exits 0 when met, 124 on timeout, 1 on error, 2 on bad arguments. COCKPIT_WAIT_MS sets its poll interval (default 2000; for tests).
 'use strict';
 const fs = require('fs');
@@ -118,6 +118,27 @@ async function wait(id, mission, until, timeoutArg = '30m') {
   }
 }
 
+// Phone access: print what to run and the link. Changes nothing, starts nothing.
+function phone() {
+  const file = path.join(cfg.dir, 'config.json');
+  if (!cfg.remoteHost) {
+    console.log('Phone access is off. To turn it on, add this computer\'s Tailscale name to ' + file + ':');
+    console.log('  { "remoteHost": "mybox.tail1234.ts.net" }');
+    console.log('A bare host name only (no https://, port or path). `tailscale status --json` shows it as Self.DNSName, without the final dot.');
+    console.log('Then run `node ' + __filename + ' stop` and `node ' + __filename + ' phone` again.');
+    return;
+  }
+  console.log('Phone access through your own tailnet (' + cfg.remoteHost + '):');
+  console.log('1. Install Tailscale on this computer and on the phone, and sign both in to the same tailnet.');
+  console.log('2. On this computer run: tailscale serve --bg http://127.0.0.1:' + cfg.port);
+  console.log('   Use serve, never funnel: funnel would publish the cockpit to the internet.');
+  const k = pageKey(cfg.readToken());
+  if (k) console.log('Then open on the phone: https://' + cfg.remoteHost + '/#k=' + k);
+  else console.log('No key yet: start the cockpit (/cockpit), then run this again for the link.');
+  console.log('If the cockpit was already running when you set remoteHost, stop it first: node ' + __filename + ' stop');
+  console.log('To turn it off: tailscale serve --https=443 off, remove "remoteHost" from ' + file + ', and stop the cockpit.');
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args[0] === 'team-board') return require('./board.js').cli(args.slice(1)); // the board host's commands; no cockpit server involved
@@ -136,6 +157,7 @@ async function main() {
     console.log('Cockpit server stopped.');
     return;
   }
+  if (cmd === 'phone') return phone();
   if (cmd === 'summary') return summary(arg, mission, json);
   if (cmd === 'wait') return wait(arg, mission, until, timeout);
   if (cmd === 'mcp') return require('./mcp.js').run(); // read-only MCP server on stdio (#87)
@@ -186,7 +208,7 @@ async function main() {
     console.log('Demo finished.');
     return;
   }
-  console.log('Usage: node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url [sessionId] | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m] | team-board <init | add | remove | rotate | show | serve>>');
+  console.log('Usage: node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url [sessionId] | phone | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m] | team-board <init | add | remove | rotate | show | serve>>');
 }
 
 module.exports = { pickSession };

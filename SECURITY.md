@@ -1,12 +1,12 @@
 # Security policy
 
-Mission Cockpit's local cockpit runs on your machine: the server binds to `127.0.0.1`, accepts events only with a token from a file only your user can read and a local `Host`, proves it holds that token before the hook sends anything, and masks common secrets in shell commands before storing them.
+Mission Cockpit's local cockpit runs on your machine: the server binds to `127.0.0.1`, accepts events only with a token from a file only your user can read and a local `Host` (or the one name you set for [phone access](#phone-access)), proves it holds that token before the hook sends anything, and masks common secrets in shell commands before storing them.
 
 Reading the cockpit also needs a key (since 1.7.1, [#50](https://github.com/fbrinadze-gti/mission-cockpit/issues/50)). `/api/sessions`, `/api/stream` and `/api/s/:id/stream` answer 403 without it. The page gets a read-only page key (an HMAC derived from the token) in the `#k=` part of the link the cockpit opens or prints, keeps it in `localStorage`, and sends it with its requests. The page key can read but cannot post events or pass the hooks' proof, and the master token is never put in a link. `/api/health` answers only hex nonces. The token is kept in `~/.claude/cockpit/token` and survives server restarts, so open tabs keep working.
 
 Known limits of the page key: it appears in the command line of the browser-open command (other local users can see it with `ps` on Linux and macOS), in the Claude Code transcript (the hook's "Cockpit opened: <url>" message) and in browser history, and it does not expire. To rotate it, stop the cockpit first (`cli.js stop` or `/cockpit stop`), then delete `~/.claude/cockpit/token`; the next event starts a server with a new token, and open tabs need the new link from `/cockpit`. The local cockpit is still meant for one person per machine.
 
-Nothing leaves the machine unless you turn on a feature that says it will. The one such feature is the opt-in team board. With no `team` setting the cockpit makes no outbound request.
+Nothing leaves the machine unless you turn on a feature that says it will. Two features do, and both are off by default: the team board and [phone access](#phone-access). With no `team` setting the cockpit makes no outbound request.
 
 ## Team board
 
@@ -20,6 +20,17 @@ When a member sets `team.url`, `team.name` and `team.postToken` in their own `~/
 - **The board page** is served with a strict Content-Security-Policy (`default-src 'none'`), `nosniff` and `no-referrer`, and no CORS headers. Every value from a snapshot is escaped before it is rendered, and the board rebuilds each snapshot from a schema rather than trusting it.
 - **Limits.** Snapshot size caps, per-IP and per-member rate limits, server timeouts and a member cap protect the board.
 - **Tokens in output.** `team-board init`, `add` and `show` print tokens to the host's terminal by design. Tokens are not written to logs or sent in URLs.
+
+## Phone access
+
+Off until you set `remoteHost` in your own `~/.claude/cockpit/config.json`; no environment variable sets it. It must be a bare host name: a value with a port, path, wildcard or space is ignored, and `doctor` says so. The server still listens only on `127.0.0.1`. A forwarder you run, `tailscale serve`, takes HTTPS on your tailnet and passes it to that port; the cockpit changes no Tailscale setting.
+
+- **Who can reach it.** Every device and user your tailnet's access rules allow to reach this computer, including people you have shared it with. Never use `tailscale funnel`: it would publish the cockpit to the internet.
+- **Without a key** they get the page's own files and `/api/health` (version, process id, session count, the `open` setting, and the proof for a hex nonce).
+- **With the page key** (in the link `cli.js phone` prints) they read what the page reads on this computer: every session's labels, tasks, file paths, masked commands and activity. The limits of the page key above apply.
+- **A paired phone** also holds the sending key: it can answer questions and plans and send notes, and receives question, plan and diff text. It cannot allow or deny a shell permission, and posting events still needs the token.
+- **Checks.** Only your `remoteHost` is added to the accepted `Host` names, and a request that names it as its `Origin` must say `https://` with no port.
+- **To turn it off:** `tailscale serve --https=443 off`, remove `remoteHost`, then `cli.js stop`. To cut off a link you already opened on the phone, rotate the token as described above.
 
 ## Reporting a vulnerability
 

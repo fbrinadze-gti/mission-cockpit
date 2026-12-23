@@ -151,7 +151,12 @@ function readOk(req, url) {
 function originOk(req) {
   const o = req.headers.origin;
   if (o === undefined) return true;
-  try { return ALLOWED_HOSTS.has(new URL(o).host); } catch (_) { return false; }
+  try {
+    const u = new URL(o);
+    // The remote name is only ever served over HTTPS (tailscale serve), so plain HTTP from it is foreign.
+    if (cfg.remoteHost && u.hostname === cfg.remoteHost) return u.protocol === 'https:' && !u.port;
+    return ALLOWED_HOSTS.has(u.host);
+  } catch (_) { return false; }
 }
 function sendOk(req) { return originOk(req) && cfg.sameSecret(req.headers['x-cockpit-send'], SEND_KEY); }
 
@@ -178,7 +183,7 @@ function serveFile(res, file, type, headers) {
 
 // The cockpit page runs only its own script files, and nothing may frame it (v1.13.0).
 const PAGE_HEADERS = { 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'" };
-const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port);
+const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port, cfg.remoteHost);
 // Scripts the page loads, served by basename from this fixed list so nothing else reaches the disk (v1.7.0).
 const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8']]);
 

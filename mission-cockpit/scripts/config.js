@@ -21,6 +21,10 @@ function sessionFile(id) { return path.join(sessionsDir, String(id).replace(/[^\
 // Per-session token-count cache (the hook reads transcripts from where the last Stop left off, #65).
 function usageFile(id) { return path.join(dir, 'usage', String(id).replace(/[^\w.-]/g, '_') + '.json'); }
 
+// One folder per session holds its plan versions (plans.js). As a folder name "." and ".." would climb
+// out, and Windows drops a trailing dot, so a dot at either end is replaced too.
+function plansDir(id) { return path.join(dir, 'plans', String(id).replace(/[^\w.-]/g, '_').replace(/^\.|\.$/g, '_') || '_'); }
+
 // Shared secret: the running server writes its token here (readable by this user only), and a
 // restarted server reuses it (#50).
 // The hook and CLI check the server knows it before sending anything, then use it to post.
@@ -103,7 +107,7 @@ function teamSettings(f, env) {
 }
 
 module.exports = {
-  dir, sessionsDir, sessionFile, usageFile,
+  dir, sessionsDir, sessionFile, usageFile, plansDir,
   loopSettings, teamSettings, team: teamSettings(file, process.env),
   // core.js options from the settings: the server's sessions, the page (sent in init) and cli summary.
   coreOpts: { loop: loopSettings(file) },

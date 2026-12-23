@@ -7,6 +7,7 @@
 //        (every /api/ GET but /api/health needs a key: the token as header x-cockpit, the page key as ?k= or
 //        header, or the sending key as header x-cockpit-send) (#50)
 //        /api/reply, /api/note, /api/replies   only the sending key, from an allowed or absent Origin
+//   GET  /api/s/:id/plans        the session's plan versions, [{version, text}]; the sending key only
 //   POST /api/open[/:id][?force=1] open the page in the browser (cli.js); only with active work unless forced
 //   POST /api/shutdown           stop the server
 //   GET  /, /s/:id               the cockpit page
@@ -21,6 +22,7 @@ const cfg = require('./config');
 const Core = require('../web/core.js');
 const History = require('./history');
 const Sessions = require('./sessions');
+const Plans = require('./plans');
 const Team = require('./team');
 const Gitremote = require('./gitremote');
 
@@ -180,7 +182,7 @@ function serveFile(res, file, type, headers) {
 const PAGE_HEADERS = { 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'" };
 const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port);
 // Scripts the page loads, served by basename from this fixed list so nothing else reaches the disk (v1.7.0).
-const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8']]);
+const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8'], ['plan.js', 'text/javascript; charset=utf-8']]);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -190,7 +192,12 @@ const server = http.createServer(async (req, res) => {
   if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(421); return res.end('wrong host'); }
   try {
     // Before any method branch, so no other key ever reaches a sending route.
-    if (SEND_ROUTE.test(p)) return sendOk(req) ? json(res, 404, {}) : json(res, 403, { ok: false });
+    if (SEND_ROUTE.test(p)) {
+      if (!sendOk(req)) return json(res, 403, { ok: false });
+      const plan = req.method === 'GET' && /^\/api\/s\/([^/]+)\/plans$/.exec(p);
+      const s = plan && findSession(decodeURIComponent(plan[1]));
+      return s ? json(res, 200, Plans.list(s.id)) : json(res, 404, {});
+    }
     if (req.method === 'POST') {
       // The header carries the token from cfg.tokenFile, which only this user can read. A web page
       // couldn't send a custom header anyway without a CORS preflight we never answer.

@@ -52,6 +52,7 @@ const TWO = [...START, task(1), task(2), go(2)];
 test('a question opens under its task; the banner names who asks and leads to the card', async () => {
   const p = await open([...TWO, ASKED], { server: { cards: [Q()] } });
   assert.ok(row(p, '1:2').contains(p.$('reply-slot')));
+  assert.equal(p.$('reply-slot').nextSibling, row(p, '1:2').querySelector('.tb'), 'above the story, so it is on the first screen');
   assert.match(row(p, '1:2').textContent, /Where <b>now<\/b>\?/);
   assert.equal(p.doc.querySelectorAll('#reply-slot b').length, 0, 'text stays text');
   assert.match(p.$('waiting-text').textContent, /Claude has a question/);

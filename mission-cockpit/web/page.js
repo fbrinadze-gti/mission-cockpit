@@ -426,7 +426,7 @@ function placeSlot() {
   // Moving an element takes the focus out of it: put it back, with the cursor where it was.
   var a = document.activeElement, had = a && slotEl.contains(a), from = null, upto = null;
   if (had) try { from = a.selectionStart; upto = a.selectionEnd; } catch (e) {} // not every input has a cursor
-  to.insertBefore(slotEl, null);
+  to.insertBefore(slotEl, row ? row.body : null); // above the task's story, so a question is on the first screen
   if (!had) return;
   a.focus({ preventScroll: true });
   if (from != null && a.setSelectionRange) a.setSelectionRange(from, upto);

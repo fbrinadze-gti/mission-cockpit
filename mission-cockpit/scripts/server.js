@@ -34,7 +34,8 @@ const TOKEN = reuseToken(cfg.readToken()) || crypto.randomBytes(32).toString('he
 const PAGE_KEY = cfg.proof(TOKEN, 'page');
 // The key that may send to Claude. Header x-cockpit-send only: never in a URL, a log, output or an event.
 const SEND_KEY = cfg.proof(TOKEN, 'send');
-const SEND_ROUTES = new Set(['/api/reply', '/api/note', '/api/replies']);
+// Everything that sends, or that carries question, plan or diff text. By prefix, so a subpath is closed too.
+const SEND_ROUTE = /^\/api\/(reply|note|replies|s\/[^/]+\/(plans|changes))(\/|$)/;
 const WEB = path.join(__dirname, '..', 'web');
 fs.mkdirSync(cfg.sessionsDir, { recursive: true });
 
@@ -189,7 +190,7 @@ const server = http.createServer(async (req, res) => {
   if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(421); return res.end('wrong host'); }
   try {
     // Before any method branch, so no other key ever reaches a sending route.
-    if (SEND_ROUTES.has(p)) return sendOk(req) ? json(res, 404, {}) : json(res, 403, { ok: false });
+    if (SEND_ROUTE.test(p)) return sendOk(req) ? json(res, 404, {}) : json(res, 403, { ok: false });
     if (req.method === 'POST') {
       // The header carries the token from cfg.tokenFile, which only this user can read. A web page
       // couldn't send a custom header anyway without a CORS preflight we never answer.

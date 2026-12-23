@@ -460,7 +460,7 @@
         if (ev.branch) st.meta.branch = ev.branch;
         if (ev.app === 'claude' || ev.app === 'codex') st.meta.app = ev.app;
         // The first start wins: a resume or compaction later reports a newer commit and maybe another folder.
-        if (ev.head && !st.meta.head) { st.meta.head = ev.head; st.meta.headCwd = ev.cwd; }
+        if (ev.head && !st.meta.head) { st.meta.head = ev.head; st.meta.headCwd = ev.root || ev.cwd; }
         // A new start (e.g. a resumed session) lifts "ended"; isActive would otherwise refuse it for good.
         st.meta.status = 'active';
         pushLog(st, t, 'main', 'sys', 'SESSION ' + (ev.source || 'start').toUpperCase() + (st.meta.project ? ' — ' + st.meta.project : '') + (ev.branch ? ' @ ' + ev.branch : ''));
@@ -590,7 +590,7 @@
       }
       case 'findings': {
         var src = trunc(ev.source, 60) || 'findings';
-        st.findings[src] = (ev.items || []).filter(function (x) { return x && typeof x.file === 'string'; }).slice(0, 500);
+        st.findings[src] = (Array.isArray(ev.items) ? ev.items : []).filter(function (x) { return x && typeof x.file === 'string'; }).slice(0, 500);
         pushLog(st, t, 'main', 'sys', 'FINDINGS ' + st.findings[src].length + ' \u2014 ' + src);
         break;
       }
@@ -833,7 +833,7 @@
       else if (!it.runs) it.text = name;
     }
     if (!loop) return;
-    var text = loop.kind === 'edits' ? 'it ' + loop.text : loop.kind === 'repeats' ? 'it keeps making the same call, ' + loop.text : loop.text;
+    var text = loop.kind === 'edits' ? 'it ' + loop.text : loop.kind === 'repeats' ? 'it keeps making the same call, ' + storyCall(name, ev.path || ev.summary) + ' ' + st.opts.loop.repeats + ' times in a row' : loop.text;
     if (st.storyOpen['stuck:' + who]) { st.storyOpen['stuck:' + who].text = text; return; }
     storyClose(st, t, 'work', who);
     storyAdd(st, t, 'stuck', who, { task: storyTask(st, who), text: text });
@@ -853,6 +853,13 @@
   }
   // An edited or read file: inside the project as its path there, outside it by name only.
   function storyFile(f) { return repoPath(f) || String(f).split(/[\\/]/).pop(); }
+
+  // A repeated call, its file shown as storyFile does before the text is cut to length; a command stays exact.
+  function storyCall(name, summary) {
+    var s = String(summary || '');
+    if (!SHELLS[name]) s = s.replace(/^(".*" in )?((?:[a-z]:)?[\\/].*|\.claude\/.*)$/i, function (_, a, f) { return (a || '') + storyFile(f); });
+    return trunc(name + ' ' + s, 80);
+  }
 
   // What a permission prompt asks for, from Claude Code's or Codex's own wording.
   var ASKS = { Bash: 'run a shell command', PowerShell: 'run a shell command', Edit: 'edit a file', MultiEdit: 'edit a file', NotebookEdit: 'edit a file',
@@ -880,7 +887,9 @@
     return be('working', 'did some work');
   }
 
+  // A returned agent that makes calls later on was resumed; hooks race, so one landing within LATE_MS of its stop was made before it.
   var LATE_MS = 5e3;
+  function resumed(ag) { return ag.lastAt - ag.quit > LATE_MS; }
 
   // An item as one plain sentence: plain text, not HTML. A number we don't have is left out.
   function storyText(st, item, now) {
@@ -892,10 +901,9 @@
       case 'mission': return 'Mission ' + item.mission + ' started';
       case 'start': return w + ' started' + (title || ' work');
       case 'work': {
-        // Quiet for half an hour, or returned: it isn't doing this any more. A returned agent that makes calls later
-        // on was resumed; hooks race, so one landing within LATE_MS of its stop was made before it.
+        // Quiet for half an hour, or returned: it isn't doing this any more.
         var ag = st.agents[item.who], at = (ag ? ag.lastAt : st.mainLastAt) || item.t;
-        return workText(w, item, open && (!ag || ag.status === 'running' || at - ag.quit > LATE_MS) && !(now - at > HUNG_MS));
+        return workText(w, item, open && (!ag || ag.status === 'running' || resumed(ag)) && !(now - at > HUNG_MS));
       }
       case 'done': {
         // Claude ticking off a task a sub-agent worked on did not do that work itself.
@@ -912,13 +920,16 @@
           : w + (title ? ' could not finish' + title : ' failed') + why;
       }
       case 'stuck': return w + (open ? ' is' : ' was') + ' stuck: ' +
-        item.text.replace(/^(it edited |it keeps making the same call, Read )(.+)( \d+ times in )/, function (_, a, f, z) { return a + storyFile(f) + z; });
+        item.text.replace(/^(it edited )(.+)( \d+ times in )/, function (_, a, f, z) { return a + storyFile(f) + z; });
       case 'waiting': return w + (open ? ' needs' : ' needed') + ' you: ' + storyAsk(item.text);
       case 'standby': {
         if (item.text === 'ended') return 'The session ended';
         if (!open) return w + ' finished its turn';
         // Agents silent for half an hour are taken as gone: their stop never arrived (see statusAt).
-        var left = now - (st.meta.last || 0) > HUNG_MS ? [] : st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; });
+        var left = now - (st.meta.last || 0) > HUNG_MS ? [] : st.agentOrder.filter(function (k) {
+          var ag = st.agents[k];
+          return ag.status === 'running' ? ag.realId || ag.bg : resumed(ag); // a launch that was denied never started
+        });
         return left.length ? w + ' is waiting for ' + (left.length > 1 ? left.length + ' agents' : storyWho(st, left[0]).replace(/^The/, 'the')) + ' to finish'
           : w + ' is finished for now. Your turn';
       }
@@ -938,7 +949,7 @@
     });
     st.story.forEach(function (it) {
       if (by[it.task]) by[it.task].items.push(it);
-      else if (it.mission === m) rest.push(it);
+      else if ((it.mission || 1) === (m || 1)) rest.push(it); // 0: before the first task, which starts mission 1
     });
     if (rest.length) out.push({ task: null, title: 'Not tied to a task', state: null, ms: null, items: rest });
     return out;

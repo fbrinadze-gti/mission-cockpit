@@ -103,7 +103,7 @@ The input is a JSON array of at most 500 items:
 }
 ```
 
-`status` is `added`, `modified`, `deleted` or `new` (untracked); a file may also carry `binary: true` or `truncated: true`, with no hunks. Paths are relative to the repository root. The comparison is between the commit checked out when the session started and the working tree; submodules are left out. When it can't be made, the answer is `{ "files": [], "reason": "<sentence>", "groups": [...] }`.
+`status` is `added`, `modified`, `deleted` or `new` (untracked); a file may also carry `binary: true`, `truncated: true` or a `reason` sentence (a file stored with Git LFS or through another git filter), with no hunks. No git filter or hook is run and the repository is not written to. At most 500 new files are listed; a top-level `note` says when some were left out. Paths are relative to the repository root. The comparison is between the commit checked out when the session started and the working tree; submodules are left out. When it can't be made, the answer is `{ "files": [], "reason": "<sentence>", "groups": [...] }`.
 
 ## MCP server (opt-in)
 

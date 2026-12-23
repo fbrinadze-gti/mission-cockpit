@@ -45,7 +45,7 @@ function redact(s) {
     .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '***')
     .replace(/(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '***')
     .replace(/(bearer\s+)[\w.\-~+/]+=*/gi, '$1***')
-    .replace(/((?:api[_-]?key|token|secret|password|passwd|pwd|auth)[\w-]{0,64}\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1***')
+    .replace(/((?:api[_-]?key|token|secret|password|passwd|pwd|auth)[\w-]{0,64}(?:\\?["'])?\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1***')
     .replace(/\b(sk|pk|ghp|gho|xox[abp])[-_][\w-]{12,}/g, '***');
 }
 
@@ -161,7 +161,7 @@ function normalize(input, mode) {
   }
 
   switch (ev) {
-    case 'SessionStart': return { kind: 'session_start', cwd, branch: gitBranch(cwd), head: gitCommit(cwd), source: input.source, app: AGENT === 'codex' ? 'codex' : 'claude' };
+    case 'SessionStart': return { kind: 'session_start', cwd, root, branch: gitBranch(cwd), head: gitCommit(root), source: input.source, app: AGENT === 'codex' ? 'codex' : 'claude' };
     case 'UserPromptSubmit': return { kind: 'prompt', text: trunc(redact(input.prompt), 300) };
     case 'PreToolUse':
       if (AGENT_TOOLS.has(name)) return { kind: 'agent_launch', type: ti.subagent_type || 'general-purpose', desc: trunc(ti.description || ti.name, 120), prompt: trunc(redact(ti.prompt), 600), bg: !!ti.run_in_background, agent };

@@ -262,15 +262,16 @@ function sendOk(req) { return originOk(req) && cfg.sameSecret(req.headers['x-coc
 // What changed since the session started, by task. The folder and commit come from the stored session only.
 async function changes(res, s) {
   const { head, headCwd, cwd } = s.state.meta;
-  let files = [], where, reason;
+  let files = [], where, reason, note;
   try {
     where = await Changes.read(headCwd || cwd, head);
     files = where;
+    note = where.note;
   } catch (e) {
     if (!e.plain) console.error(new Date().toISOString(), 'changes', e && e.stack || e);
     reason = e.plain ? e.message : 'The changes could not be read.';
   }
-  json(res, 200, { files, reason, groups: Core.changesByTask(s.state, files, where) });
+  json(res, 200, { files, reason, note, groups: Core.changesByTask(s.state, files, where) });
 }
 
 function json(res, code, obj) {
@@ -298,7 +299,9 @@ function serveFile(res, file, type, headers) {
 const PAGE_HEADERS = { 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'" };
 const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port, cfg.remoteHost);
 // Scripts the page loads, served by basename from this fixed list so nothing else reaches the disk (v1.7.0).
-const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8'], ['plan.js', 'text/javascript; charset=utf-8']]);
+const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8'], ['plan.js', 'text/javascript; charset=utf-8'],
+  ['reply.js', 'text/javascript; charset=utf-8'], ['reply.css', 'text/css; charset=utf-8'],
+  ['review.js', 'text/javascript; charset=utf-8'], ['review.css', 'text/css; charset=utf-8']]);
 
 const server = http.createServer(async (req, res) => {
   // DNS rebinding guard: a hostile site whose domain now resolves to 127.0.0.1 is same-origin
@@ -313,7 +316,7 @@ const server = http.createServer(async (req, res) => {
     const pair = req.method + ' ' + p;
     if (pair === 'POST /api/pair/start' || pair === 'GET /api/pair') {
       if (!originOk(req) || !readOk(req, url)) return json(res, 403, { ok: false });
-      if (req.method === 'POST') return json(res, 200, replies.pairStart());
+      if (req.method === 'POST') return json(res, 200, { ...replies.pairStart(), cli: path.join(__dirname, 'cli.js') }); // cli: for the command the page shows
       const state = replies.pairPoll(req.headers['x-cockpit-ticket']);
       return json(res, 200, state === 'granted' ? { state, key: SEND_KEY } : { state });
     }

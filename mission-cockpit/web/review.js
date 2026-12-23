@@ -132,11 +132,14 @@
   // if it rejects or resolves false (or { ok: false }) the comments are kept.
   function render(el, opts) {
     var data = opts.data, s = el._review;
-    // only another session starts clean; "no data yet" forgets nothing
+    // each session keeps its own comments; "no data yet" forgets nothing
+    var all = el._reviews || (el._reviews = Object.create(null));
     if (!s || (data && s.sid !== undefined && s.sid !== data.sid)) {
-      s = el._review = { open: {}, drafts: {}, typed: {}, tasks: {}, live: {}, sending: {}, editor: null, status: {} };
+      if (s) s.cursor = null;
+      s = el._review = (data && all[data.sid])
+        || { open: {}, drafts: {}, typed: {}, tasks: {}, live: {}, sending: {}, editor: null, status: {} };
     }
-    if (data) s.sid = data.sid;
+    if (data) all[s.sid = data.sid] = s;
     s.onNote = opts.onNote;
     if (s.data === data && s.view && el.children[0] === s.view) return;
     s.data = data;
@@ -151,7 +154,8 @@
     if (!data) { view.appendChild(make(doc, 'p', 'rv-reason', 'Reading the changes\u2026')); return; }
     // a half-written comment whose line has gone becomes a listed comment, so it can't drop out of sight
     var here = present(data);
-    Object.keys(s.typed).forEach(function (key) {
+    // (not after a failed load: it says nothing about which lines still exist)
+    if (!data.reason) Object.keys(s.typed).forEach(function (key) {
       if (here[key]) return;
       var t = s.typed[key], k = key.slice(0, key.indexOf('\n'));
       if (t.text.trim()) (s.drafts[k] || (s.drafts[k] = {}))[key.slice(k.length + 1)] = t;

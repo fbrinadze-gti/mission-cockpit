@@ -344,6 +344,7 @@ test('question text is in no event, no saved file, no /api/v1 response and no pa
   for (const p of pages) { assert.match(p.text, /event: replies\ndata: \{\}\n/); assert.doesNotMatch(p.text, /zebra/); p.close(); }
   for (const f of fs.readdirSync(DIR, { recursive: true })) {
     const full = path.join(DIR, f);
+    if (f.startsWith('plans' + path.sep)) continue; // the plan versions, their one place on disk
     if (fs.statSync(full).isFile()) assert.doesNotMatch(fs.readFileSync(full, 'utf8'), /zebra/, f);
   }
 });

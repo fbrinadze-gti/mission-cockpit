@@ -100,7 +100,7 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
 
   /* ---------- cards ---------- */
   const keyOf = (sid, agent, tool) => JSON.stringify([sid, agent || null, tool]);
-  // -> { id, done }; id is null when the prompt was over before its hook got here: nothing opens.
+  // -> { id, card, done }; id is null, with no card, when the prompt was over before its hook got here: nothing opens.
   function ask({ sid, agent, tool, input } = {}) {
     const body = cardBody(tool, input);
     if (!body || !isText(sid, 200) || !(agent == null || isText(agent, 200))) throw new Error('not a question or a plan');
@@ -112,7 +112,7 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
     const card = { id: crypto.randomUUID(), sid, agent: agent || null, tool, t: now(), ...body };
     const done = new Promise(resolve => cards.set(card.id, { card, resolve }));
     onChange();
-    return { id: card.id, done };
+    return { id: card.id, card, done };
   }
   function take(id, r) { const c = cards.get(id); cards.delete(id); c.resolve(r); }
   function reply(id, r) {

@@ -146,6 +146,25 @@ function handleEvent(raw) {
 const ASK_TEXT = { AskUserQuestion: 'Claude asked you a question', ExitPlanMode: 'Claude wants you to review a plan' };
 const names = (text, tool) => String(text).includes(tool); // Claude Code's notification says which tool is asking
 
+// Plan versions: the log gets the version, the decision and the time; the masked text goes to its own file (plans.js).
+const openPlans = new Map(); // session and agent -> {version, t}: the plan Claude last showed, until it is decided
+const planKey = (sid, agent) => JSON.stringify([sid, agent || null]);
+function decidePlan(sid, agent, decision) {
+  const open = openPlans.get(planKey(sid, agent));
+  if (!open) return;
+  openPlans.delete(planKey(sid, agent));
+  handleEvent({ kind: 'plan', sid, version: open.version, decision, t: Date.now() });
+}
+function showPlan(card) {
+  const { sid, agent, t } = card;
+  openPlans.delete(planKey(sid, agent));
+  try { card.version = Plans.save(sid, card.plan); }
+  catch (e) { return console.error(new Date().toISOString(), 'plan version not saved:', e.message); } // the card still works
+  openPlans.set(planKey(sid, agent), { version: card.version, t });
+  const last = getSession(sid).state.plan;
+  if (!last || last.version !== card.version) handleEvent({ kind: 'plan', sid, version: card.version, decision: 'shown', t });
+}
+
 // An event from a hook.
 function intake(raw) {
   // The notification for an open card that the session already shows as waiting. Anything else is recorded: a second entry is
@@ -154,17 +173,24 @@ function intake(raw) {
     const card = replies.pending().find(c => c.sid === raw.sid && names(raw.text, c.tool)), w = card && getSession(card.sid).state.waiting;
     if (w && w.text === ASK_TEXT[card.tool]) return { ok: true };
   }
-  return handleEvent(raw);
+  const res = handleEvent(raw);
+  // ExitPlanMode succeeds only once the user approves. If the page did that, the plan is already decided.
+  if (res.ok && raw.kind === 'tool' && raw.name === 'ExitPlanMode' && raw.ok !== false) {
+    const open = openPlans.get(planKey(raw.sid, raw.agent));
+    if (open && !(raw.t < open.t - 3000)) decidePlan(raw.sid, raw.agent, 'approved'); // much older: a late event about an earlier plan
+  }
+  return res;
 }
 
 // Hold the hook's request until the page answers or the card is withdrawn.
 async function askRoute(req, res) {
   const b = JSON.parse(await readBody(req));
-  const { id, done } = replies.ask(b);
+  const { id, card, done } = replies.ask(b);
   res.on('close', () => replies.reply(id, { kind: 'released' })); // the hook is gone; does nothing once answered
   const agent = b.agent || null, w = getSession(b.sid).state.waiting;
   // Skipped only when this prompt's own notification got here a moment before.
   if (id && !(w && (w.agent || null) === agent && names(w.text, b.tool) && Date.now() - w.t < 5000)) handleEvent({ kind: 'waiting', sid: b.sid, agent, text: ASK_TEXT[b.tool], t: Date.now() });
+  if (id && card.tool === 'ExitPlanMode') showPlan(card);
   return json(res, 200, await done);
 }
 async function notesRoute(req, res) {
@@ -185,7 +211,9 @@ async function sendRoute(req, res, p) {
   const at = req.method + ' ' + p;
   if (at === 'GET /api/replies') return json(res, 200, { cards: replies.pending(), notes: replies.allNotes() });
   if (at === 'POST /api/reply') {
-    const b = JSON.parse(await readBody(req)), result = replies.reply(b.id, b.reply);
+    const b = JSON.parse(await readBody(req)), card = replies.pending().find(c => c.id === b.id), result = replies.reply(b.id, b.reply);
+    const decision = { approve: 'approved', sendback: 'sentback' }[b.reply && b.reply.kind];
+    if (result === 'ok' && decision) decidePlan(card.sid, card.agent, decision);
     return json(res, REPLY_STATUS[result], { ok: result === 'ok', result });
   }
   if (at === 'POST /api/note') {

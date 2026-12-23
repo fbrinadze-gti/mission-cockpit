@@ -124,6 +124,7 @@ function summarize(name, ti, cwd) {
     case 'Glob': return ti.pattern;
     case 'WebFetch': try { return new URL(ti.url).host; } catch (_) { return ti.url; }
     case 'WebSearch': return ti.query;
+    case 'AskUserQuestion': case 'ExitPlanMode': return ''; // question and plan text stays out of events
     default: {
       const first = Object.values(ti).find(v => typeof v === 'string');
       return redact(first || '');
@@ -146,7 +147,7 @@ function normalize(input, mode) {
     const failed = ev === 'PostToolUseFailure';
     if ((ev !== 'PostToolUse' && !failed) || !name) return null;
     if (failed && input.is_interrupt) return null; // the operator pressed Esc: not an error
-    const error = failed ? trunc(redact(input.error), 200) : undefined;
+    const error = failed && !/^(AskUserQuestion|ExitPlanMode)$/.test(name) ? trunc(redact(input.error), 200) : undefined;
     if (failed && AGENT_TOOLS.has(name)) return { kind: 'agent_result', desc: trunc(ti.description || ti.name, 120), ok: false, error, agent };
     if (TASK_TOOLS.has(name)) return null;
     const file = ti.file_path || ti.notebook_path;

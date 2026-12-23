@@ -156,7 +156,7 @@ function readFindings(text) {
       : !str(x.severity) || x.severity.length > 20 ? 'needs a severity (a word such as error or warning)'
       : !str(x.text) ? 'needs a text' : null;
     if (bad) return { error: 'Finding ' + (i + 1) + ' ' + bad + ': ' + Core.trunc(JSON.stringify(x), 120) };
-    items.push({ file: x.file, line: x.line == null ? null : x.line, severity: x.severity, text: Core.trunc(redact(x.text), 200) });
+    items.push({ file: redact(x.file), line: x.line == null ? null : x.line, severity: redact(x.severity), text: Core.trunc(redact(x.text), 200) });
   }
   return { items };
 }
@@ -173,7 +173,7 @@ async function findings(file, id, source) {
   if (got.error) return fail(got.error);
   const pick = pickSession(id);
   if (pick.error) return fail(pick.error);
-  const ev = { sid: pick.id, kind: 'findings', t: Date.now(), source: Core.trunc(source || (file === '-' ? 'stdin' : path.basename(file)), 60), items: got.items };
+  const ev = { sid: pick.id, kind: 'findings', t: Date.now(), source: Core.trunc(require('./hook.js').redact(source || (file === '-' ? 'stdin' : path.basename(file))), 60), items: got.items };
   if (JSON.stringify(ev).length > 256 * 1024) return fail('Those findings are too large to send at once; send fewer.');
   await ensureServer();
   const r = await call('POST', '/api/event', ev);

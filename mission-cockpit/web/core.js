@@ -460,7 +460,7 @@
         if (ev.branch) st.meta.branch = ev.branch;
         if (ev.app === 'claude' || ev.app === 'codex') st.meta.app = ev.app;
         // The first start wins: a resume or compaction later reports a newer commit and maybe another folder.
-        if (ev.head && !st.meta.head) { st.meta.head = ev.head; st.meta.headCwd = ev.cwd; }
+        if (ev.head && !st.meta.head) { st.meta.head = ev.head; st.meta.headCwd = ev.root || ev.cwd; }
         // A new start (e.g. a resumed session) lifts "ended"; isActive would otherwise refuse it for good.
         st.meta.status = 'active';
         pushLog(st, t, 'main', 'sys', 'SESSION ' + (ev.source || 'start').toUpperCase() + (st.meta.project ? ' — ' + st.meta.project : '') + (ev.branch ? ' @ ' + ev.branch : ''));
@@ -590,7 +590,7 @@
       }
       case 'findings': {
         var src = trunc(ev.source, 60) || 'findings';
-        st.findings[src] = (ev.items || []).filter(function (x) { return x && typeof x.file === 'string'; }).slice(0, 500);
+        st.findings[src] = (Array.isArray(ev.items) ? ev.items : []).filter(function (x) { return x && typeof x.file === 'string'; }).slice(0, 500);
         pushLog(st, t, 'main', 'sys', 'FINDINGS ' + st.findings[src].length + ' \u2014 ' + src);
         break;
       }

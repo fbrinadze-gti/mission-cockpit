@@ -42,6 +42,13 @@ function allowedHosts(p, remoteHost) {
   return new Set(names.map(n => `${n}:${p}`).concat(p === 80 ? names : [], remoteHost ? remoteHost.toLowerCase() : []));
 }
 
+// remoteHost in config.json (phone access): a bare DNS name, lowercased; '' for anything else (a port, a path, a wildcard, spaces,
+// localhost, or a name ending in a number, which URLs read as an IPv4 address).
+function hostName(v) {
+  const h = typeof v === 'string' ? v.toLowerCase() : '';
+  return h.length <= 253 && /^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*$/.test(h) && !/(^|\.)(localhost|\d+|0x[0-9a-f]*)$/.test(h) ? h : '';
+}
+
 // This plugin's version, from its manifest (always shipped with the plugin). A running server
 // older than this is replaced, so an upgrade takes effect without waiting for the old server's
 // idle shutdown. Newer ones are kept, so two installed versions never take turns restarting each other.
@@ -110,6 +117,8 @@ module.exports = {
   version, isOlder,
   host, port, portSetting, pageUrl, call, identify, startServer,
   tokenFile, readToken, proof, sameSecret, allowedHosts,
+  // Off by default, and from config.json only: no environment variable can add a host.
+  hostName, remoteHost: hostName(file.remoteHost),
   // first-task: open when Claude starts building (first task or agent of a feature)
   // session:    open as soon as a Claude Code session starts
   // never:      don't open; visit the URL yourself or run /cockpit

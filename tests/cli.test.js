@@ -5,13 +5,14 @@ const assert = require('node:assert/strict');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
+const freePort = require('./fixtures/port.js');
 const { spawnSync } = require('child_process');
 const CLI = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'cli.js');
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-cli-'));
 const PROJ = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-proj-'));
 const EMPTY = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-empty-'));
-const env = { ...process.env, COCKPIT_DIR: DIR, COCKPIT_PORT: String(46000 + Math.floor(Math.random() * 900)), COCKPIT_NO_BROWSER: '1' };
+const env = { ...process.env, COCKPIT_DIR: DIR, COCKPIT_PORT: String(freePort()), COCKPIT_NO_BROWSER: '1' };
 // One hook, in order: stop the server wait and status started on this test's port, then remove its folders
 // (Windows refuses to empty a folder a live server is still writing to).
 test.after(() => { cli(['stop']); for (const d of [DIR, PROJ, EMPTY]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });

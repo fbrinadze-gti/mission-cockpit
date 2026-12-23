@@ -5,12 +5,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const freePort = require('./fixtures/port.js');
 const http = require('http');
 const { spawn } = require('child_process');
 const { setTimeout: sleep } = require('timers/promises');
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-plans-'));
-const PORT = 48000 + Math.floor(Math.random() * 900);
+const PORT = freePort();
 process.env.COCKPIT_DIR = DIR; // before config.js is first required
 process.env.COCKPIT_PORT = String(PORT);
 

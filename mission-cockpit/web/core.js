@@ -371,7 +371,7 @@
     // A sign of work from whoever asked clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
     // ponytail: a sub-agent's permission prompt is recorded as main's until the hook says who asked.
     if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') {
-      if (st.waiting && (ev.agent || null) === st.waiting.agent) st.waiting = null;
+      if (st.waiting && (ev.agent || ev.agent_id || null) === st.waiting.agent) st.waiting = null; // start and stop name theirs agent_id
       if (!st.waiting) st.meta.status = 'active';
     }
 

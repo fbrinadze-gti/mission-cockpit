@@ -1123,3 +1123,16 @@ test('a sub-agent tool call leaves the main prompt waiting; main moving on clear
   assert.equal(st.waiting, null);
   assert.equal(st.meta.status, 'active');
 });
+for (const kind of ['agent_start', 'agent_stop']) {
+  test('a sub-agent\'s ' + kind + ' leaves the main prompt waiting', () => {
+    const st = run([{ kind: 'waiting', text: 'q' }, { kind, agent_id: 'a1', agent_type: 'Explore' }]);
+    assert.ok(st.waiting);
+    assert.equal(st.meta.status, 'waiting');
+  });
+}
+test('a waiting agent\'s own stop clears its waiting', () => {
+  const st = run([{ kind: 'agent_start', agent_id: 'a1', agent_type: 'Explore' }, { kind: 'waiting', text: 'q', agent: 'a1' },
+    { kind: 'agent_stop', agent_id: 'a1', agent_type: 'Explore' }]);
+  assert.equal(st.waiting, null);
+  assert.equal(st.meta.status, 'active');
+});

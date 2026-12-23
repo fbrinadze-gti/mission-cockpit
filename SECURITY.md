@@ -23,13 +23,13 @@ When a member sets `team.url`, `team.name` and `team.postToken` in their own `~/
 
 ## Phone access
 
-Off until you set `remoteHost` in your own `~/.claude/cockpit/config.json`; no environment variable sets it. It must be a bare host name: a value with a port, path, wildcard or space is ignored, and `doctor` says so. The server still listens only on `127.0.0.1`. A forwarder you run, `tailscale serve`, takes HTTPS on your tailnet and passes it to that port; the cockpit changes no Tailscale setting.
+Off until you set `remoteHost` in your own `~/.claude/cockpit/config.json`; no environment variable sets it, though `COCKPIT_DIR` chooses which `config.json` is read. It must be a bare host name: `localhost`, an IP address, or a value with a port, path, wildcard or space is ignored, and `doctor` says so. The server still listens only on `127.0.0.1`. A forwarder you run, `tailscale serve`, takes HTTPS on your tailnet and passes it to that port; the cockpit changes no Tailscale setting.
 
 - **Who can reach it.** Every device and user your tailnet's access rules allow to reach this computer, including people you have shared it with. Never use `tailscale funnel`: it would publish the cockpit to the internet.
 - **Without a key** they get the page's own files and `/api/health` (version, process id, session count, the `open` setting, and the proof for a hex nonce).
 - **With the page key** (in the link `cli.js phone` prints) they read what the page reads on this computer: every session's labels, tasks, file paths, masked commands and activity. The limits of the page key above apply.
 - **A paired phone** also holds the sending key: it can answer questions and plans and send notes, and receives question, plan and diff text. It cannot allow or deny a shell permission, and posting events still needs the token.
-- **Checks.** Only your `remoteHost` is added to the accepted `Host` names, and a request that names it as its `Origin` must say `https://` with no port.
+- **Checks.** Only your `remoteHost` is added to the accepted `Host` names. `Origin` is checked where the sending key is used (the sending routes, and reads made with that key), not on page-key reads or event posts; there, `remoteHost` is accepted only as `https://` with no port.
 - **To turn it off:** `tailscale serve --https=443 off`, remove `remoteHost`, then `cli.js stop`. To cut off a link you already opened on the phone, rotate the token as described above.
 
 ## Reporting a vulnerability

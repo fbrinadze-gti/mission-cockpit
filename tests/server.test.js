@@ -768,6 +768,7 @@ test('a remote Host is refused unless config.json names it', async () => {
   const origin = async (get, token, o) => (await get('/api/reply', { host: REMOTE, origin: o, 'x-cockpit-send': cfg.proof(token, 'send') }, 'POST')).status;
   await withServer({ remoteHost: 'Box.Tail1.ts.net' }, {}, async ({ get, token }) => {
     assert.equal((await get('/api/health', { host: REMOTE })).status, 200);
+    assert.equal((await get('/api/sessions', { host: REMOTE })).status, 403, 'no key, no sessions');
     for (const host of [REMOTE + '.evil.example', 'evil' + REMOTE, REMOTE + ':8443']) assert.equal((await get('/api/health', { host })).status, 421, host);
     assert.equal(await origin(get, token, 'https://' + REMOTE), 404, 'past the guard');
     for (const o of ['http://' + REMOTE, 'https://' + REMOTE + ':8443', 'https://' + REMOTE + '.evil.example', 'https://evil' + REMOTE, 'ftp://' + REMOTE]) {
@@ -785,7 +786,8 @@ test('remoteHost is read only from the user\'s config.json, not the environment'
 
 test('a value with a port, a path, a wildcard or spaces is ignored and doctor reports it', async () => {
   assert.equal(cfg.hostName('Box.Tail1.ts.net'), REMOTE);
-  const bad = [REMOTE + ':443', 'https://' + REMOTE, REMOTE + '/x', '*.ts.net', '*', ' ' + REMOTE, REMOTE + ' ', 'a b', REMOTE + '.', '', 5, [REMOTE], null];
+  const bad = [REMOTE + ':443', 'https://' + REMOTE, REMOTE + '/x', '*.ts.net', '*', ' ' + REMOTE, REMOTE + ' ', 'a b', REMOTE + '.', '', 5, [REMOTE], null,
+    'localhost', 'LocalHost', 'app.localhost', 'a.b.localhost', '127.0.0.1', '192.168.1.10', '100.64.0.1', '127.1', '2130706433', '0x7f.0.0.1'];
   for (const v of bad) assert.equal(cfg.hostName(v), '', JSON.stringify(v));
   await withServer({ remoteHost: REMOTE + ':443' }, {}, async ({ get, dir, port }) => {
     assert.equal((await get('/api/health', { host: REMOTE })).status, 421);
@@ -794,6 +796,16 @@ test('a value with a port, a path, a wildcard or spaces is ignored and doctor re
     assert.match(out, /"remoteHost" is ignored/);
     assert.doesNotMatch(out, /unknown key/);
   });
+});
+
+test('doctor reports localhost and IP addresses as remoteHost', async () => {
+  for (const remoteHost of ['localhost', 'box.localhost', '192.168.1.10']) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-doctor-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ remoteHost }));
+      assert.match((await cliAsync(['doctor'], { COCKPIT_DIR: dir })).out, /"remoteHost" is ignored/, remoteHost);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
 });
 
 test('cli phone prints the steps and the page-key link, and changes nothing', async () => {

@@ -465,10 +465,11 @@ var Launch = (function () {
 /* ---------- notice: a newer session to follow, or this one has ended (#24) ---------- */
 // The server sends 'next' instead of opening another window. Only a page left on an ended
 // session gets auto: true and moves; the others (and the hangar) are offered a link.
-var openMode = 'first-task', offer = null, noKeyShown = false;
+var openMode = 'first-task', offer = null, noKeyShown = false, unreachable = false;
 function renderNotice() {
   var html = '';
   if (noKeyShown) html = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit.';
+  else if (unreachable) html = 'Can\'t reach the cockpit. Trying again.';
   else if (offer) html = 'NEW SESSION · ' + esc((offer.project || 'SESSION').toUpperCase() + ' — ' + Core.trunc(offer.label || offer.id, 50)) +
     ' <a class="btn" href="/s/' + encodeURIComponent(offer.id) + '">FOLLOW IT →</a><button class="btn" id="notice-x" title="Dismiss">✕</button>';
   else if (!demo && !hangarMode && st.meta.status === 'ended') html = 'SESSION ENDED · ' + (openMode === 'never' ? 'You can close this window.' : 'This window switches to your next session.');
@@ -653,11 +654,16 @@ function boot() {
   Launch.boot();
   if (/[?&]demo\b/.test(location.search) || !/^https?:$/.test(location.protocol)) return startDemo();
   key = pageKey();
+  connect();
+}
+// One try at the server. With a key this is a real cockpit that is away (asleep, a slow link): never the demo.
+function connect() {
   var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  var to = setTimeout(function () { if (ctl) ctl.abort(); }, 1500);
+  var to = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
   fetch('/api/health', ctl ? { signal: ctl.signal } : {}).then(function (r) { return r.json(); }).then(function (h) {
     clearTimeout(to);
     if (!h || h.app !== 'mission-cockpit') throw new Error('not cockpit');
+    if (unreachable) { unreachable = false; renderNotice(); }
     var vl = Core.versionLink(h.version), ve = document.getElementById('ver');
     if (vl && ve) { var va = document.createElement('a'); va.textContent = vl.text; va.href = vl.href; va.target = '_blank'; va.rel = 'noopener'; ve.textContent = ' · '; ve.appendChild(va); }
     if (!key) return noKey();
@@ -671,7 +677,13 @@ function boot() {
       fillPicker(list);
       var poll = setInterval(function () { if (noKeyShown) return clearInterval(poll); if (!document.hidden) loadPicker().then(function (l) { if (l) fillPicker(l); }).catch(function () {}); }, 15000);
     });
-  }).catch(function () { clearTimeout(to); if (!es && !hangarSrc && !noKeyShown) startDemo(); });
+  }).catch(function () {
+    clearTimeout(to);
+    if (es || hangarSrc || noKeyShown) return;
+    if (!key) return startDemo();
+    unreachable = true; setLink('warn pulse', 'Reconnecting…'); renderNotice();
+    setTimeout(connect, 5000);
+  });
 }
 boot();
 requestAnimationFrame(frame);

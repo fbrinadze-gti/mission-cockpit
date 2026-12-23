@@ -42,10 +42,11 @@ function allowedHosts(p, remoteHost) {
   return new Set(names.map(n => `${n}:${p}`).concat(p === 80 ? names : [], remoteHost ? remoteHost.toLowerCase() : []));
 }
 
-// remoteHost in config.json (phone access): a bare DNS name, lowercased; '' for anything else (a port, a path, a wildcard, spaces).
+// remoteHost in config.json (phone access): a bare DNS name, lowercased; '' for anything else (a port, a path, a wildcard, spaces,
+// localhost, or a name ending in a number, which URLs read as an IPv4 address).
 function hostName(v) {
   const h = typeof v === 'string' ? v.toLowerCase() : '';
-  return h.length <= 253 && /^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*$/.test(h) ? h : '';
+  return h.length <= 253 && /^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*$/.test(h) && !/(^|\.)(localhost|\d+|0x[0-9a-f]*)$/.test(h) ? h : '';
 }
 
 // This plugin's version, from its manifest (always shipped with the plugin). A running server

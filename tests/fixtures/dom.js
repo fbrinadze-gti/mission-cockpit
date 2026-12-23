@@ -42,12 +42,14 @@ function now(value) {
 const failed = { then: () => failed, catch: fn => now(fn(new Error('no server'))) };
 
 // events: what the stream's init carries. path: the page's location.pathname.
-// health: false is a host with no cockpit behind it (GitHub Pages).
-function openPage({ events = [], path: pathname = '/', protocol = 'http:', hostname = '127.0.0.1', health = true } = {}) {
+// health: false is a host with no cockpit behind it (GitHub Pages); up() brings one back.
+// key: the saved page key, or null for a browser that never got one.
+function openPage({ events = [], path: pathname = '/', protocol = 'http:', hostname = '127.0.0.1', health = true, key = 'a'.repeat(64) } = {}) {
   const els = {}, $ = id => els[id] || (els[id] = element(id));
   $('gantt-wrap').children.push($('gantt'));
   $('favicon').setAttribute('href', "data:image/svg+xml,%3Csvg%3E%3C/svg%3E");
-  const store = { 'cockpit-key': 'a'.repeat(64) };
+  const store = key ? { 'cockpit-key': key } : {};
+  const timers = [];
   const storage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
   const streams = [], frames = [], intervals = [];
   class EventSource {
@@ -70,14 +72,20 @@ function openPage({ events = [], path: pathname = '/', protocol = 'http:', hostn
     fetch: url => (health ? now({ status: 200, json: () => now(answers[url.split('?')[0]]) }) : failed),
     EventSource, addEventListener() {}, innerWidth: 1600, innerHeight: 900,
     requestAnimationFrame: fn => { frames.push(fn); },
-    setInterval: fn => intervals.push(fn), clearInterval() {}, setTimeout: () => 0, clearTimeout() {}
+    setInterval: fn => intervals.push(fn), clearInterval() {}, setTimeout: (fn, ms) => timers.push({ fn, ms }), clearTimeout() {}
   };
   ctx.window = ctx.self = ctx;
   vm.createContext(ctx);
   for (const f of ['core.js', 'gantt.js', 'page.js']) vm.runInContext(fs.readFileSync(path.join(WEB, f), 'utf8'), ctx, { filename: f });
   const frame = () => frames.splice(0).forEach(fn => fn());
   frame(); // the browser draws the empty page before the stream answers
-  return { $, stream: streams[0], tick() { intervals.forEach(fn => fn()); frame(); } };
+  return {
+    $, timers, get stream() { return streams[0]; },
+    tick() { intervals.forEach(fn => fn()); frame(); },
+    up() { health = true; },
+    // Run the pending timeouts of one length, e.g. the page's retry.
+    fire(ms) { timers.filter(t => t.ms === ms).forEach(t => { timers.splice(timers.indexOf(t), 1); t.fn(); }); frame(); }
+  };
 }
 
 module.exports = { openPage };

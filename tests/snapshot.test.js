@@ -42,6 +42,14 @@ test('snapshot redacts every field', () => {
   assert.equal(ms.tasks[0].agent, 'a1');
 });
 
+test('the team snapshot carries no story', () => {
+  const st = marked();
+  assert.ok(st.story.length > 3, 'there is a story to leak');
+  const json = JSON.stringify(snap(st));
+  assert.equal(/story/i.test(json), false);
+  for (const it of st.story) assert.equal(json.includes(Core.storyText(st, it, OPTS.now)), false, it.kind);
+});
+
 test('scrubber drops paths, URLs, emails, secrets, long tokens and control characters', () => {
   for (const bad of ['C:\\Users\\x', 'see /etc/passwd', 'read https://x.io', 'ping a@b.co', 'sk-proj123', 'use ghp_abc', 'gho_1', 'github_pat_9', 'xoxb-12',
     'AKIAABCDEF', 'eyJhbGciOi', 'abcdefghij0123456789', 'd:/work']) assert.equal(Core.scrub(bad), null, bad);

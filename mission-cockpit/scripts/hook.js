@@ -137,7 +137,7 @@ function normalize(input, mode) {
   }
 
   switch (ev) {
-    case 'SessionStart': return { kind: 'session_start', cwd, branch: gitBranch(cwd), source: input.source };
+    case 'SessionStart': return { kind: 'session_start', cwd, branch: gitBranch(cwd), source: input.source, app: AGENT === 'codex' ? 'codex' : 'claude' };
     case 'UserPromptSubmit': return { kind: 'prompt', text: trunc(redact(input.prompt), 300) };
     case 'PreToolUse':
       if (AGENT_TOOLS.has(name)) return { kind: 'agent_launch', type: ti.subagent_type || 'general-purpose', desc: trunc(ti.description || ti.name, 120), prompt: trunc(redact(ti.prompt), 600), bg: !!ti.run_in_background, agent };

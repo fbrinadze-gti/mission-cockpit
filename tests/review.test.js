@@ -20,7 +20,8 @@ const doc = {
       removeChild(c) { this.children.splice(this.children.indexOf(c), 1); },
       setAttribute(k, v) { attrs[k] = String(v); },
       addEventListener(t, fn) { on[t] = fn; },
-      focus() {}
+      focus() { doc.activeElement = this; },
+      setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
     };
   },
   createTextNode: s => ({ textContent: s, children: [] })
@@ -147,16 +148,131 @@ test('load sends the key only in its header and turns every failure into a sente
   assert.equal(el.textContent, 'git was not found on this computer.');
 });
 
+const CORNER = 'Mission Cockpit \u00b7 github.com/fbrinadze-gti/mission-cockpit';
 test('the recap picture says the title, the numbers that are not null and the repo address, nothing else', () => {
   const said = [];
   const ctx = { measureText: s => ({ width: s.length * 30 }), fillRect() {}, strokeRect() {}, fillText: s => said.push(s) };
   R.draw(ctx, { title: 'Mission 1', tasks: 7, agents: 1, minutes: 42, accuracy: null, cost: 9, project: 'secret' }, 'Passkeys' + RLO);
-  assert.deepEqual(said, ['PasskeysU+202E', '7', 'Tasks', '1', 'Agent', '42', 'Minutes', 'github.com/fbrinadze-gti/mission-cockpit']);
+  assert.deepEqual(said, ['PasskeysU+202E', '7', 'Tasks', '1', 'Agent', '42', 'Minutes', CORNER]);
   said.length = 0;
   R.draw(ctx, { title: 'T', tasks: 0, agents: 0, minutes: 0, accuracy: 91 }, 'long word '.repeat(40));
   assert.equal(said.filter(s => /long|word/.test(s)).length, 2, 'two title lines');
   assert.match(said[1], /\u2026$/);
   assert.ok(said.includes('91%') && said.includes('Estimate accuracy'));
+});
+
+const textarea = el => walk(el).find(e => e.tag === 'textarea');
+function comment(el, cls, text) { click(one(el, cls)); type(textarea(el), text); click(byText(el, 'Add comment')); }
+function opened(onNote) { const el = view(onNote); click(one(el, 'rv-head')); return el; }
+
+test('a redraw with no data yet keeps the comments', () => {
+  const el = opened(() => {});
+  comment(el, 'rv-add', 'kept?');
+  R.render(el, { data: null, onNote() {} });
+  R.render(el, { data: data(), onNote() {} });
+  assert.match(el.textContent, /kept\?/);
+});
+
+test('a half-written comment comes back after clicking another line, or the same one; Cancel drops it', () => {
+  const el = opened(() => {});
+  click(one(el, 'rv-add'));
+  type(textarea(el), 'typed');
+  click(one(el, 'rv-add'));
+  assert.equal(textarea(el).value, 'typed', 'same line again');
+  click(one(el, 'rv-del'));
+  assert.equal(textarea(el).value, '');
+  click(one(el, 'rv-add'));
+  assert.equal(textarea(el).value, 'typed', 'back from another line');
+  click(byText(el, 'Cancel'));
+  click(one(el, 'rv-add'));
+  assert.equal(textarea(el).value, '');
+});
+
+test('while a note is on its way nothing sends again, redrawn or not, and a failure shows in the live view', async () => {
+  const sent = [];
+  let answer;
+  const onNote = text => { sent.push(text); return new Promise(r => { answer = r; }); };
+  const el = opened(onNote);
+  comment(el, 'rv-add', 'once');
+  click(byText(el, 'Send 1 comment'));
+  await tick();
+  comment(el, 'rv-del', 'second');
+  assert.equal(byText(el, 'Send 2 comments').disabled, true);
+  R.render(el, { data: data(), onNote });
+  const again = byText(el, 'Send 2 comments');
+  assert.equal(again.disabled, true);
+  click(again);
+  await tick();
+  assert.equal(sent.length, 1);
+  answer(false);
+  await tick();
+  assert.match(el.textContent, /not sent/);
+  assert.equal(byText(el, 'Send 2 comments').disabled, false);
+});
+
+test('comments on a task that left the changes stay in their own box, to send or remove', async () => {
+  const sent = [];
+  const onNote = (text, key) => { sent.push([text, key]); return Promise.resolve(true); };
+  const el = opened(onNote);
+  comment(el, 'rv-add', 'orphan');
+  click(one(el, 'rv-del'));
+  type(textarea(el), 'never added');
+  const d = data();
+  d.groups.shift();
+  R.render(el, { data: d, onNote });
+  assert.match(el.textContent, /no longer in the changes/);
+  assert.match(el.textContent, /orphan/);
+  assert.match(el.textContent, /never added/);
+  assert.ok(byText(el, 'Remove'));
+  click(byText(el, 'Send 2 comments'));
+  await tick();
+  assert.equal(sent[0][1], '1:2');
+  assert.match(el.textContent, /Note sent/);
+});
+
+test('new data gives the cursor back to the comment being typed, and only then', () => {
+  const el = opened(() => {});
+  click(one(el, 'rv-add'));
+  const before = textarea(el);
+  type(before, 'half written');
+  before.selectionStart = before.selectionEnd = 4;
+  R.render(el, { data: data(), onNote() {} });
+  const after = textarea(el);
+  assert.notEqual(after, before);
+  assert.equal(doc.activeElement, after);
+  assert.deepEqual([after.selectionStart, after.selectionEnd], [4, 4]);
+  doc.activeElement = null;
+  R.render(el, { data: data(), onNote() {} });
+  assert.equal(doc.activeElement, null);
+});
+
+test('paths in the comment list are isolated, and the recap title box holds no hidden characters', () => {
+  const el = opened(() => {});
+  comment(el, 'rv-add', 'x');
+  assert.equal(one(one(el, 'rv-note'), 'rv-name').textContent, 'src/a.js');
+  global.document = doc;
+  doc.body = doc.createElement('body');
+  const make = doc.createElement;
+  doc.createElement = tag => Object.assign(make(tag), { showModal() {}, select() {} });
+  try {
+    const d = R.recapDialog({ title: 'a' + RLO + 'b' + ZW, tasks: 1 });
+    const input = walk(d).find(e => e.tag === 'input');
+    assert.equal(input.value, 'ab');
+    type(input, 'c' + RLO);
+    assert.equal(input.value, 'c');
+  } finally { doc.createElement = make; delete global.document; }
+});
+
+test('the recap uses the singular for 1 and leaves out agents when there are none', () => {
+  const labels = d => R.recapParts(d).stats.map(s => s.label);
+  assert.deepEqual(labels({ tasks: 1, agents: 1, minutes: 1 }), ['Task', 'Agent', 'Minute']);
+  assert.deepEqual(labels({ tasks: 2, agents: 0, minutes: 0 }), ['Tasks', 'Minutes']);
+});
+
+test('the view tells the browser its theme, so scrollbars match', () => {
+  const css = fs.readFileSync(path.join(WEB, 'review.css'), 'utf8');
+  assert.match(css, /\.rv\{[^}]*color-scheme:dark/);
+  assert.match(css, /\[data-theme=light\] \.rv\{color-scheme:light\}/);
 });
 
 test('the page loads the review files and the server and the site serve them', () => {

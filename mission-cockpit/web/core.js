@@ -48,7 +48,8 @@
       openTools: {},       // tool_use_id -> {t, who, agent}: calls started and not yet finished
       doneTools: {},       // tool_use_id -> 1: finished before its start arrived (async hooks race)
       prior: null,         // {agentType: ms, '*': ms}: typical task time from this project's history (#15)
-      finished: []         // tasks completed by the last event: [{agent, ms}], for the server's history
+      finished: [],        // tasks completed by the last event: [{agent, ms}], for the server's history
+      plan: null           // {version, decision, t}: the latest plan; its text is only on the server (plans.js)
     };
   }
 
@@ -361,8 +362,9 @@
   // Every event kind the server takes from the hook or the page; it refuses anything else. A stored
   // log also holds 'prior', which only the server records (#15).
   var KINDS = ['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
-    'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start'];
-  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, prior: 1 };
+    'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start', 'plan'];
+  var PLAN_DECISIONS = { shown: 'Claude showed plan version ', approved: 'You approved plan version ', sentback: 'You sent back plan version ' };
+  var PASSIVE = { stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, prior: 1, plan: 1 };
   var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
 
   function apply(st, ev) {
@@ -525,6 +527,11 @@
         for (var w in st.openTools) if (!asking || st.openTools[w].t >= asking.t) asking = st.openTools[w];
         st.waiting = { t: t, text: ev.text || 'Claude needs your input', agent: ev.agent || (asking && asking.agent) || null };
         pushLog(st, t, 'main', 'warn', 'WAITING ON YOU — ' + trunc(st.waiting.text, 120));
+        break;
+      }
+      case 'plan': {
+        st.plan = { version: ev.version, decision: ev.decision, t: t };
+        pushLog(st, t, ev.decision === 'shown' ? 'main' : 'user', 'sys', PLAN_DECISIONS[ev.decision] + ev.version);
         break;
       }
       case 'compact': {
@@ -1366,6 +1373,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { stateView: stateView, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, storyText: storyText, storyGroups: storyGroups, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { stateView: stateView, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, storyText: storyText, storyGroups: storyGroups, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, recap: recap, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
 });

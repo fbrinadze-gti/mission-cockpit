@@ -10,6 +10,7 @@
 //   POST /api/pair/start, GET /api/pair   page key: get a code, then (once, for its ticket) the sending key
 //   POST /api/pair/confirm       token: cli.js pair <code>
 //   POST /api/ask, /api/notes/wait   token: ask.js waits here for an answer or a note; held open
+//   GET  /api/s/:id/plans        the session's plan versions, [{version, text}]; the sending key only
 //   POST /api/open[/:id][?force=1] open the page in the browser (cli.js); only with active work unless forced
 //   POST /api/shutdown           stop the server
 //   GET  /, /s/:id               the cockpit page
@@ -24,6 +25,7 @@ const cfg = require('./config');
 const Core = require('../web/core.js');
 const History = require('./history');
 const Sessions = require('./sessions');
+const Plans = require('./plans');
 const Team = require('./team');
 const Replies = require('./replies');
 const Gitremote = require('./gitremote');
@@ -190,6 +192,9 @@ async function sendRoute(req, res, p) {
     if (typeof b.sid !== 'string' || !findSession(b.sid)) return json(res, 404, { ok: false, error: 'no such session' });
     return json(res, 200, { ok: true, id: replies.addNote(b) });
   }
+  const m = req.method === 'GET' && /^\/api\/s\/([^/]+)\/plans$/.exec(p);
+  const s = m && findSession(decodeURIComponent(m[1]));
+  if (s) return json(res, 200, Plans.list(s.id));
   return json(res, 404, {});
 }
 
@@ -248,7 +253,7 @@ function serveFile(res, file, type, headers) {
 const PAGE_HEADERS = { 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'" };
 const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port, cfg.remoteHost);
 // Scripts the page loads, served by basename from this fixed list so nothing else reaches the disk (v1.7.0).
-const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8']]);
+const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8'], ['plan.js', 'text/javascript; charset=utf-8']]);
 
 const server = http.createServer(async (req, res) => {
   // DNS rebinding guard: a hostile site whose domain now resolves to 127.0.0.1 is same-origin

@@ -12,7 +12,7 @@ A live page for Claude Code or Codex, on your machine. It opens when your agent 
 claude plugin install mission-cockpit --marketplace fbrinadze-gti/mission-cockpit
 ```
 
-Run it in your terminal, then start Claude Code. Needs Node 18+. [Older Claude Code, or Codex](#install).
+Run it in your terminal (Claude Code 2.1.292 or later), then start Claude Code. Needs Node 18+. [Older Claude Code, or Codex](#install).
 
 With no settings changed, the cockpit makes no outside requests.
 
@@ -46,9 +46,9 @@ These work with Claude Code. Your terminal keeps working: every prompt can still
 - **Questions and plans.** When Claude asks a question or shows a plan, answer it, approve it or send it back with a comment. Each card also has "Answer in the terminal". Shell permissions are never allowed or denied from the page.
 - **Notes.** Send a note to a session, even an idle one. It shows Queued, Sent, then Picked up.
 - **Story.** The mission told in plain sentences, with the raw log one switch away.
-- **Review by task.** Every changed file under the task that changed it.
+- **Review by task.** Every changed file appears under its task, marked shared when several tasks edited it, or under "Not tied to a task".
 - **Findings.** `cli.js findings <file|->` puts CI or linter results on the task that last edited each file.
-- **Phone.** Off by default. Name one extra host in `remoteHost` (for `tailscale serve`) and pair the phone like any page.
+- **Phone.** Off by default. Name one extra host in `remoteHost` (for `tailscale serve`) and pair the phone like any page. A paired phone can also answer, and then receives question, plan and diff text.
 - **Recap image.** Title, tasks, agents, time and forecast accuracy. No file names, prompts or cost.
 
 To send anything, pair the page once: it shows a six-digit code, and you run `cli.js pair <code>` in a terminal.
@@ -228,6 +228,7 @@ flowchart LR
 | `scripts/team.js` | The opt-in publisher: builds the allowlisted summary, signs it and posts it to your team's board. Does nothing unless the `team` setting is present. |
 | `scripts/board.js` | The team board server, started with `cli.js team-board serve`. |
 | `web/core.js` | One reducer that turns events into state, plus the function that builds the team summary. The server and the page both run it, so they always agree. |
+| `web/page.js` | The cockpit page's script, moved out of `index.html`. |
 | `web/gantt.js` | The Flight Plan renderer (TASKS and AGENTS views), shared by the cockpit page and the team board page. |
 | `web/board.html`, `board.css`, `board-page.js` | The team board page. |
 | `skills/cockpit` | Teaches Claude to plan in tasks, wire dependencies, keep status honest and tag sub-agents with task numbers, and what the loop note means. It also adds `/cockpit` (open, status, demo, stop, summary). |
@@ -290,7 +291,7 @@ These come only from your user-level `config.json`, never from environment varia
 
 Settings are read when the cockpit server starts. After changing them, run `cli.js stop`; the next event starts it again.
 
-**Phone access** is off unless you set `"remoteHost"` in `config.json` to the one extra host name the server should accept. The server still listens only on `127.0.0.1`; something like `tailscale serve` has to forward to it.
+**Phone access** is off unless you set `"remoteHost"` in `config.json` to the one extra host name the server should accept. The server still listens only on `127.0.0.1`; something like `tailscale serve` has to forward to it. A phone you pair can also answer, and then receives question, plan and diff text.
 
 Commands: `/cockpit` inside Claude Code (for example `/cockpit doctor`; the full name is `/mission-cockpit:cockpit`, for when another plugin also has a `cockpit` skill), or `node mission-cockpit/scripts/cli.js open | status | demo | stop | summary | wait | pair | findings | mcp | doctor | team-board`. `doctor [--fix] [--json]` checks Node, the cockpit folder, `config.json`, settings, the server, the token, saved sessions and recent hook events, and `--fix` repairs what it safely can; a plain run changes nothing. With no active work, `open` prints the URL instead of opening the browser; add `--force` to open it anyway. `summary [sessionId] [--mission N]` prints a mission as Markdown for a PR body (default: the newest session in the current folder, its current mission), the same text as the **COPY SUMMARY** button. `team-board` is for the person who hosts a team board; see [docs/team-board.md](docs/team-board.md).
 
@@ -298,7 +299,7 @@ Commands: `/cockpit` inside Claude Code (for example `/cockpit doctor`; the full
 
 ## Team board (opt-in)
 
-By default Mission Cockpit is for you alone. The team board is the one feature that sends anything off your machine, and it is off until you set `team` in `config.json` (see [Settings](#settings)).
+By default Mission Cockpit is for you alone. Two features send anything off your machine, the team board and phone access (`remoteHost`), and both are off by default. The team board is off until you set `team` in `config.json` (see [Settings](#settings)).
 
 **What it is.** One teammate runs a small board server anywhere the whole team can reach: a cloud VM, an internal server, or a laptop behind Cloudflare Tunnel or Tailscale Funnel. Each member's cockpit posts a short summary to it. Project managers, product owners, executives and QA open the board from a share link, read-only, with nothing to install. The board shows projects first: one card per project with who is on it, their missions, progress and ETA. When 2 or more people are active on the same project it shows an amber callout, and a red one when they are on the same branch too. Click a person to see their mission's Flight Plan, read-only. It keeps the current state in memory only: no history, no accounts.
 
@@ -319,7 +320,7 @@ By default Mission Cockpit is for you alone. The team board is the one feature t
 
 ## Privacy and safety
 
-- **Nothing leaves the machine unless you turn on a feature that says it will.** Two features do, and both are off by default: the [team board](#team-board-opt-in), and phone access (`remoteHost`), which lets your phone read the page through a forwarder you run. With no `team` setting the cockpit makes no outbound request. The local server binds to `127.0.0.1`.
+- **Nothing leaves the machine unless you turn on a feature that says it will.** Two features do, and both are off by default: the [team board](#team-board-opt-in), and phone access (`remoteHost`), which lets your phone read the page through a forwarder you run. A paired phone can also answer, and then receives question, plan and diff text. With no `team` setting the cockpit makes no outbound request. The local server binds to `127.0.0.1`.
 - **Sending needs a second key.** Answers, plan decisions and notes need a sending key that a page gets only after you type its code into `cli.js pair` in a terminal. It guards against leaked links and other sites, not against your coding agent, which runs as you. That is why shell permissions stay in the terminal. See [SECURITY.md](SECURITY.md).
 - **The team board shares an allowlist, and only when you turn it on.** The list is under [Team board](#team-board-opt-in). Posts are signed with a key that is yours alone, travel over HTTPS (plain HTTP only to a loopback address), and never follow redirects. Your cockpit always shows when it is sharing.
 - **Only the plugin can post events.** Each event carries a random token that the server writes to `~/.claude/cockpit/token`, a file only your user can read. Reading the cockpit needs a key too: the page gets a read-only page key (derived from the token, never the token itself) in the `#k=` part of the link the cockpit opens, keeps it in the browser, and the `/api/sessions` and stream routes refuse requests without it. A web page can't send either one, or any custom header, to another site. Requests addressed to any host other than `127.0.0.1` or `localhost` are refused, which blocks DNS-rebinding pages, and events of unknown kinds are dropped.
@@ -328,7 +329,7 @@ By default Mission Cockpit is for you alone. The team board is the one feature t
 - **Bounded.** It keeps 14 days of sessions and stops itself after 8 quiet hours with no cockpit page open.
 - **Duration history, durations only.** To give a new session a sensible first ETA, `~/.claude/cockpit/history.json` keeps one line per finished task: the day, the project folder's name with a short hash of its path (so two repos with the same folder name don't mix), the agent type and how long it took. No task names, prompts, file paths or session ids. Tasks open longer than 12 hours aren't recorded. 90 days and 5,000 lines at most; `"history": false` in `config.json` turns it off.
 - **AGENTS view and unpaired agents.** A sub-agent the cockpit couldn't pair with its launch has its tool calls left out, so its lane can show less busy time than it had.
-- **Fail-safe.** If anything goes wrong, the hooks exit quietly and Claude carries on. Hooks give Claude only the loop note, your notes and your answers from the page. None of them blocks a tool call.
+- **Fail-safe.** If anything goes wrong, the hooks exit quietly and Claude carries on. Hooks give Claude only the loop note, your notes and your answers from the page. Apart from a plan you send back, none of them blocks a tool call.
 
 ## FAQ
 

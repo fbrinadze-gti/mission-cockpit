@@ -5,7 +5,7 @@ See what your agents are doing, and answer them without leaving the page.
 A live local page for Claude Code and Codex. When your agent starts building something, your browser opens a cockpit for that session that shows:
 
 - **Answer from the page** (Claude Code): answer questions, approve a plan or send it back, and send notes, after pairing the page with `cli.js pair <code>`. Shell permissions stay in the terminal.
-- **Story and review**: the mission in plain sentences, changed files listed by task, CI or linter findings on the task that edited the file, and a recap image with no file names, prompts or cost.
+- **Story and review**: the mission in plain sentences, every changed file under its task (marked shared when several tasks edited it) or under "Not tied to a task", CI or linter findings on the task that edited the file, and a recap image with no file names, prompts or cost.
 - **Flight plan**: a Gantt chart of every task on a live timeline, with dependency arrows, a NOW line, forecast bars for work not started, and blocked tasks outlined in red. The critical path is outlined in cyan, with an ETA in the header. Hover a task to light up everything upstream and downstream of it; click it to see the files it read and edited.
 - **Crew**: the main agent and every sub-agent, the task each one is on, run time, last action, and tokens and cost.
 - **Comms**: a live feed of prompts, task changes, agent launches and tool calls.
@@ -35,7 +35,7 @@ Full docs (including how it works), screenshots and a live demo: https://github.
 
 ## What it runs
 
-- **Hooks** run `node scripts/hook.js` on session, prompt, task, agent and tool events, and `scripts/ask.js` beside question and plan prompts.
+- **Hooks** run `node scripts/hook.js` on session, prompt, task, agent and tool events, and `scripts/ask.js` beside question and plan prompts. A background notes waiter (`ask.js --notes`) also starts on `SessionStart` and `Stop`, and exits at once unless a page was ever paired on this machine.
 - **A local server** (`scripts/server.js`) starts when needed, listens on `127.0.0.1:47777` and stops after 8 quiet hours.
 - **Your browser** is opened on the first task of a feature (`COCKPIT_OPEN=never` turns that off).
 - **Files** are written under `~/.claude/cockpit/`: the access token, session logs, plan versions and duration history.
@@ -53,7 +53,7 @@ Environment variables, or `~/.claude/cockpit/config.json` (`{"open":"session","p
 | `COCKPIT_DISABLE=1` | turn the hooks off for this session |
 | `COCKPIT_SUMMARY_FOOTER=0` | drop the "Tracked with Mission Cockpit" line from PR summaries |
 
-`"remoteHost"` in `config.json` (off by default) names one extra host the server accepts, for phone access through something like `tailscale serve`.
+`"remoteHost"` in `config.json` (off by default) names one extra host the server accepts, for phone access through something like `tailscale serve`. A phone you pair can also answer, and then receives question, plan and diff text.
 
 In `config.json` only: `"history": false` turns off the local duration history behind the first ETA, and `"historyDays"` (default 90) sets how long it's kept. In `config.json`: `"loop": {"edits": 6, "editMinutes": 10, "fails": 3, "repeats": 4}` (the defaults shown). Budgets were removed in 1.8.0; an old `budget` key or `COCKPIT_BUDGET_*` variable is ignored. Settings are read when the server starts: run `cli.js stop` after changing them.
 
@@ -67,7 +67,7 @@ In `config.json` only: `"history": false` turns off the local duration history b
 
 ## Privacy and safety
 
-Nothing leaves the machine unless you turn on a feature that says it will. Two do, both off by default: the team board and phone access. Without them the server binds to 127.0.0.1, only accepts events carrying its token, and needs a separate sending key (given after `cli.js pair`) for anything the page sends and for question, plan and diff text, only serves its session list and streams to a page that holds the read-only page key from the link the cockpit opens (the token persists across restarts; a web page can't send either), masks obvious secrets in shell commands, keeps 14 days of history and stops after 8 quiet hours, and makes no outbound request.
+Nothing leaves the machine unless you turn on a feature that says it will. Two do, both off by default: the team board and phone access (a paired phone can also answer, and then receives question, plan and diff text). Without them the server binds to 127.0.0.1, only accepts events carrying its token, and needs a separate sending key (given after `cli.js pair`) for anything the page sends and for question, plan and diff text, only serves its session list and streams to a page that holds the read-only page key from the link the cockpit opens (the token persists across restarts; a web page can't send either), masks obvious secrets in shell commands, keeps 14 days of history and stops after 8 quiet hours, and makes no outbound request.
 
 With the team board on, per session the board gets the project id (git remote, or folder name; with `shareLabels: false` and no remote, a `local:` hash instead of the folder name), the branch name (only when labels are shared) with a branch hash, the status and the last activity time. Per mission it gets the label (the first 80 characters of the prompt that started it, scrubbed), task subjects, statuses, times, dependencies, counts, the ETA, tokens and cost, and agent types. It never gets agent descriptions, tool calls, commands, file paths, your working folder, session ids or the activity log. Anyone with the board's view link can see when you are working. The cockpit footer shows **Sharing with** the board's host name and the last result while it is on. See the repository's `docs/team-board.md`.
 

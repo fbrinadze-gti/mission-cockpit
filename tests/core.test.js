@@ -1178,6 +1178,10 @@ test('main\'s Bash prompt with a background agent working stays until main moves
   Core.apply(st, Object.assign({ t: 9000 }, done('m1')));
   assert.equal(st.waiting, null);
 });
+test('a new user prompt clears a sub-agent\'s waiting too', () => {
+  const st = run([...launch('a1'), begin('s1', 'a1'), ask, { kind: 'prompt', text: 'go on' }]);
+  assert.equal(st.waiting, null);
+});
 test('with two agents, the one that asked clears the prompt', () => {
   const st = run([...launch('a1'), ...launch('a2'), begin('s1', 'a1'), begin('s2', 'a2'), ask, done('s1', 'a1')]);
   assert.equal(st.waiting.agent, 'a2');
@@ -1187,4 +1191,14 @@ test('with two agents, the one that asked clears the prompt', () => {
 test('a stopped agent\'s unfinished call does not claim a later prompt', () => {
   const st = run([begin('s1', 'unpaired'), { kind: 'agent_stop', agent_id: 'unpaired' }, ask]);
   assert.equal(st.waiting.agent, null);
+});
+
+test('the recap of an earlier unfinished mission ends at its own last task event', () => {
+  const st = Core.createState(), at = (min, ev) => Core.apply(st, Object.assign({ t: 1000 + min * 60000 }, ev));
+  at(0, task('1', 'One')); at(0, task('2', 'Two'));
+  at(1, status('1', 'completed')); at(2, status('2', 'completed'));
+  at(60, task('3', 'Next'));
+  at(61, status('2', 'pending'));
+  assert.equal(st.mission, 2);
+  assert.equal(Core.recap(st, 1).minutes, 2, 'not the hour until the next mission began');
 });

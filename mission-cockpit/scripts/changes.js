@@ -26,17 +26,17 @@ function gitEnv() {
   // inherited from whatever started the server, these would point git somewhere else or name a program
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_EXTERNAL_DIFF', 'GIT_DIFF_OPTS']) delete env[k];
   // a partial clone would fetch a missing object, through whatever transport its config names
-  return Object.assign(env, { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' });
+  return Object.assign(env, { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_NO_REPLACE_OBJECTS: '1' }); // a replace ref would swap the starting commit
 }
 
 // deadline: one for the whole read, not one per command.
-function run(git, cwd, args, deadline, ok = [], input, encoding = 'utf8') {
+function run(git, cwd, args, deadline, ok = [], input, encoding = 'utf8', maxBuffer = CAP) {
   return new Promise((resolve, reject) => {
     const slow = () => fail('git took more than 10 seconds, so the changes were not read.');
     const timeout = deadline - Date.now();
     if (timeout <= 0) return reject(slow());
     const child = execFile(git, ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=', ...args],
-      { cwd, env: gitEnv(), timeout, maxBuffer: CAP, windowsHide: true, encoding }, (e, out) => {
+      { cwd, env: gitEnv(), timeout, maxBuffer, windowsHide: true, encoding }, (e, out) => {
         if (!e || ok.includes(e.code)) return resolve(out);
         if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return reject(fail('The changes are over 2 MB, too large to show here.'));
         if (e.killed) return reject(slow());
@@ -94,7 +94,7 @@ async function hideFiltered(git, root, head, files, names, deadline) {
   const out = await run(git, root, ['check-attr', '-z', '--stdin', 'filter'], deadline, [], files.map(f => f.file + '\0').join(''));
   const parts = out.split('\0'), attr = new Map();
   for (let i = 0; i + 2 < parts.length; i += 3) attr.set(parts[i], parts[i + 2]);
-  const lfs = await lfsPointers(git, root, head, files.filter(f => f.status !== 'added').map(f => f.file), deadline);
+  const lfs = await lfsPointers(git, root, head, files.filter(f => f.status !== 'added' && attr.get(f.file) === 'lfs').map(f => f.file), deadline);
   for (const f of files) {
     if (!lfs.has(f.file) && !names.has(attr.get(f.file))) continue;
     f.hunks = [];
@@ -180,11 +180,16 @@ async function read(cwd, head) {
     '--src-prefix=a/', '--dst-prefix=b/', head, '--'], deadline);
   const list = parse(patch);
   await hideFiltered(git, root, head, list, off.names, deadline);
+  // assume-unchanged (a lower-case tag) and skip-worktree (S) files are never compared: say how many.
+  // Every tracked file is listed, so this gets more room than a diff.
+  const ignored = (await run(git, root, ['ls-files', '-v', '-z'], deadline, [], undefined, 'utf8', 32 * CAP)).split('\0').filter(l => /^[a-zS] /.test(l)).length;
   const others = (await run(git, root, ['ls-files', '-z', '--others', '--exclude-standard'], deadline)).split('\0').filter(Boolean);
   const budget = { left: CAP - Buffer.byteLength(patch) }, realRoot = await fs.promises.realpath(root);
   let n = 0;
   for (; n < others.length && n < MAX_NEW && Date.now() < deadline; n++) list.push(await untracked(root, realRoot, others[n], budget));
-  if (n < others.length) list.note = 'Only ' + n + ' of ' + others.length + ' new files are listed.';
+  const note = [ignored && 'git was told to ignore changes in ' + ignored + (ignored === 1 ? ' file.' : ' files.'),
+    n < others.length && 'Only ' + n + ' of ' + others.length + ' new files are listed.'].filter(Boolean).join(' ');
+  if (note) list.note = note;
   return Object.assign(list, { root, base });
 }
 

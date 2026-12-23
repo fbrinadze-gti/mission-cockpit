@@ -126,17 +126,20 @@ test('a filter name that is not plain ASCII refuses the read, whatever bytes it 
 
 test('only a stored LFS pointer is called Git LFS', async t => {
   globalConfig(t, ''); // an installed git-lfs would turn these into real pointers at git add
-  const { d, head } = repo({ '.gitattributes': '*.js filter=lfs\n', 'code.js': 'safe()\n', 'data.js': POINTER, 'gone.bin': POINTER,
+  const { d, head } = repo({ '.gitattributes': '*.js filter=lfs\n*.bin filter=lfs\n', 'plain.py': POINTER, 'code.js': 'safe()\n', 'data.js': POINTER, 'gone.bin': POINTER,
     'img.bin': POINTER.replace('size 4', 'size 9'), 'note.txt': 'version https://git-lfs.github.com/spec/ is where the format lives\n' });
   write(d, 'code.js', 'version https://git-lfs.github.com/spec/v1\nevil()\n');
   write(d, 'data.js', 'real data\n');
   write(d, 'img.bin', 'a\0b'); // binary now: the patch has no lines to tell by
   write(d, 'note.txt', 'changed\n');
+  write(d, 'plain.py', 'import os\n'); // looks stored as a pointer, but nothing says it is LFS
   fs.rmSync(path.join(d, 'gone.bin'));
   const by = Object.fromEntries((await Changes.read(d, head)).map(f => [f.file, f]));
   assert.deepEqual(by['code.js'].hunks[0].lines, ['-safe()', '+version https://git-lfs.github.com/spec/v1', '+evil()']);
   assert.equal(by['code.js'].reason, undefined);
   assert.equal(by['note.txt'].reason, undefined);
+  assert.equal(by['plain.py'].reason, undefined);
+  assert.ok(by['plain.py'].hunks[0].lines.includes('+import os'));
   for (const f of ['data.js', 'gone.bin', 'img.bin']) {
     assert.deepEqual([by[f].hunks, by[f].reason, by[f].binary], [[], 'Stored with Git LFS; contents not shown', undefined], f);
   }
@@ -176,6 +179,25 @@ test('a blank context line survives diff.suppressBlankEmpty', async () => {
   git(d, 'config', 'diff.suppressBlankEmpty', 'true');
   write(d, 'a.txt', 'a\n\nB\n');
   assert.deepEqual((await Changes.read(d, head))[0].hunks[0].lines, [' a', ' ', '-b', '+B']);
+});
+
+test('a replace ref cannot stand in for the starting commit', async () => {
+  const { d, head } = repo();
+  write(d, 'a.txt', 'evil\n'); git(d, 'commit', '-qam', 'e');
+  git(d, 'replace', head, git(d, 'rev-parse', 'HEAD'));
+  assert.deepEqual((await Changes.read(d, head)).map(f => f.file), ['a.txt']);
+});
+
+test('files git was told to ignore are counted in the note', async () => {
+  const { d, head } = repo({ 'a.txt': '1\n', 'b.txt': '1\n', 'c.txt': '1\n' });
+  assert.equal((await Changes.read(d, head)).note, undefined);
+  git(d, 'update-index', '--assume-unchanged', 'a.txt');
+  assert.equal((await Changes.read(d, head)).note, 'git was told to ignore changes in 1 file.');
+  git(d, 'update-index', '--skip-worktree', 'b.txt');
+  write(d, 'a.txt', 'evil\n'); write(d, 'b.txt', 'evil\n');
+  for (let i = 0; i < 501; i++) write(d, 'm/' + i, '');
+  const list = await Changes.read(d, head);
+  assert.match(list.note, /^git was told to ignore changes in 2 files\. Only \d+ of 501 new files are listed\.$/); // a loaded machine may reach the deadline before 500
 });
 
 test('only 500 new files are listed, and the answer says so', async () => {
@@ -309,6 +331,28 @@ test('session_start carries the project folder, so a hook run from a subfolder s
     clearTimeout(s.saveTimer);
     assert.equal(s.state.meta.headCwd, d);
     assert.deepEqual(names(Core.changesByTask(s.state, [{ file: 'sub/x.js' }], { root: d, base: '' })), [['1', ['sub/x.js']]]);
+  } finally { if (was === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = was; }
+});
+
+test('a session in another checkout than the project folder is compared with its own', () => {
+  const { d, head: main } = repo({ 'src/a.js': '1\n' });
+  const wt = path.join(d, '.claude', 'worktrees', 'n');
+  git(d, 'worktree', 'add', '-q', '-b', 'feat', wt);
+  write(wt, 'w.txt', 'w'); git(wt, 'add', '-A'); git(wt, 'commit', '-qm', 'w');
+  const head = git(wt, 'rev-parse', 'HEAD');
+  const was = process.env.CLAUDE_PROJECT_DIR;
+  process.env.CLAUDE_PROJECT_DIR = d; // the desktop app names the main checkout
+  try {
+    for (const cwd of [wt, path.join(wt, 'src')]) {
+      const ev = start(cwd);
+      assert.deepEqual([ev.root, ev.head, ev.branch], [wt, head, 'feat']);
+    }
+    const edited = normalize({ hook_event_name: 'PostToolUse', cwd: wt, tool_name: 'Edit', tool_input: { file_path: path.join(wt, 'src', 'a.js') } }, 'activity');
+    const st = session([start(wt), task('1', 'A'), status('1', 'in_progress'), edited]);
+    assert.deepEqual(names(Core.changesByTask(st, [{ file: 'src/a.js' }], { root: wt, base: '' })), [['1', ['src/a.js']]]);
+    assert.deepEqual([start(path.join(d, 'src')).root, start(path.join(d, 'src')).head], [d, main], 'a subfolder is the same checkout');
+    const out = tmp(); // cwd outside any checkout: the project folder still counts
+    assert.deepEqual([start(out).root, start(out).head], [d, main]);
   } finally { if (was === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = was; }
 });
 

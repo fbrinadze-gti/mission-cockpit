@@ -949,7 +949,7 @@
     });
     st.story.forEach(function (it) {
       if (by[it.task]) by[it.task].items.push(it);
-      else if (it.mission === m) rest.push(it);
+      else if ((it.mission || 1) === (m || 1)) rest.push(it); // 0: before the first task, which starts mission 1
     });
     if (rest.length) out.push({ task: null, title: 'Not tied to a task', state: null, ms: null, items: rest });
     return out;

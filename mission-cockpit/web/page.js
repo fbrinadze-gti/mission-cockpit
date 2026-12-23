@@ -20,6 +20,10 @@ function now() { return Date.now(); }
 var pad = Core.pad, dur = Core.dur, compact = Core.compact, money = Core.fmtCost, esc = Core.esc, clockStr = Core.clockStr, hhmmss = Core.hhmmss;
 // Rewrite an element only when its HTML changes, so a hover or a click on it isn't lost mid-render.
 function put(el, html) { if (el._html !== html) { el._html = html; el.innerHTML = html; } }
+var clockFmt = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+function clockTime(t) { return clockFmt.format(t); } // "4:58 PM", as this browser writes it
+// A button that shows and hides another element.
+function setOpen(btn, el, open) { btn.setAttribute('aria-expanded', String(open)); el.hidden = !open; }
 function ago(t) { var s = (now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; }
 function usageTxt(u) { return u ? ' · ' + compact(u.tokens) + (u.cost != null ? ' · ' + money(u.cost) : '') : ''; }
 var shortType = Gantt.shortType, sdur = Gantt.sdur;
@@ -42,18 +46,22 @@ function setFavicon(state) {
 }
 
 /* ---------- header, missions, kpis ---------- */
+var STATUS = { active: 'Active', idle: 'Idle', ended: 'Ended', waiting: 'Waiting on you' };
 function renderTop() {
   var m = st.missions[curMission() - 1];
   $('mission-name').textContent = m ? m.label : (st.meta.label || 'Awaiting flight plan…');
   $('mission-name').title = m ? m.label : '';
   $('project').textContent = st.meta.project || '—';
   $('branch').textContent = st.meta.branch || '—';
-  var status = shownStatus = Core.statusAt(st, now()), s = $('status'); s.className = status;
-  s.textContent = status === 'waiting' ? 'WAITING ON YOU' : demo && status === 'active' ? (demo === 'replay' ? 'REPLAY' : 'DEMO') : (status || '—').toUpperCase();
+  var status = shownStatus = Core.statusAt(st, now()), s = $('status');
+  s.className = 'num ' + status;
+  s.textContent = demo && status === 'active' ? (demo === 'replay' ? 'Replay' : 'Demo') : STATUS[status] || '—';
   renderNotice();
   var w = $('waiting');
-  if (st.waiting) { w.style.display = 'block'; w.innerHTML = '<b>⚠ WAITING ON YOU</b>' + esc(st.waiting.text) + ' · ' + dur(now() - st.waiting.t) + ' — answer in Claude Code'; }
-  else w.style.display = 'none';
+  // The text is an alert, so it is written once; its age ticks outside it.
+  if (st.waiting) { w.style.display = 'flex'; put($('waiting-text'), '<b>Waiting on you</b>' + esc(st.waiting.text)); $('waiting-age').textContent = 'For ' + dur(now() - st.waiting.t) + '. Answer in Claude Code'; }
+  else { w.style.display = 'none'; put($('waiting-text'), ''); }
+  $('menu-btn').hidden = $('picker-cell').style.display === 'none';
   setFavicon(Core.iconState(st));
   renderNotify();
   document.title = (st.waiting ? '⚠ Waiting · ' : '') + 'Mission Cockpit';
@@ -84,14 +92,16 @@ function renderTop() {
   $('k-total').textContent = k.total; $('k-done').textContent = k.done; $('k-run').textContent = k.running;
   $('k-blocked').textContent = k.blocked; $('k-queued').textContent = k.queued; $('k-agents').textContent = k.agentsActive;
   $('k-tools').textContent = k.tools; $('k-files').textContent = k.files; $('k-stalled').textContent = k.stalled;
+  $('done-of').textContent = k.total ? k.done + ' of ' + k.total : '—';
   var u = k.usage;
+  $('cost').textContent = !u ? '—' : u.cost != null ? money(u.cost) : compact(u.tokens) + ' tokens';
   put($('k-usage'), !u ? '—' : u.cost != null ? esc(money(u.cost)) + '<span class="sub">' + esc(compact(u.tokens)) + ' tok</span>' : esc(compact(u.tokens)) + '<span class="sub">' + (st.usage && st.usage.unpriced ? 'tok · cost ?' : 'tok') + '</span>');
   $('k-usage').title = u && u.cost == null && st.usage && st.usage.unpriced ? 'No price for: ' + st.usage.unpriced.join(', ') : '';
   ['k-total', 'k-done', 'k-run', 'k-queued', 'k-blocked', 'k-stalled', 'k-agents', 'k-tools', 'k-files'].forEach(function (id) {
     $(id).parentNode.classList.toggle('zero', $(id).textContent === '0');
   });
   var T = Math.max(1, k.total);
-  put($('progress'), '<i style="width:' + (k.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (k.running / T * 100) + '%;background:var(--amber)"></i><i style="width:' + (k.blocked / T * 100) + '%;background:var(--red);opacity:.6"></i>');
+  put($('progress'), '<i style="width:' + (k.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (k.running / T * 100) + '%;background:var(--cyan)"></i>');
 }
 function renderClock() {
   var m = st.missions[curMission() - 1];
@@ -103,21 +113,31 @@ $('missions').addEventListener('click', function (e) {
   var b = e.target.closest('button.tab'); if (!b) return;
   var n = +b.getAttribute('data-m'); sel = n || null; dirty = true;
 });
+$('nums-btn').addEventListener('click', function () { setOpen(this, $('kpis'), $('kpis').hidden); });
+$('menu-btn').addEventListener('click', function () { this.setAttribute('aria-expanded', String($('top').classList.toggle('menu'))); });
+// To the row Claude is waiting in; one that belongs to no task waits in the Mission row.
+$('waiting-go').addEventListener('click', function () {
+  sel = null; if (view !== 'tasks') setView('tasks');
+  renderAll();
+  var b = $('rows').querySelector('.s-needs button'); if (!b) return;
+  b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'center' });
+});
 $('missions').addEventListener('change', function (e) { sel = +e.target.value || null; dirty = true; });
 
 /* ---------- gantt ---------- */
 var lastSch = null;
 
 // Only the kinds the current view shows (D10).
-var LEGEND = [['done', 'background:var(--green)', 'done'], ['inflight', 'background:var(--amber)', 'in flight'],
-  ['blocked', 'background:transparent;border:1px solid var(--red)', 'blocked'], ['forecast', 'background:transparent;border:1px dashed var(--dim)', 'forecast'],
-  ['ghost', 'background:transparent;border:1px dashed var(--ink)', 'planned'], ['critical', 'background:var(--cyan);height:2px;vertical-align:2px', 'critical path'],
+var LEGEND = [['done', 'background:var(--green)', 'done'], ['work', 'background:var(--cyan)', 'working'], ['inflight', 'background:var(--cyan)', 'working'],
+  ['needs', 'background:var(--amber)', 'needs you'], ['stuck', 'background:var(--red)', 'stuck'], ['forecast', 'background:transparent;border:1px dashed var(--dim)', 'forecast'],
+  ['ghost', 'background:transparent;border:1px dashed var(--ink)', 'planned'], ['critical', 'background:var(--cyan);height:2px;vertical-align:3px', 'critical path'],
   ['busy', 'background:var(--ink)', 'busy'], ['idle', 'background:repeating-linear-gradient(45deg,var(--line2) 0 2px,transparent 2px 4px)', 'idle'],
-  ['err', 'background:var(--red)', 'failure'], ['loop', 'background:var(--amber);border-radius:50%', 'looping'],
-  ['compact', 'background:var(--violet)', 'compacted']];
+  ['err', 'background:var(--red);width:9px;clip-path:polygon(0 0,100% 0,50% 100%)', 'failure'], ['loop', 'background:var(--amber);width:9px;border-radius:50%', 'looping'],
+  ['compact', 'background:var(--violet);width:9px;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)', 'compacted']];
 function renderLegend(kinds) {
   put($('legend'), LEGEND.filter(function (x) { return kinds[x[0]]; }).map(function (x) { return '<span><i style="' + x[1] + '"></i>' + x[2] + '</span>'; }).join(''));
 }
+var truth = null;            // the recording at full length, while REPLAY plays it
 // Plan vs. actual; REPLAY passes the recording so the verdict uses its real times (gantt.js).
 function pvaFor(m) { return Gantt.pvaFor(st, m, demo === 'replay' ? truth : null); }
 var BASIS = { median: 'median of this session\'s tasks', prior: 'history for this project', elapsed: 'half the elapsed time' };
@@ -132,10 +152,10 @@ var view = 'tasks';
 try { if (localStorage.getItem('cockpit-view') === 'agents') view = 'agents'; } catch (e) {}
 function setView(v) {
   view = v; try { localStorage.setItem('cockpit-view', v); } catch (e) {}
-  document.querySelectorAll('.vsw .btn').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === v)); });
+  document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === v)); });
   unpin(); hover = null; dirty = true;
 }
-document.querySelectorAll('.vsw .btn').forEach(function (b) {
+document.querySelectorAll('[data-view]').forEach(function (b) {
   b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === view));
   b.addEventListener('click', function (e) { e.stopPropagation(); setView(b.getAttribute('data-view')); });
 });
@@ -161,7 +181,8 @@ function tipFor(key, full) {
 }
 function renderLanes() {
   var wrap = $('gantt-wrap'), svg = $('gantt'), t = now();
-  var r = Gantt.lanes(st, curMission(), { now: t, width: wrap.clientWidth, theme: theme, truth: demo === 'replay' ? truth : null });
+  wrap.className = 'lanes'; $('rows').hidden = true; placeSlot();
+  var r = Gantt.lanes(st, curMission(), { now: t, width: wrap.clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, running: TONES.work[1] });
   var em = wrap.querySelector('.empty');
   if (!r) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, ''); renderLegend({});
@@ -172,7 +193,7 @@ function renderLanes() {
   svg.setAttribute('width', r.width); svg.setAttribute('height', r.height); svg.setAttribute('viewBox', '0 0 ' + r.width + ' ' + r.height);
   keepFocus(svg, r.svg);
   renderLegend(r.kinds);
-  if (pinned) { var ph = tipFor(pinned, true); if (ph) tip.innerHTML = ph; }
+  if (pinned) { var ph = tipFor(pinned, true); if (ph) put(tip, ph); }
   renderEta(r.fc, r.pva, t);
 }
 // The header's ETA, or once the mission is done its verdict against the ETA at start (P2); both views.
@@ -181,20 +202,178 @@ function renderEta(fc, pva, t) {
     $('eta-lbl').textContent = 'Plan vs. actual';
     put($('eta'), esc(dur(pva.actual)) + ' <span style="color:var(--dim)">vs ' + esc(dur(pva.planned)) + ' plan</span> <span style="color:var(--' + (pva.diff > 0 ? 'amber' : 'green') + ')">(' + (pva.pct > 0 ? '+' : pva.pct < 0 ? '−' : '') + Math.abs(pva.pct) + '%)</span>');
   } else {
-    $('eta-lbl').textContent = 'ETA (est.)';
-    put($('eta'), fc.eta == null ? 'DONE' : esc('≈ ' + hhmmss(fc.eta).slice(0, 5) + ' (in ' + dur(Math.max(0, fc.eta - t)) + ')'));
+    $('eta-lbl').textContent = 'Expected finish';
+    put($('eta'), fc.eta == null ? 'Done' : st.meta.status === 'ended' ? '—' : esc('About ' + clockTime(fc.eta)));
+    $('eta').title = fc.eta == null ? '' : 'In ' + dur(Math.max(0, fc.eta - t));
   }
 }
 
+/* ---------- the timeline's rows (v1.13.0): one per task, with its story ---------- */
+// Row state -> [word, colour of its bar]. Paused: under way, but the turn or the session is over.
+var TONES = { done: ['Done', '#3ee08f'], work: ['Working', '#4fd1ff'], needs: ['Needs you', '#ffb347'], stuck: ['Stuck', '#ff5d5d'],
+  paused: ['Paused', '#7b8a99'], wait: ['Waiting', '#7b8a99'], ready: ['Ready', '#7b8a99'], none: ['', '#7b8a99'] };
+var STORY_CLS = { failed: 'bad', stuck: 'bad', waiting: 'ask', done: 'good' };
+var feedView = 'story';      // 'story' or 'details', in every open row
+try { if (localStorage.getItem('cockpit-feed') === 'details') feedView = 'details'; } catch (e) {}
+var rowEls = {};             // task key (or 'mission') -> the row's elements, kept across redraws
+var userOpen = {};           // the same keys -> open or closed by hand, which wins over the default
+var saidWords = null;        // the state words last drawn, to announce the ones that change
+
+function setFeed(v) {
+  feedView = v; try { localStorage.setItem('cockpit-feed', v); } catch (e) {}
+  showFeed(); logSig = ''; dirty = true;
+}
+function showFeed() {
+  document.querySelectorAll('[data-feed]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-feed') === feedView)); });
+  $('log-panel').hidden = feedView !== 'details';
+}
+document.querySelectorAll('[data-feed]').forEach(function (b) { b.addEventListener('click', function () { setFeed(b.getAttribute('data-feed')); }); });
+showFeed();
+
+// The waiting or stuck item still open on this task (null: on no task).
+function openItem(kind, key) {
+  for (var k in st.storyOpen) { var it = st.storyOpen[k]; if (it.kind === kind && it.task === key) return it; }
+  return null;
+}
+function toneOf(tk, t) {
+  if (tk.status === 'completed') return 'done';
+  if (st.waiting && openItem('waiting', tk.key)) return 'needs';
+  if (tk.status === 'pending') return Core.isBlocked(st, tk) ? 'wait' : 'ready';
+  var ag = tk.agentKey && st.agents[tk.agentKey], status = Core.statusAt(st, t);
+  if (status === 'ended' || (status === 'idle' && !(ag && ag.status === 'running'))) return 'paused';
+  return openItem('stuck', tk.key) || Core.isStalled(st, tk, t) ? 'stuck' : 'work';
+}
+function andList(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+// The row already names its task, so its sentences say "this task".
+function sentence(it, tk, t) {
+  var text = Core.storyText(st, it, t);
+  return tk ? text.replace('“' + Core.trunc(tk.subject, 90) + '”', function () { return 'this task'; }) : text;
+}
+// What is happening in a task now, in one sentence.
+function lineOf(tk, tone, items, t) {
+  if (tone === 'wait') return 'Waiting for ' + andList(tk.blockedBy.filter(function (k) { var b = st.tasks[k]; return b && !b.deleted && b.status !== 'completed'; }).map(function (k) { return '#' + st.tasks[k].id; }));
+  if (tone === 'ready') return 'Ready to start';
+  var it = tone === 'needs' ? openItem('waiting', tk.key) : tone === 'stuck' ? openItem('stuck', tk.key) : null;
+  if (tone === 'stuck' && !it) return 'No activity for ' + dur(t - Core.lastActivity(st, tk));
+  if (tone === 'done') it = items.filter(function (x) { return x.kind === 'done'; }).pop();
+  it = it || items[items.length - 1];
+  return it ? sentence(it, tk, t) : tk.activeForm || TONES[tone][0];
+}
+function storyHtml(items, tk, t) {
+  if (!items.length) return '<p class="ds">Nothing has happened here yet.</p>';
+  return '<ol class="story">' + items.map(function (it) {
+    return '<li><time>' + esc(clockTime(it.t)) + '</time><span class="' + (STORY_CLS[it.kind] || '') + '">' + esc(sentence(it, tk, t)) + '</span></li>';
+  }).join('') + '</ol>';
+}
+// The raw log lines of one task: its agent's, while it was on it. key null: the lines of no task.
+function taskLog(key) {
+  var lines = st.log.filter(function (l) { return Core.markRow(st, { agent: l.who, t: l.t }) === key; }).slice(-100);
+  return lines.length ? th(lines.map(logLine).join('')) : '<p class="ds">Nothing logged here yet.</p>';
+}
+
+function newRow(key) {
+  function add(to, tag, cls) { var e = document.createElement(tag); e.className = cls; to.appendChild(e); return e; }
+  var el = document.createElement('section'), th = add(el, 'div', 'th'), r = { el: el, th: th, btn: add(th, 'button', 'txt'), slot: add(th, 'div', 'bar-slot'), body: add(el, 'div', 'tb'), act: add(el, 'div', 'act') };
+  el.setAttribute('data-key', key);
+  r.body.id = 'tb-' + key; r.btn.setAttribute('aria-controls', r.body.id);
+  r.btn.addEventListener('click', function () { userOpen[key] = r.btn.getAttribute('aria-expanded') !== 'true'; dirty = true; });
+  var copy = add(r.act, 'button', 'btn'); copy.textContent = 'Copy recovery prompt';
+  copy.addEventListener('click', function () {
+    var tk = st.tasks[key], p = tk && Core.recoveryPrompt(st, tk, now());
+    if (p) copyText(p, function (ok) { copy.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(function () { copy.textContent = 'Copy recovery prompt'; }, 1500); });
+  });
+  return r;
+}
+function drawRow(key, tone, name, line, open, body) {
+  var r = rowEls[key];
+  if (r.tone !== tone) { r.tone = tone; r.el.className = 'task s-' + tone; }
+  put(r.btn, '<span class="t1"><span class="nm">' + name + '</span><span class="wd">' + TONES[tone][0] + '</span></span><span class="sn">' + esc(line) + '</span>');
+  if (r.open !== open) { r.open = open; setOpen(r.btn, r.body, open); }
+  r.act.hidden = !(open && tone === 'stuck');
+  if (open) put(r.body, body());
+}
+// Brings the rows up to date and says where the page put them, for the chart behind (Gantt.tasks opts.layout).
+function renderRows(m, t) {
+  var box = $('rows'), groups = Core.storyGroups(st, m || 1), rest = groups.length && !groups[groups.length - 1].task ? groups.pop() : null, seen = {}, words = {}, said = [];
+  var ask = rest && st.waiting && rest.items.indexOf(openItem('waiting', null)) >= 0;
+  // The Mission row first, then a row per task. Rows are only ever inserted or removed, never moved.
+  var keys = (rest ? ['mission'] : []).concat(groups.map(function (g) { return g.task; })), at = box.firstChild;
+  keys.forEach(function (k) { seen[k] = 1; });
+  Object.keys(rowEls).forEach(function (k) {
+    if (seen[k]) return;
+    var el = rowEls[k].el; delete rowEls[k];
+    if (el.contains($('reply-slot'))) placeSlot();
+    if (at === el) at = el.nextSibling;
+    el.remove();
+  });
+  keys.forEach(function (k) {
+    if (rowEls[k]) { at = rowEls[k].el.nextSibling; return; }
+    rowEls[k] = newRow(k); box.insertBefore(rowEls[k].el, at);
+  });
+  if (rest) {
+    var tone = ask ? 'needs' : 'none', isOpen = 'mission' in userOpen ? userOpen.mission : ask;
+    drawRow('mission', tone, 'Mission', sentence(ask ? openItem('waiting', null) : rest.items.filter(function (x) { return x.kind !== 'mission'; }).pop() || rest.items[0], null, t), !!isOpen, function () {
+      return feedView === 'details' ? taskLog(null) : storyHtml(rest.items, null, t);
+    });
+  }
+  groups.forEach(function (g) {
+    var tk = st.tasks[g.task], tone = toneOf(tk, t), dflt = tone === 'work' || tone === 'stuck' || tone === 'needs';
+    words[g.task] = tone;
+    if (saidWords && saidWords[g.task] && saidWords[g.task] !== tone) said.push('Task ' + tk.id + ' ' + Core.trunc(tk.subject, 60) + ': ' + TONES[tone][0]);
+    drawRow(g.task, tone, '<i>#' + esc(tk.id) + '</i>' + esc(tk.subject), lineOf(tk, tone, g.items, t), g.task in userOpen ? userOpen[g.task] : dflt, function () {
+      return (tk.description ? '<p class="ds">' + esc(tk.description) + '</p>' : '') + (feedView === 'details' ? taskLog(g.task) : storyHtml(g.items, tk, t));
+    });
+  });
+  if (said.length) $('live').textContent = said.join('. ');
+  saidWords = words;
+  placeSlot();
+  return groups.map(function (g) { return g.task; });
+}
+// Read after every row is written, so the browser lays the page out once.
+function rowLayout(keys, over) {
+  var rows = {}, first = rowEls[keys[0]].slot;
+  keys.forEach(function (k) {
+    var r = rowEls[k], h = r.slot.offsetHeight, c = TONES[r.tone];
+    rows[k] = { y: r.el.offsetTop, h: r.th.offsetHeight, cy: r.slot.offsetTop + h / 2, tone: r.tone, color: c[1], fill: r.tone === 'needs' ? '#2a1d05' : null };
+  });
+  return { left: first.offsetLeft, over: over, names: first.offsetLeft > 100, height: $('rows').offsetHeight, rows: rows };
+}
+// Something in a row changed height on its own (a reply being typed, a font): move the bars with it.
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(function () { dirty = true; }).observe($('rows'));
+
+/* ---------- the reply slot: where a question from Claude opens ---------- */
+// One element, outside everything drawn from a string. replySlot(key) puts it under that task's row and returns
+// it; null, or a task with no row on screen (another mission, AGENTS, ALL SESSIONS), puts it under the header.
+var slotKey = null, slotEl = $('reply-slot'), slotHome = $('slot-home');
+function replySlot(key) { slotKey = key; placeSlot(); return slotEl; }
+function placeSlot() {
+  var row = slotKey != null && view === 'tasks' && !hangarMode && rowEls[slotKey], to = row ? row.el : slotHome;
+  if (slotEl.parentNode === to) return;
+  // Moving an element takes the focus out of it: put it back, with the cursor where it was.
+  var a = document.activeElement, had = a && slotEl.contains(a), from = null, upto = null;
+  if (had) try { from = a.selectionStart; upto = a.selectionEnd; } catch (e) {} // not every input has a cursor
+  to.insertBefore(slotEl, null);
+  if (!had) return;
+  a.focus({ preventScroll: true });
+  if (from != null && a.setSelectionRange) a.setSelectionRange(from, upto);
+}
+window.CockpitPage = { replySlot: replySlot };
+
 function renderGantt() {
   if (view === 'agents') return renderLanes();
-  var wrap = $('gantt-wrap'), svg = $('gantt'), t = now();
-  var r = Gantt.tasks(st, curMission(), { now: t, width: wrap.clientWidth, theme: theme, truth: demo === 'replay' ? truth : null });
+  var wrap = $('gantt-wrap'), svg = $('gantt'), t = now(), m = curMission();
+  $('rows').hidden = false;
+  var keys = renderRows(m, t);
+  wrap.className = keys.length ? '' : 'none';
+  // Once the work is over its chart ends there: a mission opened the next day keeps its bars.
+  var done = Core.missionState(st, m) === 'done', over = done || st.meta.status === 'ended';
+  var end = done ? Core.missionTasks(st, m).reduce(function (a, tk) { return Math.max(a, tk.done); }, 0) : over ? st.meta.last : t;
+  var r = keys.length ? Gantt.tasks(st, m, { now: end, width: $('rows').clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, layout: rowLayout(keys, over) }) : null;
   if (!r) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, '');
     put($('eta'), '—');
     renderLegend({});
-    if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', (demo ? '<div class="empty"><b>NO FLIGHT PLAN FILED</b>Waiting for Claude to break the work into tasks…</div>' : '<div class="empty"><b>NO FLIGHT PLAN FILED</b><p>Tasks appear here as Claude files them.</p><p>Crew, Comms and the KPIs fill in as it works.</p><p>' + (openMode === 'session' ? 'This page opens by itself when a session starts.' : openMode === 'never' ? 'Open it any time with /cockpit.' : 'This page opens by itself when the first task is filed.') + '</p><p class="try">Try /cockpit demo to see a full mission.</p></div>'));
+    if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', (demo ? '<div class="empty"><b>NO FLIGHT PLAN FILED</b>Waiting for Claude to break the work into tasks…</div>' : '<div class="empty"><b>NO FLIGHT PLAN FILED</b><p>Tasks appear here as Claude files them.</p><p>The story, agents and numbers fill in as it works.</p><p>' + (openMode === 'session' ? 'This page opens by itself when a session starts.' : openMode === 'never' ? 'Open it any time with /cockpit.' : 'This page opens by itself when the first task is filed.') + '</p><p class="try">Try /cockpit demo to see a full mission.</p></div>'));
     return;
   }
   var em = wrap.querySelector('.empty'); if (em) em.remove();
@@ -202,7 +381,7 @@ function renderGantt() {
   keepFocus(svg, r.svg);
   lastSch = r.sch;
   renderLegend(r.kinds);
-  if (pinned && st.tasks[pinned]) tip.innerHTML = taskTip(st.tasks[pinned], true); // live while open
+  if (pinned && st.tasks[pinned]) put(tip, taskTip(st.tasks[pinned], true)); // live while open
   renderEta(r.fc, r.pva, t);
   applyHighlight();
 }
@@ -212,25 +391,28 @@ function related(key) {
   function walk(k, dir) { var t = st.tasks[k]; if (t) t[dir].forEach(function (b) { if (!set[b]) { set[b] = 1; walk(b, dir); } }); }
   walk(key, 'blockedBy'); walk(key, 'blocks'); return set;
 }
+var lit = false;             // a highlight is drawn; a fresh chart has none
 function applyHighlight() {
   var svg = $('gantt');
   var set = null;
+  if (!hover && !lit) return;
+  lit = !!hover;
   if (hover && hover.type === 'task') set = related(hover.key);
   if (hover && hover.type === 'agent' && st.agents[hover.key]) { set = {}; st.agents[hover.key].tasks.forEach(function (k) { set[k] = 1; }); }
   svg.querySelectorAll('.row:not(.lane)').forEach(function (r) {
     var k = r.getAttribute('data-key');
-    r.classList.toggle('dim', !!set && !set[k]);
+    r.classList.toggle('dim', !!set && !hover.soft && !set[k]);
     r.classList.toggle('hl', !!set && !!set[k] && hover.type === 'task' && k === hover.key);
   });
   svg.querySelectorAll('.dep').forEach(function (p) {
     var on = set && set[p.getAttribute('data-from')] && set[p.getAttribute('data-to')];
-    p.classList.toggle('dim', !!set && !on);
+    p.classList.toggle('dim', !!set && !hover.soft && !on);
     p.classList.toggle('hot', !!on);
   });
 }
 
 var tip = $('tip');
-function showTip(e, html) { tip.innerHTML = html; tip.style.display = 'block'; var x = e.clientX + 16, y = e.clientY + 14; var r = tip.getBoundingClientRect(); if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 16; if (y + r.height > innerHeight - 8) y = innerHeight - r.height - 8; tip.style.left = x + 'px'; tip.style.top = y + 'px'; }
+function showTip(e, html) { put(tip, html); tip.style.display = 'block'; var x = e.clientX + 16, y = e.clientY + 14; var r = tip.getBoundingClientRect(); if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 16; if (y + r.height > innerHeight - 8) y = innerHeight - r.height - 8; tip.style.left = Math.max(8, x) + 'px'; tip.style.top = y + 'px'; }
 function hideTip() { tip.style.display = 'none'; }
 function filesHtml(tk) {
   var f = tk.touched || {}, list = Object.keys(f).sort(function (a, b) { return (f[b].edits > 0) - (f[a].edits > 0) || f[b].last - f[a].last; });
@@ -294,15 +476,22 @@ $('gantt').addEventListener('mousemove', function (e) {
   var g = e.target.closest('.row');
   var key = g && g.getAttribute('data-key'), html = tipFor(key, false);
   if (!html) { if (hover && hover.type === 'task') { hover = null; applyHighlight(); } hideTip(); return; }
-  if (st.tasks[key] && (!hover || hover.key !== key)) { hover = { type: 'task', key: key }; applyHighlight(); }
+  if (st.tasks[key] && (!hover || hover.key !== key || hover.soft)) { hover = { type: 'task', key: key }; applyHighlight(); }
   showTip(e, html);
 });
 $('gantt').addEventListener('mouseleave', function () { hover = null; applyHighlight(); if (!pinned) hideTip(); });
+// Pointing at a row's text lights up its arrows, without dimming the rest: the pointer rests there while you read.
+function lightRow(e) {
+  var r = e.target.closest('.task'), key = r && r.getAttribute('data-key');
+  if (key && st.tasks[key] && (!hover || hover.key !== key)) { hover = { type: 'task', key: key, soft: true }; applyHighlight(); }
+}
+$('rows').addEventListener('mouseover', lightRow);
+$('rows').addEventListener('mouseleave', function () { hover = null; applyHighlight(); });
 // Keyboard (D4): a focused row highlights like a hovered one; Enter or Space pins its card, Esc closes it.
 function atEl(el) { var r = el.getBoundingClientRect(); return { clientX: Math.min(r.left + 40, innerWidth - 60), clientY: r.bottom }; }
 $('gantt').addEventListener('focusin', function (e) {
   var g = e.target.closest('.row'), key = g && g.getAttribute('data-key');
-  if (key && st.tasks[key] && (!hover || hover.key !== key)) { hover = { type: 'task', key: key }; applyHighlight(); }
+  if (key && st.tasks[key] && (!hover || hover.key !== key || hover.soft)) { hover = { type: 'task', key: key }; applyHighlight(); }
 });
 $('gantt').addEventListener('keydown', function (e) {
   if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -312,8 +501,22 @@ $('gantt').addEventListener('keydown', function (e) {
   pinned = key; tip.classList.add('pinned'); showTip(atEl(g), html);
 });
 
-/* ---------- agents ---------- */
+/* ---------- agents: a line saying who is on it, and a card each behind it ---------- */
+$('crew-btn').addEventListener('click', function () { setOpen(this, $('agents'), $('agents').hidden); dirty = true; });
+function renderCrew() {
+  var ms = Core.statusAt(st, now()), run = st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; });
+  function who(key, name, live, what) {
+    var lp = live && loopOf(key);
+    return '<span class="who' + (lp ? ' stuck' : '') + '" style="--c:' + color(key) + '"><i class="lamp' + (live ? ' pulse' : '') + '"></i><b>' + esc(name) + '</b> ' + (lp ? 'stuck' : what) + '</span>';
+  }
+  var back = st.agentOrder.length - run.length;
+  put($('crew-btn'), th('<span>Agents</span>' + who('main', st.meta.app === 'codex' ? 'Codex' : 'Claude', ms === 'active', esc((STATUS[ms] || '').toLowerCase())) +
+    run.slice(0, 6).map(function (k) { var a = st.agents[k]; return who(k, String(a.type || 'agent').split(':').pop(), true, 'working, ' + dur(now() - a.started)); }).join('') +
+    (run.length > 6 ? '<span class="who">' + (run.length - 6) + ' more working</span>' : '') + (back ? '<span class="who">' + back + ' finished</span>' : '')));
+}
 function renderAgents() {
+  renderCrew();
+  if ($('agents').hidden) return;
   var html = [], ms = Core.statusAt(st, now());
   var mainTasks = Core.missionTasks(st, curMission()).filter(function (t) { var o = ownerOf(t); return o && o.key === 'main' && t.status === 'in_progress'; });
   html.push('<div class="agent" style="--c:#e6edf3" data-agent="main"><div class="hd"><span class="lamp ' + (ms === 'active' ? 'ok pulse' : ms === 'idle' ? 'warn' : '') + '"></span><span class="ty">MAIN</span>' + loopBadge('main') + '<span class="st ' + (ms === 'active' ? 'run' : '') + '">' + esc((ms || '').toUpperCase()) + '</span></div>' +
@@ -346,15 +549,16 @@ $('agents').addEventListener('mouseleave', function () { hover = null; applyHigh
 
 /* ---------- log ---------- */
 var logSig = '';
+function logLine(l) {
+  return '<div class="l k-' + l.kind + '"><span class="tm">' + hhmmss(l.t) + '</span><span class="who" style="color:' + color(l.who) + '">' + esc(whoName(l.who)) + '</span><span class="tx" title="' + esc(l.text) + '">' + esc(l.text) + '</span></div>';
+}
 function renderLog() {
+  if (feedView !== 'details') return;
   var el = $('log');
-  var sig = st.log.length + ':' + (st.log.length ? st.log[st.log.length - 1].t : 0);
+  var sig = theme + ':' + st.log.length + ':' + (st.log.length ? st.log[st.log.length - 1].t : 0);
   if (sig === logSig) return; logSig = sig;
   var atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-  var lines = st.log.slice(-300).map(function (l) {
-    return '<div class="l k-' + l.kind + '"><span class="tm">' + hhmmss(l.t) + '</span><span class="who" style="color:' + color(l.who) + '">' + esc(whoName(l.who)) + '</span><span class="tx" title="' + esc(l.text) + '">' + esc(l.text) + '</span></div>';
-  });
-  el.innerHTML = th(lines.join('')) || '<div class="empty">NO TRAFFIC YET</div>';
+  el.innerHTML = th(st.log.slice(-300).map(logLine).join('')) || '<div class="empty">NO TRAFFIC YET</div>';
   if (atBottom) el.scrollTop = el.scrollHeight;
 }
 
@@ -553,7 +757,7 @@ function copyText(text, done) {
 $('copy-btn').addEventListener('click', function () {
   var b = this, md = Core.missionReport(st, curMission(), { footer: summaryFooter });
   if (!md) return;
-  copyText(md, function (ok) { b.textContent = ok ? 'COPIED ✓' : 'COPY FAILED'; setTimeout(function () { b.textContent = 'COPY SUMMARY'; }, 1500); });
+  copyText(md, function (ok) { b.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(function () { b.textContent = 'Copy summary'; }, 1500); });
 });
 
 /* ---------- ALL SESSIONS: attention inbox and status lanes (#74, #75) ---------- */
@@ -566,7 +770,7 @@ function hangarCard(s) {
   return '<a class="card" href="/s/' + encodeURIComponent(s.id) + '"><div class="p"><span>' + esc((s.project || 'SESSION').toUpperCase()) + (s.branch ? ' @ ' + esc(s.branch) : '') + '</span><span style="color:' + tag[1] + '">' + tag[0] + '</span></div>' +
     '<div class="lb">' + esc(Core.trunc(s.label || 'Untitled session', 110)) + '</div>' +
     (s.lane === 'needs' && s.waiting ? '<div class="wt">⚠ ' + esc(Core.trunc(s.waiting.text || 'Claude needs your input', 140)) + ' · ' + 'waiting ' + waitAge(s.waiting.t) + '</div>' : '') +
-    '<div class="bar"><i style="width:' + (s.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (s.running / T * 100) + '%;background:var(--amber)"></i></div>' +
+    '<div class="bar"><i style="width:' + (s.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (s.running / T * 100) + '%;background:var(--cyan)"></i></div>' +
     '<div class="p"><span>' + s.done + '/' + s.total + ' TASKS · ' + s.agentsActive + ' AGENTS · M' + (s.mission || 0) + '</span><span>' + (s.laneSince || s.last ? ago(s.laneSince || s.last) : '') + '</span></div></a>';
 }
 function renderHangar() {
@@ -587,10 +791,10 @@ function renderHangar() {
 setInterval(function () { if (hangarMode) renderHangar(); }, 1000);
 function hangar() {
   hangarMode = true;
-  document.querySelectorAll('#top>div').forEach(function (d, i) { if (i > 1 && d.querySelector('#status') == null) d.style.display = 'none'; });
-  $('cockpit').style.display = 'none'; $('kpis').style.display = 'none'; $('progress').style.display = 'none';
-  $('picker-cell').style.display = 'none';
-  $('mission-name').textContent = 'Hangar — all Claude Code sessions';
+  document.body.classList.add('hangar'); placeSlot();
+  $('cockpit').style.display = 'none'; $('progress').style.display = 'none';
+  $('picker-cell').style.display = 'none'; $('menu-btn').hidden = true;
+  $('mission-name').textContent = 'All Claude Code sessions';
   $('hangar').style.display = 'block';
   var src = hangarSrc = new EventSource('/api/stream?k=' + key);
   src.onopen = function () { setLink('ok', 'Live'); };
@@ -600,7 +804,7 @@ function hangar() {
   src.addEventListener('sessions', function (m) {
     var list = JSON.parse(m.data);
     var act = list.filter(function (s) { return s.status === 'active' || s.status === 'waiting'; }).length;
-    $('status').className = act ? 'active' : 'idle'; $('status').textContent = act + ' ACTIVE';
+    $('status').className = 'num ' + (act ? 'active' : 'idle'); $('status').textContent = act + ' active';
     hangarList = list; renderHangar();
   });
 }
@@ -642,7 +846,7 @@ function startReplay() {
   truth = Core.replay(recorded, coreOpts);
   if (es) { es.close(); es = null; }
   demo = 'replay'; setLink('demo', 'Replaying a recorded session');
-  $('demo').innerHTML = 'REPLAY · RECORDED SESSION <button class="btn" id="replay">RESTART</button><a class="btn" href="' + location.pathname + '">BACK TO LIVE</a>';
+  $('demo').innerHTML = 'Replay of a recorded session <button class="btn" id="replay">Restart</button><a class="btn" href="' + esc(location.pathname) + '">Back to live</a>';
   $('demo').style.display = 'flex';
   $('replay').onclick = function () { play(replayScript(recorded)); };
   play(replayScript(recorded));

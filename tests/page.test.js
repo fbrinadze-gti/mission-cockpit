@@ -46,6 +46,9 @@ test('text tokens reach 4.5:1 in both themes', () => {
   }
   assert.deepEqual(bad, []);
 });
+test('text on the needs-you row reaches 4.5:1 in both themes', () => {
+  for (const th of [dark, light]) for (const t of ['ink', 'dim', 'hi', 'tx', 'amber', 'red', 'green']) assert.ok(ratio(th[t], th.warnbg) >= 4.5, `--${t}: ${ratio(th[t], th.warnbg).toFixed(2)}`);
+});
 test('light amber is #a35a00', () => {
   assert.equal(light.amber, '#a35a00');
   assert.equal(LIGHT['#ffb347'], '#a35a00');
@@ -162,7 +165,7 @@ test('the usage KPI names unpriced models through the title property, not innerH
 
 test('an empty Flight Plan explains what will appear, outside demo and replay (#71)', () => {
   assert.ok(html.includes('NO FLIGHT PLAN FILED'));
-  for (const p of ['Tasks appear here as Claude files them', 'Crew, Comms and the KPIs fill in as it works', 'opens by itself when the first task is filed', 'Try /cockpit demo to see a full mission.']) assert.ok(html.includes(p), p);
+  for (const p of ['Tasks appear here as Claude files them', 'The story, agents and numbers fill in as it works', 'opens by itself when the first task is filed', 'Try /cockpit demo to see a full mission.']) assert.ok(html.includes(p), p);
   assert.match(html, /demo \? '<div class="empty"><b>NO FLIGHT PLAN FILED<\/b>Waiting for Claude/);
 });
 

@@ -275,6 +275,12 @@ test('the view tells the browser its theme, so scrollbars match', () => {
   assert.match(css, /\[data-theme=light\] \.rv\{color-scheme:light\}/);
 });
 
+test('comment and finding boxes are as wide as the visible diff, not as the longest line', () => {
+  const css = fs.readFileSync(path.join(WEB, 'review.css'), 'utf8');
+  assert.match(css, /\.rv-diff\{[^}]*container-type:inline-size/);
+  assert.match(css, /\.rv-diff \.rv-finding,\.rv-diff \.rv-editor\{[^}]*position:sticky;left:12px;width:calc\(100cqw - 24px\)/);
+});
+
 test('the page loads the review files and the server and the site serve them', () => {
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   for (const f of ['review.js', 'review.css']) {

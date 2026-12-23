@@ -20,7 +20,7 @@
 .rv .bad{color:var(--red);border-color:var(--red)} .rv .warn{color:var(--amber);border-color:var(--amber)} .rv .info{border-color:var(--cyan)}
 .rv-body{border-top:1px solid var(--line);padding:6px 0}
 .rv-body>.rv-reason{padding:0 12px}
-.rv-diff{overflow-x:auto;scrollbar-color:var(--line2) transparent;font:13px/1.6 var(--mono)}
+.rv-diff{container-type:inline-size;overflow-x:auto;scrollbar-color:var(--line2) transparent;font:13px/1.6 var(--mono)}
 .rv-lines{width:max-content;min-width:100%}
 .rv-hunk,.rv-meta{padding:2px 12px;color:var(--dim);white-space:pre}
 .rv .rv-line{display:flex;align-items:center;gap:8px;width:100%;min-height:24px;padding:0 12px;background:transparent;border:0;border-left:3px solid transparent;border-radius:0;text-align:left}
@@ -32,7 +32,8 @@
 .rv-code{white-space:pre;tab-size:4}
 .rv-hidden{border:1px solid var(--amber);color:var(--amber);border-radius:3px;padding:0 3px;font-size:11px}
 /* findings and the editor stay in view while the code beside them scrolls */
-.rv-finding,.rv-editor{position:sticky;left:0;max-width:min(720px,calc(100vw - 64px));margin:4px 12px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere;white-space:normal}
+.rv-finding,.rv-editor{max-width:720px;margin:4px 12px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere;white-space:normal}
+.rv-diff .rv-finding,.rv-diff .rv-editor{position:sticky;left:12px;width:calc(100cqw - 24px)}
 .rv-finding{border:1px solid;border-left-width:4px;border-radius:4px;padding:4px 10px;background:var(--panel2);color:var(--ink)}
 .rv .rv-finding.bad,.rv .rv-finding.warn{color:var(--ink)} .rv-finding.bad strong{color:var(--red)} .rv-finding.warn strong{color:var(--amber)}
 .rv label{display:block;font-size:14px;color:var(--dim);overflow-wrap:anywhere}

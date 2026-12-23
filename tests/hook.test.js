@@ -371,3 +371,9 @@ test('PowerShell commands carry the same fingerprint rule as Bash', () => {
   const e = normalize({ hook_event_name: 'PostToolUse', tool_name: 'PowerShell', tool_input: { command: 'npm  test' }, tool_use_id: 'x' }, 'activity');
   assert.match(e.fp, /^[0-9a-f]{8}$/);
 });
+
+test('a permission prompt keeps the asking agent when the Notification names one', () => {
+  const n = { hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'May I?' };
+  assert.equal(normalize({ ...n, agent_id: 'a1' }, 'tasks').agent, 'a1');
+  assert.equal(normalize(n, 'tasks').agent, undefined);
+});

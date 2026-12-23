@@ -1155,3 +1155,36 @@ test('the recap holds only title, tasks, agents, minutes and accuracy', () => {
   Core.apply(st, Object.assign({ t: 300000 }, status('1', 'in_progress')));
   assert.equal(Core.recap(st, 1).accuracy, null, 'no verdict until every task is done');
 });
+
+// ---- who a permission prompt belongs to: the Notification names no agent ----
+const launch = id => [{ kind: 'agent_launch', type: 'Explore', desc: id }, { kind: 'agent_start', agent_id: id, agent_type: 'Explore' }];
+const begin = (id, agent) => ({ kind: 'tool_start', id, agent });
+const done = (id, agent) => ({ kind: 'tool', name: 'Bash', summary: 'ls', id, agent });
+const ask = { kind: 'waiting', text: 'q' };
+
+test('main getting an agent result back clears its waiting', () => {
+  const st = run([...launch('a1'), ask, { kind: 'agent_result', desc: 'a1', agent_id: 'a1' }]);
+  assert.equal(st.waiting, null);
+});
+test('a sub-agent\'s Bash prompt is owned by it and clears on its next tool event', () => {
+  const st = run([...launch('a1'), begin('s1', 'a1'), ask]);
+  assert.equal(st.waiting.agent, 'a1');
+  Core.apply(st, Object.assign({ t: 9000 }, done('s1', 'a1')));
+  assert.equal(st.waiting, null);
+});
+test('main\'s Bash prompt with a background agent working stays until main moves', () => {
+  const st = run([...launch('a1'), begin('s1', 'a1'), begin('m1'), ask, done('s1', 'a1')]);
+  assert.equal(st.waiting.agent, null);
+  Core.apply(st, Object.assign({ t: 9000 }, done('m1')));
+  assert.equal(st.waiting, null);
+});
+test('with two agents, the one that asked clears the prompt', () => {
+  const st = run([...launch('a1'), ...launch('a2'), begin('s1', 'a1'), begin('s2', 'a2'), ask, done('s1', 'a1')]);
+  assert.equal(st.waiting.agent, 'a2');
+  Core.apply(st, Object.assign({ t: 9000 }, done('s2', 'a2')));
+  assert.equal(st.waiting, null);
+});
+test('a stopped agent\'s unfinished call does not claim a later prompt', () => {
+  const st = run([begin('s1', 'unpaired'), { kind: 'agent_stop', agent_id: 'unpaired' }, ask]);
+  assert.equal(st.waiting.agent, null);
+});

@@ -38,10 +38,10 @@
       files: {},
       nextAuto: 1,
       marks: [],           // [{t, kind:'err'|'compact', text}] drawn on the Gantt time axis
-      waiting: null,       // {t, text} while Claude waits on the operator
+      waiting: null,       // {t, text, agent} while Claude waits on the operator
       usage: null,         // session totals so far: {input, output, cacheRead, cacheWrite, cost}
       mainLastAt: null,    // last tool call by the main agent
-      openTools: {},       // tool_use_id -> {t, who}: calls started and not yet finished
+      openTools: {},       // tool_use_id -> {t, who, agent}: calls started and not yet finished
       doneTools: {},       // tool_use_id -> 1: finished before its start arrived (async hooks race)
       prior: null,         // {agentType: ms, '*': ms}: typical task time from this project's history (#15)
       finished: []         // tasks completed by the last event: [{agent, ms}], for the server's history
@@ -369,9 +369,10 @@
     st.meta.started = st.meta.started || t;
     st.meta.last = t;
     // A sign of work from whoever asked clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
-    // ponytail: a sub-agent's permission prompt is recorded as main's until the hook says who asked.
     if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') {
-      if (st.waiting && (ev.agent || ev.agent_id || null) === st.waiting.agent) st.waiting = null; // start and stop name theirs agent_id
+      // Start and stop name their agent agent_id; on agent_result that is the child, and main is the one moving.
+      var actor = ev.agent || ((ev.kind === 'agent_start' || ev.kind === 'agent_stop') && ev.agent_id) || null;
+      if (st.waiting && actor === st.waiting.agent) st.waiting = null;
       if (!st.waiting) st.meta.status = 'active';
     }
 
@@ -457,7 +458,7 @@
         break;
       case 'agent_stop': {
         var sk = agentKeyFor(st, ev.agent_id);
-        if (sk) for (var oid in st.openTools) if (st.openTools[oid].who === sk) delete st.openTools[oid];
+        for (var oid in st.openTools) { var ot = st.openTools[oid]; if ((sk && ot.who === sk) || (ev.agent_id && ot.agent === ev.agent_id)) delete st.openTools[oid]; }
         if (sk) {
           loopReset(st, t, sk);
           if (st.agents[sk].status !== 'done') endAgent(st, t, st.agents[sk]);
@@ -480,7 +481,7 @@
       case 'tool_start': {
         if (!ev.id) break;
         if (st.doneTools[ev.id]) { delete st.doneTools[ev.id]; break; }
-        st.openTools[ev.id] = { t: t, who: who };
+        st.openTools[ev.id] = { t: t, who: who, agent: ev.agent || null };
         break;
       }
       case 'tool': {
@@ -511,7 +512,12 @@
       }
       case 'waiting': {
         st.meta.status = 'waiting';
-        st.waiting = { t: t, text: ev.text || 'Claude needs your input', agent: ev.agent || null };
+        // The Notification names no agent, so the latest long call still open says who is asking.
+        // ponytail: Edit and Write post no start event, so a sub-agent's prompt for one counts as main's (or as
+        // whoever's long call is open); so can a call another agent starts before the Notification lands.
+        var asking = null;
+        for (var w in st.openTools) if (!asking || st.openTools[w].t >= asking.t) asking = st.openTools[w];
+        st.waiting = { t: t, text: ev.text || 'Claude needs your input', agent: ev.agent || (asking && asking.agent) || null };
         pushLog(st, t, 'main', 'warn', 'WAITING ON YOU — ' + trunc(st.waiting.text, 120));
         break;
       }

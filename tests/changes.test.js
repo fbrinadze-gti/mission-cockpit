@@ -13,7 +13,7 @@ const Changes = require('../mission-cockpit/scripts/changes.js');
 const Sessions = require('../mission-cockpit/scripts/sessions.js');
 const History = require('../mission-cockpit/scripts/history.js');
 const cfg = require('../mission-cockpit/scripts/config');
-const { normalize } = require('../mission-cockpit/scripts/hook.js');
+const { normalize, redact } = require('../mission-cockpit/scripts/hook.js');
 
 const made = [];
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-changes-')); made.push(d); return d; };
@@ -78,7 +78,92 @@ test('a repo whose config names programs runs none of them', async () => {
   delete process.env.NoDefaultCurrentDirectoryInExePath;
   const list = await Changes.read(d, head);
   assert.deepEqual(fs.readdirSync(out), []);
-  assert.deepEqual(list.find(f => f.file === 'a.txt').hunks[0].lines, ['-one', '+two']);
+  assert.deepEqual(list.find(f => f.file === 'c.p').hunks[0].lines, ['-one', '+two']); // no filter: the plain diff, not a driver's
+});
+
+// The user's global config, stood in for by a file of the test's own: theirs is never read or written.
+function globalConfig(t, text) {
+  const f = path.join(tmp(), 'gitconfig');
+  fs.writeFileSync(f, text);
+  const was = [process.env.GIT_CONFIG_GLOBAL, process.env.GIT_CONFIG_NOSYSTEM];
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: f, GIT_CONFIG_NOSYSTEM: '1' });
+  t.after(() => ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'].forEach((k, i) => (was[i] === undefined ? delete process.env[k] : (process.env[k] = was[i]))));
+}
+const marker = out => `sh -c 'echo ran >> "${path.join(out, 'ran').replace(/\\/g, '/')}"; cat'`;
+const listing = d => [...fs.readdirSync(d), ...fs.readdirSync(path.join(d, '.git', 'hooks'))].sort();
+
+test('a global filter does not run either, and git-lfs writes nothing into the repository', async t => {
+  const { d, head } = repo({ '.gitattributes': '*.bin filter=lfs\n*.up filter=up\n', 'a.bin': 'one\n', 'b.up': 'one\n' });
+  const out = tmp();
+  globalConfig(t, `[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n`
+    + `[filter "up"]\n\tclean = ${JSON.stringify(marker(out))}\n`);
+  // the repository's own config hands git-lfs a program to run
+  git(d, 'config', 'lfs.extension.x.clean', marker(out));
+  git(d, 'config', 'lfs.extension.x.smudge', 'cat');
+  git(d, 'config', 'lfs.extension.x.priority', '0');
+  write(d, 'a.bin', 'two\n'); write(d, 'b.up', 'two\n');
+  const before = listing(d);
+  const by = Object.fromEntries((await Changes.read(d, head)).map(f => [f.file, f]));
+  assert.deepEqual(fs.readdirSync(out), []);
+  assert.deepEqual(listing(d), before);
+  assert.deepEqual(by['a.bin'], { file: 'a.bin', status: 'modified', hunks: [], reason: 'Stored with Git LFS; contents not shown' });
+  assert.deepEqual(by['b.up'], { file: 'b.up', status: 'modified', hunks: [], reason: 'Stored through a git filter; contents not shown' });
+});
+
+test('a hook declared in config does not run, and the index is not rewritten', async () => {
+  const { d, head } = repo({ 'a.txt': 'one\n', 'b.txt': 'one\n' });
+  const out = tmp();
+  git(d, 'config', 'hook.x.command', marker(out)); // git 2.54+: core.hooksPath does not switch these off
+  git(d, 'config', 'hook.x.event', 'post-index-change');
+  write(d, 'h/post-index-change', '#!/bin/sh\n');
+  git(d, 'config', 'core.hooksPath', 'h');
+  fs.utimesSync(path.join(d, 'a.txt'), 1, 1); // stale in the index, unchanged
+  write(d, 'b.txt', 'two\n');
+  const index = () => fs.readFileSync(path.join(d, '.git', 'index'));
+  const before = index();
+  const list = await Changes.read(d, head);
+  assert.deepEqual(fs.readdirSync(out), []);
+  assert.ok(index().equals(before));
+  assert.deepEqual(list.map(f => f.file), ['b.txt', 'h/post-index-change']);
+});
+
+test('file content cannot pose as a header or set a status', async () => {
+  const { d, head } = repo({ 'evil.txt': 'a\n', 'real.js': 'a\n' });
+  write(d, 'real.js', 'EVIL\n');
+  for (const forged of ['x\rdiff --git a/forged.js b/forged.js', 'x\u2028diff --git "oops', 'x\rdeleted file mode 1', 'x\u2029new file mode 1',
+    'x\rBinary files a and b differ', 'x\u2028@@ -9 +9 @@']) {
+    write(d, 'evil.txt', 'a\n' + forged + '\n');
+    const list = await Changes.read(d, head);
+    assert.deepEqual(list.map(f => [f.file, f.status, f.binary, f.hunks.length]), [['evil.txt', 'modified', undefined, 1], ['real.js', 'modified', undefined, 1]], forged);
+    assert.deepEqual(list[0].hunks[0].lines, [' a', '+' + forged]);
+  }
+});
+
+test('a blank context line survives diff.suppressBlankEmpty', async () => {
+  const { d, head } = repo({ 'a.txt': 'a\n\nb\n' });
+  git(d, 'config', 'diff.suppressBlankEmpty', 'true');
+  write(d, 'a.txt', 'a\n\nB\n');
+  assert.deepEqual((await Changes.read(d, head))[0].hunks[0].lines, [' a', ' ', '-b', '+B']);
+});
+
+test('only 500 new files are listed, and the answer says so', async () => {
+  const { d, head } = repo();
+  for (let i = 0; i < 620; i++) write(d, 'm/' + i, 'x\n');
+  const list = await Changes.read(d, head);
+  assert.equal(list.length, 500);
+  assert.equal(list.note, 'Only 500 of 620 new files are listed.');
+});
+
+test('the deadline covers reading the new files too', async t => {
+  const { d, head } = repo();
+  for (let i = 0; i < 20; i++) write(d, 'm/' + i, 'x\n');
+  const now = Date.now, lstat = fs.promises.lstat;
+  let late = 0;
+  t.mock.method(Date, 'now', () => now() + late);
+  t.mock.method(fs.promises, 'lstat', p => { late += 4000; return lstat(p); });
+  const list = await Changes.read(d, head);
+  assert.equal(list.length, 3);
+  assert.equal(list.note, 'Only 3 of 20 new files are listed.');
 });
 
 test('a submodule\'s own config runs nothing', async () => {
@@ -172,6 +257,35 @@ test('the saved log keeps head; the first one wins; the team snapshot never carr
   assert.equal(JSON.stringify(snap).includes('aaaaaaaa'), false);
   s.state.meta.status = 'ended';
   clearTimeout(s.saveTimer);
+});
+
+test('session_start carries the project folder, so a hook run from a subfolder still matches', () => {
+  const { d, head } = repo({ 'sub/x.js': '1\n' });
+  const was = process.env.CLAUDE_PROJECT_DIR;
+  process.env.CLAUDE_PROJECT_DIR = d;
+  try {
+    const cwd = path.join(d, 'sub');
+    const ev = start(cwd);
+    assert.deepEqual([ev.root, ev.head], [d, head]);
+    const edited = normalize({ hook_event_name: 'PostToolUse', cwd, tool_name: 'Edit', tool_input: { file_path: path.join(cwd, 'x.js') } }, 'activity');
+    const store = Sessions.create({ cfg: { ...cfg, sessionFile: () => path.join(os.tmpdir(), 'none', 'x'), history: false }, Core, History });
+    for (const e of [ev, task('1', 'A'), status('1', 'in_progress'), edited]) store.handle({ sid: 'p', t: 1, ...e });
+    const { s } = store.handle({ sid: 'p', kind: 'stop', t: 2 });
+    clearTimeout(s.saveTimer);
+    assert.equal(s.state.meta.headCwd, d);
+    assert.deepEqual(names(Core.changesByTask(s.state, [{ file: 'sub/x.js' }], { root: d, base: '' })), [['1', ['sub/x.js']]]);
+  } finally { if (was === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = was; }
+});
+
+test('findings items that are not a list are ignored', () => {
+  for (const items of ['str', 5, { a: 1 }, true]) {
+    assert.deepEqual(Core.changesByTask(session([{ kind: 'findings', source: 'x', items }]), []), []);
+  }
+});
+
+test('redact masks a secret written as a JSON pair', () => {
+  assert.equal(redact('{"password":"hunter2","n":1}'), '{"password":***,"n":1}');
+  assert.equal(redact("{'api_key' : 'abc'}"), "{'api_key' : ***}");
 });
 
 // ---- grouping by task ----
@@ -269,6 +383,13 @@ test('the route serves changes only to the sending key; findings posts them', as
   r = await cli(['findings', path.join(DIR, 'ci.json')]);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /1 findings added to session s1/);
+
+  const named = [{ file: 'password=hunter2/a.js', severity: 'error', text: '{"password":"hunter2"}' }];
+  r = await cli(['findings', '-', '--source', 'token=hunter2'], JSON.stringify(named));
+  assert.equal(r.code, 0, r.out);
+  assert.equal((await req('GET', '/api/s/s1/changes', null, send)).body.includes('hunter2'), false, 'file, source and text are all masked');
+  r = await cli(['findings', '-', '--source', 'token=hunter2'], '[]');
+  assert.equal(r.code, 0, r.out);
 
   const got = await req('GET', '/api/s/s1/changes', null, send);
   assert.equal(got.status, 200);

@@ -144,28 +144,53 @@ function handleEvent(raw) {
 
 // An open card's entry in the log. The question and the plan themselves never go in an event.
 const ASK_TEXT = { AskUserQuestion: 'Claude asked you a question', ExitPlanMode: 'Claude wants you to review a plan' };
-// Does Claude Code's own notification name a prompt that never becomes a card?
-const otherPrompt = text => /permission to use (?!AskUserQuestion\b|ExitPlanMode\b)/.test(text);
+const names = (text, tool) => String(text).includes(tool); // Claude Code's notification says which tool is asking
+
+// Plan versions: the log gets the version, the decision and the time; the masked text goes to its own file (plans.js).
+const openPlans = new Map(); // session and agent -> {version, t}: the plan Claude last showed, until it is decided
+const planKey = (sid, agent) => JSON.stringify([sid, agent || null]);
+function decidePlan(sid, agent, decision) {
+  const open = openPlans.get(planKey(sid, agent));
+  if (!open) return;
+  openPlans.delete(planKey(sid, agent));
+  handleEvent({ kind: 'plan', sid, version: open.version, decision, t: Date.now() });
+}
+function showPlan(card) {
+  const { sid, agent, t } = card;
+  openPlans.delete(planKey(sid, agent));
+  try { card.version = Plans.save(sid, card.plan); }
+  catch (e) { return console.error(new Date().toISOString(), 'plan version not saved:', e.message); } // the card still works
+  openPlans.set(planKey(sid, agent), { version: card.version, t });
+  const last = getSession(sid).state.plan;
+  if (!last || last.version !== card.version) handleEvent({ kind: 'plan', sid, version: card.version, decision: 'shown', t });
+}
 
 // An event from a hook.
 function intake(raw) {
-  if (raw && raw.kind === 'tool' && Replies.TOOLS.has(raw.name)) { delete raw.summary; delete raw.error; } // both can hold the plan's text
-  if (raw && raw.kind === 'waiting' && typeof raw.sid === 'string') {
-    // Claude Code's notification for a prompt ask.js already recorded: one prompt, one entry.
-    const s = store.find(raw.sid), w = s && s.state.waiting;
-    if (w && Object.values(ASK_TEXT).includes(w.text) && !otherPrompt(raw.text)) return { ok: true };
+  // The notification for an open card that the session already shows as waiting. Anything else is recorded: a second entry is
+  // harmless, a lost one is not.
+  if (raw && raw.kind === 'waiting') {
+    const card = replies.pending().find(c => c.sid === raw.sid && names(raw.text, c.tool)), w = card && getSession(card.sid).state.waiting;
+    if (w && w.text === ASK_TEXT[card.tool]) return { ok: true };
   }
-  return handleEvent(raw);
+  const res = handleEvent(raw);
+  // ExitPlanMode succeeds only once the user approves. If the page did that, the plan is already decided.
+  if (res.ok && raw.kind === 'tool' && raw.name === 'ExitPlanMode' && raw.ok !== false) {
+    const open = openPlans.get(planKey(raw.sid, raw.agent));
+    if (open && !(raw.t < open.t - 3000)) decidePlan(raw.sid, raw.agent, 'approved'); // much older: a late event about an earlier plan
+  }
+  return res;
 }
 
 // Hold the hook's request until the page answers or the card is withdrawn.
 async function askRoute(req, res) {
   const b = JSON.parse(await readBody(req));
-  const { id, done } = replies.ask(b);
+  const { id, card, done } = replies.ask(b);
   res.on('close', () => replies.reply(id, { kind: 'released' })); // the hook is gone; does nothing once answered
   const agent = b.agent || null, w = getSession(b.sid).state.waiting;
-  // Skipped when this prompt is already in the log: the notification came first, or the hook reconnected.
-  if (!w || (w.agent || null) !== agent || otherPrompt(w.text)) handleEvent({ kind: 'waiting', sid: b.sid, agent, text: ASK_TEXT[b.tool], t: Date.now() });
+  // Skipped only when this prompt's own notification got here a moment before.
+  if (id && !(w && (w.agent || null) === agent && names(w.text, b.tool) && Date.now() - w.t < 5000)) handleEvent({ kind: 'waiting', sid: b.sid, agent, text: ASK_TEXT[b.tool], t: Date.now() });
+  if (id && card.tool === 'ExitPlanMode') showPlan(card);
   return json(res, 200, await done);
 }
 async function notesRoute(req, res) {
@@ -186,12 +211,15 @@ async function sendRoute(req, res, p) {
   const at = req.method + ' ' + p;
   if (at === 'GET /api/replies') return json(res, 200, { cards: replies.pending(), notes: replies.allNotes() });
   if (at === 'POST /api/reply') {
-    const b = JSON.parse(await readBody(req)), result = replies.reply(b.id, b.reply);
+    const b = JSON.parse(await readBody(req)), card = replies.pending().find(c => c.id === b.id), result = replies.reply(b.id, b.reply);
+    const decision = { approve: 'approved', sendback: 'sentback' }[b.reply && b.reply.kind];
+    if (result === 'ok' && decision) decidePlan(card.sid, card.agent, decision);
     return json(res, REPLY_STATUS[result], { ok: result === 'ok', result });
   }
   if (at === 'POST /api/note') {
     const b = JSON.parse(await readBody(req));
     if (typeof b.sid !== 'string' || !findSession(b.sid)) return json(res, 404, { ok: false, error: 'no such session' });
+    if (findSession(b.sid).state.meta.status === 'ended') return json(res, 409, { ok: false, error: 'That session has ended.' });
     return json(res, 200, { ok: true, id: replies.addNote(b) });
   }
   const m = req.method === 'GET' && /^\/api\/s\/([^/]+)\/(plans|changes)$/.exec(p);
@@ -234,15 +262,16 @@ function sendOk(req) { return originOk(req) && cfg.sameSecret(req.headers['x-coc
 // What changed since the session started, by task. The folder and commit come from the stored session only.
 async function changes(res, s) {
   const { head, headCwd, cwd } = s.state.meta;
-  let files = [], where, reason;
+  let files = [], where, reason, note;
   try {
     where = await Changes.read(headCwd || cwd, head);
     files = where;
+    note = where.note;
   } catch (e) {
     if (!e.plain) console.error(new Date().toISOString(), 'changes', e && e.stack || e);
     reason = e.plain ? e.message : 'The changes could not be read.';
   }
-  json(res, 200, { files, reason, groups: Core.changesByTask(s.state, files, where) });
+  json(res, 200, { files, reason, note, groups: Core.changesByTask(s.state, files, where) });
 }
 
 function json(res, code, obj) {
@@ -271,7 +300,8 @@ const PAGE_HEADERS = { 'content-security-policy': "default-src 'self'; script-sr
 const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port, cfg.remoteHost);
 // Scripts the page loads, served by basename from this fixed list so nothing else reaches the disk (v1.7.0).
 const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8'], ['plan.js', 'text/javascript; charset=utf-8'],
-  ['reply.js', 'text/javascript; charset=utf-8'], ['reply.css', 'text/css; charset=utf-8']]);
+  ['reply.js', 'text/javascript; charset=utf-8'], ['reply.css', 'text/css; charset=utf-8'],
+  ['review.js', 'text/javascript; charset=utf-8'], ['review.css', 'text/css; charset=utf-8']]);
 
 const server = http.createServer(async (req, res) => {
   // DNS rebinding guard: a hostile site whose domain now resolves to 127.0.0.1 is same-origin

@@ -51,7 +51,7 @@ jobs:
           node-version: 22
       - name: Manifests are valid JSON
         run: |
-          for f in .claude-plugin/marketplace.json mission-cockpit/.claude-plugin/plugin.json mission-cockpit/hooks/hooks.json; do
+          for f in .claude-plugin/marketplace.json mission-cockpit/.claude-plugin/plugin.json mission-cockpit/hooks/hooks.json mission-cockpit/plugin.json mission-cockpit/hooks/codex-hooks.json mission-cockpit/mcp.json .agents/plugins/marketplace.json; do
             node -e "JSON.parse(require('fs').readFileSync('$f','utf8'))" && echo "ok  $f"
           done
       - name: Claude Code plugin validator

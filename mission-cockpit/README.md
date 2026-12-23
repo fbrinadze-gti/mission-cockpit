@@ -1,6 +1,6 @@
 # Mission Cockpit for Claude Code
 
-A live command-and-control page for Claude Code. When Claude starts building something, your browser opens a cockpit for that session that shows:
+A live command-and-control page for Claude Code and Codex. When your agent starts building something, your browser opens a cockpit for that session that shows:
 
 - **Flight plan**: a Gantt chart of every task on a live timeline, with dependency arrows, a NOW line, forecast bars for work not started, and blocked tasks outlined in red. The critical path is outlined in cyan, with an ETA in the header. Hover a task to light up everything upstream and downstream of it; click it to see the files it read and edited.
 - **Crew**: the main agent and every sub-agent, the task each one is on, run time, last action, and tokens and cost.
@@ -19,14 +19,14 @@ A live command-and-control page for Claude Code. When Claude starts building som
 
 ## Install
 
-Needs Node 18 or later on your PATH (Claude Code already needs it). In Claude Code:
+Needs Node 18 or later on your PATH (Codex doesn't need Node itself, but its hooks do). In Claude Code:
 
 ```
 /plugin marketplace add fbrinadze-gti/mission-cockpit
 /plugin install mission-cockpit@mission-cockpit-local
 ```
 
-Restart Claude Code. To see it right away, run `/cockpit demo` or `node scripts/cli.js demo` from this folder.
+Restart Claude Code. For Codex, run `codex plugin marketplace add fbrinadze-gti/mission-cockpit`, enable it in `/plugins` and approve its hooks in `/hooks`. To see it right away, run `/cockpit demo` or `node scripts/cli.js demo` from this folder.
 
 Full docs (including how it works), screenshots and a live demo: https://github.com/fbrinadze-gti/mission-cockpit. To try the team board locally, run `npm run demo -- --team` from the repository root.
 

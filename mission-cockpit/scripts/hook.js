@@ -14,6 +14,8 @@ const cfg = require('./config');
 const { trunc } = require('../web/core.js');
 
 const MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
+const ai = process.argv.indexOf('--agent');
+const AGENT = ai > -1 && process.argv[ai + 1] || 'claude';
 const TASK_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite', 'Task', 'Agent', 'TaskList', 'TaskGet', 'TaskOutput', 'TaskStop']);
 const AGENT_TOOLS = new Set(['Task', 'Agent']);
 // The PreToolUse --activity matcher in hooks.json (#64): only calls that can outlast the stall timer
@@ -22,6 +24,16 @@ const LONG_TOOLS = 'Bash|PowerShell|WebFetch|WebSearch|AskUserQuestion|ExitPlanM
 const LONG_RE = new RegExp('^(?:' + LONG_TOOLS + ')$');
 
 function done() { process.exit(0); }
+
+// Opt-in (COCKPIT_CAPTURE=1): keep each raw payload, redacted, to learn what an agent really sends.
+function capture(raw, agent) {
+  if (process.env.COCKPIT_CAPTURE !== '1') return;
+  try {
+    const f = path.join(cfg.dir, 'capture', agent + '.jsonl');
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.appendFileSync(f, redact(raw) + '\n');
+  } catch (_) {}
+}
 
 // Hide obvious secrets before anything leaves the hook.
 function redact(s) {
@@ -307,11 +319,14 @@ async function main() {
   let raw = '';
   process.stdin.setEncoding('utf8');
   for await (const c of process.stdin) raw += c;
-  let input;
+  if (process.env.COCKPIT_DISABLE === '1') return done(); // disabled means no writes at all, not even capture
+  capture(raw, AGENT);
+  let input, more = 0;
   try { input = JSON.parse(raw); } catch (_) { return done(); }
-  if (process.env.COCKPIT_DISABLE === '1') return done();
+  if (AGENT === 'codex') ({ input, more } = require('./codex.js').fromCodex(input));
   const ev = normalize(input);
   if (!ev || !input.session_id) return done();
+  if (more > 0) ev.summary = (ev.summary || '') + ' (+' + more + ' more)';
   ev.sid = input.session_id;
   ev.t = Date.now();
 
@@ -326,15 +341,14 @@ async function main() {
       try { res = await post(ev); } catch (_) {}
     }
   }
-  if (res && ev.kind === 'stop') {
+  if (res && ev.kind === 'stop' && AGENT === 'claude') { // Codex has no transcript to price
     const u = readUsage(input.transcript_path, cfg.usageFile(ev.sid));
     if (u) await post(Object.assign({ kind: 'usage', sid: ev.sid, t: Date.now() }, u)).catch(() => {}); // best effort; the stop already landed
   }
   // #61: a loop this call started. Exit 2 under asyncRewake hands stderr to Claude; the tool already ran, so nothing is blocked.
-  const note = res && MODE === 'activity' && loopNote(res);
-  if (note) { process.exitCode = 2; process.stderr.write(note + '\n', () => process.exit()); return; } // exit once the note is flushed
-  const msg = res && MODE === 'tasks' && notice(res);
-  if (msg) process.stdout.write(JSON.stringify({ systemMessage: msg }));
+  const out = output(res, MODE, AGENT, input.hook_event_name);
+  if (out.stdout) process.stdout.write(out.stdout);
+  if (out.stderr) { process.exitCode = 2; process.stderr.write(out.stderr + '\n', () => process.exit()); return; } // exit once the note is flushed
   done();
 }
 
@@ -353,9 +367,21 @@ function notice(res) {
   return open || null;
 }
 
-if (require.main === module) {
+// What the hook prints and exits with. Claude reads the loop note from stderr on exit 2; Codex takes it as additionalContext on exit 0.
+function output(res, mode, agent, eventName) {
+  const note = res && mode === 'activity' && loopNote(res);
+  if (note) return agent === 'codex'
+    ? { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: eventName || 'PostToolUse', additionalContext: note } }), stderr: null, exitCode: 0 }
+    : { stdout: null, stderr: note, exitCode: 2 };
+  const msg = res && mode === 'tasks' && notice(res);
+  return { stdout: msg ? JSON.stringify({ systemMessage: msg }) : null, stderr: null, exitCode: 0 };
+}
+
+// Exported even when run as the hook: codex.js requires this file back for redact().
+// The entry path: the 4 s hard stop, then main(). Codex's commandWindows form calls this through node -e.
+function run() {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
-} else {
-  module.exports = { normalize, redact, extractId, readUsage, priceFor, notice, loopNote, LONG_TOOLS };
 }
+module.exports = { run, capture, normalize, redact, extractId, readUsage, priceFor, notice, loopNote, output, LONG_TOOLS };
+if (require.main === module) run();

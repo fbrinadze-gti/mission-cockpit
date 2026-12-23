@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mission-cockpit",
+  "version": "1.12.0",
+  "description": "Mission-control page for Codex: live Gantt of the plan, the agents on each task, and an activity feed. Opens automatically when Codex starts building.",
+  "author": {
+    "name": "fbrinadze-gti",
+    "url": "https://github.com/fbrinadze-gti"
+  },
+  "license": "MIT",
+  "homepage": "https://fbrinadze-gti.github.io/mission-cockpit/",
+  "repository": "https://github.com/fbrinadze-gti/mission-cockpit",
+  "extensions": {
+    "com.openai": { "hooks": "./hooks/codex-hooks.json" }
+  }
+}

@@ -122,13 +122,13 @@ function statusOf(p, headers = {}, port = PORT) {
   });
 }
 // Starts a server on dir, waits for its token file, and returns { port, token, stop }.
-async function serverOn(dir) {
+async function serverOn(dir, { args = [], stdio = 'ignore' } = {}) {
   const port = 48900 + Math.floor(Math.random() * 90);
-  const srv = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(port), COCKPIT_DIR: dir }, stdio: 'ignore' });
+  const srv = spawn(process.execPath, [...args, SERVER], { env: { ...env, COCKPIT_PORT: String(port), COCKPIT_DIR: dir }, stdio });
   for (let i = 0; i < 60; i++) {
     try { await req('GET', '/api/health', null, {}, port); break; } catch (_) { await sleep(100); }
   }
-  return { port, token: fs.readFileSync(path.join(dir, 'token'), 'utf8'), async stop() {
+  return { port, srv, token: fs.readFileSync(path.join(dir, 'token'), 'utf8'), async stop() {
     srv.kill(); await new Promise(r => srv.exitCode !== null ? r() : srv.on('exit', r));
   } };
 }
@@ -780,4 +780,29 @@ test('a reply split inside a multi-byte character is read whole by cfg.call', as
   await new Promise(r => c.on('close', r));
   s.close();
   assert.equal(out, 'caf' + E_ACUTE);
+});
+
+// A save waits up to a second; every way out of the server writes it first.
+async function savedAfter(leave, opts) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-flush-'));
+  try {
+    const s = await serverOn(dir, opts);
+    try {
+      await req('POST', '/api/event', { sid: 'last', kind: 'prompt', text: 'bye' }, { 'x-cockpit': s.token }, s.port);
+      await leave(s);
+      await until(() => s.srv.exitCode !== null);
+      return JSON.parse(fs.readFileSync(path.join(dir, 'sessions', 'last.json'), 'utf8')).events.map(e => e.text);
+    } finally { await s.stop(); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('an event posted just before /api/shutdown is in the saved file', async () => {
+  assert.deepEqual(await savedAfter(s => req('POST', '/api/shutdown', null, { 'x-cockpit': s.token }, s.port)), ['bye']);
+});
+
+test('a signal saves what is pending before the server exits', async () => {
+  // Windows can't deliver SIGTERM to a child, so the child raises it on itself when told to.
+  const pre = path.join(DIR, 'raise.js');
+  fs.writeFileSync(pre, "process.on('message', s => process.emit(s, s)); process.channel.unref();");
+  assert.deepEqual(await savedAfter(s => s.srv.send('SIGTERM'), { args: ['-r', pre], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }), ['bye']);
 });

@@ -112,3 +112,35 @@ test('list() entries carry lane, laneSince and waiting (#75)', () => {
   assert.equal(by.b.waiting, null);
   assert.equal(typeof by.b.laneSince, 'number');
 });
+
+test('a failed rename keeps the old file and saves again on the next event', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-sess-'));
+  const file = path.join(dir, 'a.json');
+  const cfg = { sessionsDir: dir, sessionFile: id => path.join(dir, id + '.json'), coreOpts: {}, retentionDays: 14,
+    history: false, historyFile: path.join(dir, 'history.json'), historyDays: 90 };
+  const S = Sessions.create({ cfg, Core, History });
+  const saved = () => JSON.parse(fs.readFileSync(file, 'utf8')).events.length;
+  S.handle({ sid: 'a', kind: 'session_start', t: B });
+  S.flush();
+  assert.equal(saved(), 1);
+
+  const log = t.mock.method(console, 'error', () => {});
+  const rename = t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('EPERM: locked'), { code: 'EPERM' }); });
+  S.handle({ sid: 'a', kind: 'prompt', text: 'one', t: B + 1 });
+  S.flush();
+  assert.equal(saved(), 1, 'the old file is whole');
+  S.flush();
+  assert.equal(rename.mock.callCount(), 2, 'the save stays pending');
+  assert.equal(log.mock.callCount(), 1, 'logged once, not on every retry');
+  rename.mock.restore();
+
+  S.handle({ sid: 'a', kind: 'prompt', text: 'two', t: B + 2 });
+  S.flush();
+  assert.equal(saved(), 3);
+  S.flush(); // nothing pending: nothing written
+  // A temp file left by a crash is never loaded.
+  fs.writeFileSync(path.join(dir, 'b.json.tmp'), '{"events":[');
+  const R = Sessions.create({ cfg, Core, History });
+  await new Promise(r => R.loadAll(r));
+  assert.equal(R.size(), 1);
+});

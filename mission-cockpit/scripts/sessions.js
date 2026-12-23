@@ -39,12 +39,24 @@ function create({ cfg, Core, History }) {
 
   // Written at most a second after a change, so a session that never goes quiet is still saved.
   function save(s) {
-    if (s.saveTimer) return;
-    s.saveTimer = setTimeout(() => {
-      s.saveTimer = null;
-      fs.writeFile(cfg.sessionFile(s.id), JSON.stringify({ id: s.id, events: s.events }), () => {});
-    }, 1000);
+    if (!s.saveTimer) s.saveTimer = setTimeout(write, 1000, s);
   }
+  // Temp file and rename (history.js's save), so a crash leaves the old log whole. Synchronous, so a
+  // flush on exit can't race a half-done write. A failed save is logged once and tried again.
+  function write(s) {
+    clearTimeout(s.saveTimer);
+    s.saveTimer = null;
+    try {
+      History.save(cfg.sessionFile(s.id), { id: s.id, events: s.events });
+      s.saveFailed = false;
+    } catch (e) {
+      if (!s.saveFailed) console.error(new Date().toISOString(), 'session not saved, will retry', e.message);
+      s.saveFailed = true;
+      save(s);
+    }
+  }
+  // Write every pending save now: the server is about to exit.
+  function flush() { for (const s of sessions.values()) if (s.saveTimer) write(s); }
 
   // The server's own 'prior' event (#15) is not in clean()'s allowlist, so a hook can't post one; a saved one
   // is kept on reload with only its finite-number durations, or the history forecast is lost on restart.
@@ -165,7 +177,7 @@ function create({ cfg, Core, History }) {
     return { s, before, planned };
   }
 
-  return { get, find, info, list, all, record, handle, loadAll, size: () => sessions.size, values: () => sessions.values(),
+  return { get, find, info, list, all, record, handle, loadAll, flush, size: () => sessions.size, values: () => sessions.values(),
     onChange: fn => { listeners.push(fn); } };
 }
 

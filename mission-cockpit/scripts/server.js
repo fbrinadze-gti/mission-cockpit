@@ -39,6 +39,9 @@ let lastActivity = Date.now();
 const findSession = store.find, getSession = store.get, sessionInfo = store.info, listSessions = store.list;
 // Every recorded event streams to the pages watching its session.
 store.onChange((s, ev) => { for (const c of s.clients) send(c, 'ev', ev); });
+// Saves wait up to a second: write the pending ones on every way out (shutdown, idle, missing files, signals).
+process.on('exit', () => store.flush());
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(0));
 
 function openBrowser(url) {
   if (cfg.noBrowser) return false;

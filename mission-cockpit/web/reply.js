@@ -570,6 +570,7 @@
   // A note written elsewhere on the page (the comments on a diff). Resolves { ok, message }.
   function note(text, taskKey) {
     var tk = taskKey == null ? null : O.state().tasks[taskKey];
+    if (unreachable(O.sid())) return Promise.resolve({ ok: false, message: NO_NOTES });
     return sendCall('/api/note', { sid: O.sid(), task: tk ? String(tk.id) : null, text: text }).then(function (r) {
       if (r.status === 200) { refresh(); return { ok: true }; }
       if (r.status === 403) { unpair(); lostNote = true; show(); } // offers pairing with no question open

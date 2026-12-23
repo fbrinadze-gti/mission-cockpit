@@ -29,7 +29,7 @@ async function open(events, { paired = true, server = {}, ...o } = {}) {
   const api = (url, opt) => {
     if (url.startsWith('/api/pair')) return [200, { code: '123456', ticket: 't', cli: '/x/cli.js', state: 'waiting' }];
     if ((opt.headers || {})['x-cockpit-send'] !== KEY || s.locked) return [403, null];
-    if (url === '/api/replies') return [200, { cards: s.cards, notes: s.notes }];
+    if (url === '/api/replies') return [200, { cards: s.cards, notes: s.notes, canNote: s.canNote }];
     if (url === '/api/reply') return s.reply;
     if (url === '/api/note') return s.note;
     if (url.endsWith('/changes')) return [200, s.changes];
@@ -180,6 +180,20 @@ test('a comment on a diff survives switching views, and is sent as a note on its
   const sent = p.calls.filter(c => c.url === '/api/note').pop().body;
   assert.equal(sent.sid, 'abc'); assert.equal(sent.task, '2'); assert.match(sent.text, /src\/a\.ts line 1: why\?/);
   assert.equal(button(p.$('changes'), 'Send 1 comment'), undefined);
+});
+
+test("comments stay, with the note form's own reason, while no note can reach the session", async () => {
+  const p = await open(TWO, { server: { canNote: { abc: false } } });
+  button(row(p, '1:2'), 'Write a note to Claude').click();
+  const why = row(p, '1:2').querySelectorAll('p').map(e => e.textContent).find(t => /can't reach/.test(t));
+  assert.ok(why);
+  await comments(p, 'why?'); button(p.$('changes'), 'Add comment').click();
+  button(p.$('changes'), 'Send 1 comment').click(); await settle(p);
+  assert.ok(!p.calls.some(c => c.url === '/api/note'), 'not sent');
+  assert.ok(p.$('changes').textContent.includes(why)); assert.match(p.$('changes').textContent, /why\?/);
+  p.server.canNote = { abc: true }; p.stream.emit('replies', {}); await settle(p);
+  button(p.$('changes'), 'Send 1 comment').click(); await settle(p);
+  assert.equal(p.calls.filter(c => c.url === '/api/note').length, 1);
 });
 
 test('unpaired, Changes says what turning on answering gives, and starts it; pairing then loads them', async () => {

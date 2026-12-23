@@ -74,10 +74,11 @@ select{padding:6px 8px;background:var(--panel)}
 body.hangar #mission .stat:not(.s-status),body.hangar .pb{display:none}
 #progress{position:relative;overflow:hidden;height:4px;display:flex;background:var(--line)}
 #progress i{display:block;height:100%;transition:width .4s}
-#waiting{display:none;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:6px 24px;background:var(--warnbg);border-top:1px solid var(--amber);color:var(--ink)}
+#waiting{display:none;align-items:center;gap:4px 14px;padding:6px 24px;background:var(--warnbg);border-top:1px solid var(--amber);color:var(--ink)}
 #waiting b{color:var(--amber);margin-right:8px}
-#waiting-text{min-width:0;overflow-wrap:anywhere}
+#waiting-text{overflow-wrap:anywhere;margin-right:8px}
 #waiting-age{color:var(--dim)}
+#waiting>div{flex:1 1 0;min-width:0} #waiting>.btn{flex:none}
 #waiting .btn{border-color:var(--amber);margin-left:auto}
 
 /* where Claude's questions go when no row fits them; the element moves into its row otherwise */
@@ -291,7 +292,7 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
   #mission,#progress{background-color:var(--panel)}
   #mission{gap:10px 20px} .title{flex-basis:100%} #mission-name{font-size:19px;-webkit-line-clamp:3}
   .stat{flex:1 1 40%} .stat .num{font-size:16px}
-  #waiting{flex-wrap:nowrap;position:sticky;top:0;z-index:20;border-bottom:1px solid var(--amber)}
+  #waiting{position:sticky;top:0;z-index:20;border-bottom:1px solid var(--amber)}
   .th{display:block}
   .txt{min-height:44px;padding:10px 4px 4px 10px}
   .bar-slot{min-height:44px}
@@ -326,7 +327,7 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
     <div class="stat"><div class="lbl">Cost so far</div><div class="num" id="cost">—</div></div>
   </section>
   <div id="progress"></div>
-  <div id="waiting"><span id="waiting-text" role="alert"></span><span id="waiting-age"></span><button class="btn" id="waiting-go">Show the task</button></div>
+  <div id="waiting"><div><span id="waiting-text" role="alert"></span> <span id="waiting-age"></span></div><button class="btn" id="waiting-go">Show the task</button></div>
 </div>
 <div id="slot-home"><div id="reply-slot"></div></div>
 <div id="live" class="sr" role="status"></div>

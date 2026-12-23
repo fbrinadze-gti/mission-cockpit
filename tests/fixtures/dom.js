@@ -165,6 +165,7 @@ function openPage({ api = null, phone = false, search = '', events = [], path: p
       const [status, body] = known ? [200, answers[at]] : api ? api(url, o) : [404, {}];
       return now({ status, ok: status === 200, json: () => now(body == null ? body : JSON.parse(JSON.stringify(body))) });
     },
+    performance: { now: () => Date.now() + ahead },
     getSelection: () => ({ isCollapsed: true, anchorNode: null, focusNode: null, toString: () => '' }),
     EventSource, addEventListener() {}, innerWidth: 1600, innerHeight: 900,
     requestAnimationFrame: fn => { frames.push(fn); },

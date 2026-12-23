@@ -1112,3 +1112,13 @@ test('the recap holds only title, tasks, agents, minutes and accuracy', () => {
   Core.apply(st, Object.assign({ t: 300000 }, status('1', 'in_progress')));
   assert.equal(Core.recap(st, 1).accuracy, null, 'no verdict until every task is done');
 });
+
+test('the recap of an earlier unfinished mission ends at its own last task event', () => {
+  const st = Core.createState(), at = (min, ev) => Core.apply(st, Object.assign({ t: 1000 + min * 60000 }, ev));
+  at(0, task('1', 'One')); at(0, task('2', 'Two'));
+  at(1, status('1', 'completed')); at(2, status('2', 'completed'));
+  at(60, task('3', 'Next'));
+  at(61, status('2', 'pending'));
+  assert.equal(st.mission, 2);
+  assert.equal(Core.recap(st, 1).minutes, 2, 'not the hour until the next mission began');
+});

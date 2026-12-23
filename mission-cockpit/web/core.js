@@ -848,15 +848,17 @@
 
   // What the shareable recap image shows, and nothing else: no prompts, file names or cost. The title is
   // only a placeholder for the user to edit (a mission label is the prompt's own words). minutes runs
-  // from the mission's start to its last finished task (to the last event while unfinished). accuracy is
+  // from the mission's start to its last finished task. Unfinished: to the last event for the current
+  // mission, to its own last task event for an earlier one. accuracy is
   // the shorter of forecast and actual over the longer, in percent; null until every task is done.
   function recap(st, m) {
     m = m == null ? st.mission : m;
     var ms = st.missions[m - 1];
     if (!ms) return null;
     var ts = missionTasks(st, m), p = planVsActual(st, m);
-    var last = ts.reduce(function (a, tk) { return Math.max(a, tk.done || 0); }, 0);
-    if (missionState(st, m) !== 'done') last = Math.min(st.meta.last || last, missionEnd(st, m));
+    var last = ts.reduce(function (a, tk) { return Math.max(a, tk.created || 0, tk.started || 0, tk.done || 0); }, ms.started);
+    if (missionState(st, m) === 'done') last = ts.reduce(function (a, tk) { return Math.max(a, tk.done || 0); }, ms.started);
+    else if (m === st.mission) last = st.meta.last || last;
     return {
       title: 'Mission ' + m,
       tasks: ts.length,

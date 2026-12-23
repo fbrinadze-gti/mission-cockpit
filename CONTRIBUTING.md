@@ -21,7 +21,7 @@ Run `npm run stop` to stop the local server after you change server code, so the
 
 See [How it works](README.md#how-it-works) for the hooks, scripts, reducer and skill. Under `mission-cockpit/`:
 
-- `web/index.html` is the cockpit page (vanilla JS + SVG). `web/gantt.js` is the Flight Plan renderer (TASKS and AGENTS views), shared by the cockpit page and the board page.
+- `web/index.html` is the cockpit page (vanilla JS + SVG), with its script in `web/page.js`. `web/gantt.js` is the Flight Plan renderer (TASKS and AGENTS views), shared by the cockpit page and the board page.
 - `web/board.html`, `web/board.css` and `web/board-page.js` are the team board page.
 - `scripts/sessions.js` holds session state, saving and retention. `scripts/server.js` is the local HTTP, auth and routing.
 - `scripts/gitremote.js` reads the git remote for the project id. `scripts/team.js` is the opt-in publisher. `scripts/board.js` is the board server.

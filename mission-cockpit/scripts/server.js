@@ -27,6 +27,7 @@ const Core = require('../web/core.js');
 const History = require('./history');
 const Sessions = require('./sessions');
 const Plans = require('./plans');
+const { planHash } = require('./hook');
 const Team = require('./team');
 const Replies = require('./replies');
 const Gitremote = require('./gitremote');
@@ -147,20 +148,18 @@ const ASK_TEXT = { AskUserQuestion: 'Claude asked you a question', ExitPlanMode:
 const names = (text, tool) => String(text).includes(tool); // Claude Code's notification says which tool is asking
 
 // Plan versions: the log gets the version, the decision and the time; the masked text goes to its own file (plans.js).
-const openPlans = new Map(); // session and agent -> {version, t}: the plan Claude last showed, until it is decided
+const openPlans = new Map(); // session and agent -> {sid, version, hash, t}: the plan Claude last showed, until it is decided or the turn is over
 const planKey = (sid, agent) => JSON.stringify([sid, agent || null]);
-function decidePlan(sid, agent, decision) {
-  const open = openPlans.get(planKey(sid, agent));
-  if (!open) return;
+function decidePlan(sid, agent, version, decision) {
   openPlans.delete(planKey(sid, agent));
-  handleEvent({ kind: 'plan', sid, version: open.version, decision, t: Date.now() });
+  if (version) handleEvent({ kind: 'plan', sid, version, decision, t: Date.now() });
 }
 function showPlan(card) {
   const { sid, agent, t } = card;
   openPlans.delete(planKey(sid, agent));
   try { card.version = Plans.save(sid, card.plan); }
   catch (e) { return console.error(new Date().toISOString(), 'plan version not saved:', e.message); } // the card still works
-  openPlans.set(planKey(sid, agent), { version: card.version, t });
+  openPlans.set(planKey(sid, agent), { sid, version: card.version, hash: planHash(card.plan), t });
   const last = getSession(sid).state.plan;
   if (!last || last.version !== card.version) handleEvent({ kind: 'plan', sid, version: card.version, decision: 'shown', t });
 }
@@ -173,11 +172,18 @@ function intake(raw) {
     const card = replies.pending().find(c => c.sid === raw.sid && names(raw.text, c.tool)), w = card && getSession(card.sid).state.waiting;
     if (w && w.text === ASK_TEXT[card.tool]) return { ok: true };
   }
+  const hash = raw && raw.planHash;
+  if (raw) delete raw.planHash; // not for the log
   const res = handleEvent(raw);
-  // ExitPlanMode succeeds only once the user approves. If the page did that, the plan is already decided.
+  // The turn is over: a plan nobody approved was turned down. An event from before it was shown says nothing about it.
+  if (res.ok && ['prompt', 'stop', 'session_end'].includes(raw.kind)) {
+    for (const [k, o] of openPlans) if (o.sid === raw.sid && !(raw.t < o.t)) openPlans.delete(k);
+  }
+  // ExitPlanMode succeeds only once the user approves. If the page did that, the plan is already decided. Any other
+  // plan than the one shown (its ask never got here, or the user edited it) has no version to record.
   if (res.ok && raw.kind === 'tool' && raw.name === 'ExitPlanMode' && raw.ok !== false) {
     const open = openPlans.get(planKey(raw.sid, raw.agent));
-    if (open && !(raw.t < open.t - 3000)) decidePlan(raw.sid, raw.agent, 'approved'); // much older: a late event about an earlier plan
+    if (open && open.hash === hash) decidePlan(raw.sid, raw.agent, open.version, 'approved');
   }
   return res;
 }
@@ -194,7 +200,10 @@ async function askRoute(req, res) {
   return json(res, 200, await done);
 }
 async function notesRoute(req, res) {
-  const { sid } = JSON.parse(await readBody(req)), gone = new AbortController();
+  const { sid, t } = JSON.parse(await readBody(req)), gone = new AbortController();
+  // The session ended after this hook started (t): nobody is left to wake. One that ended before is being resumed.
+  const s = typeof sid === 'string' && findSession(sid);
+  if (s && !live(sid) && !(s.state.meta.last < t)) return json(res, 200, { notes: [] });
   res.on('close', () => { if (!res.writableFinished) gone.abort(); });
   return json(res, 200, { notes: await replies.waitNotes(sid, gone.signal) });
 }
@@ -209,11 +218,13 @@ function pairConfirm(code) {
 const REPLY_STATUS = { ok: 200, gone: 410, invalid: 400 };
 async function sendRoute(req, res, p) {
   const at = req.method + ' ' + p;
-  if (at === 'GET /api/replies') return json(res, 200, { cards: replies.pending(), notes: replies.allNotes() });
+  if (at === 'GET /api/replies') return json(res, 200, { cards: replies.pending(), notes: replies.allNotes(),
+    // Whether a note can reach each open session: false until its first notes waiter (claude -p never has one).
+    canNote: Object.fromEntries([...store.values()].filter(s => live(s.id)).map(s => [s.id, replies.canNote(s.id)])) });
   if (at === 'POST /api/reply') {
     const b = JSON.parse(await readBody(req)), card = replies.pending().find(c => c.id === b.id), result = replies.reply(b.id, b.reply);
     const decision = { approve: 'approved', sendback: 'sentback' }[b.reply && b.reply.kind];
-    if (result === 'ok' && decision) decidePlan(card.sid, card.agent, decision);
+    if (result === 'ok' && decision) decidePlan(card.sid, card.agent, card.version, decision);
     return json(res, REPLY_STATUS[result], { ok: result === 'ok', result });
   }
   if (at === 'POST /api/note') {

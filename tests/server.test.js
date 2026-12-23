@@ -7,9 +7,10 @@ const http = require('http');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
+const freePort = require('./fixtures/port.js');
 const { spawn } = require('child_process');
 
-const PORT = 47000 + Math.floor(Math.random() * 900);
+const PORT = freePort();
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-test-'));
 const env = { ...process.env, COCKPIT_PORT: String(PORT), COCKPIT_DIR: DIR, COCKPIT_NO_BROWSER: '1' };
 const SERVER = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'server.js');
@@ -44,7 +45,7 @@ test.before(async () => {
     try { await req('GET', '/api/health'); TOKEN = fs.readFileSync(path.join(DIR, 'token'), 'utf8'); return; }
     catch (_) { await sleep(100); }
   }
-  throw new Error('server did not start');
+  throw new Error('server did not start on port ' + PORT + ', exit code ' + server.exitCode);
 });
 
 // A stand-in for whatever else might hold the port. Records every request it gets.
@@ -123,14 +124,18 @@ function statusOf(p, headers = {}, port = PORT) {
 }
 // Starts a server on dir, waits for its token file, and returns { port, token, stop }.
 async function serverOn(dir, { args = [], stdio = 'ignore' } = {}) {
-  const port = 48900 + Math.floor(Math.random() * 90);
+  // Only our own process counts as up: another cockpit on the port would answer with its own token.
+  const port = freePort();
   const srv = spawn(process.execPath, [...args, SERVER], { env: { ...env, COCKPIT_PORT: String(port), COCKPIT_DIR: dir }, stdio });
-  for (let i = 0; i < 60; i++) {
-    try { await req('GET', '/api/health', null, {}, port); break; } catch (_) { await sleep(100); }
-  }
-  return { port, srv, token: fs.readFileSync(path.join(dir, 'token'), 'utf8'), async stop() {
-    srv.kill(); await new Promise(r => srv.exitCode !== null ? r() : srv.on('exit', r));
-  } };
+  const stop = async () => { srv.kill(); await new Promise(r => srv.exitCode !== null ? r() : srv.on('exit', r)); };
+  try {
+    let pid;
+    for (let i = 0; i < 60 && !pid; i++) {
+      try { pid = JSON.parse((await req('GET', '/api/health', null, {}, port)).body).pid; } catch (_) { await sleep(100); }
+    }
+    assert.equal(pid, srv.pid, 'the server on port ' + port + ' is the one started here');
+    return { port, srv, stop, token: fs.readFileSync(path.join(dir, 'token'), 'utf8') };
+  } catch (e) { await stop(); throw e; } // never leave one behind
 }
 
 test('the read routes refuse a request without the token (#50)', async () => {
@@ -469,7 +474,7 @@ test('#72: a turn with usage prints nothing in Claude Code', async () => {
 test('#72: old budget settings are ignored: the server starts and stamps no budget', async () => {
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-test-'));
   fs.writeFileSync(path.join(dir2, 'config.json'), JSON.stringify({ budget: { missionCost: 5, missionTokens: 1000, warnAt: 0.5 } }));
-  const port2 = PORT + 1000;
+  const port2 = freePort();
   const s2 = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(port2), COCKPIT_DIR: dir2, COCKPIT_BUDGET_COST: '5', COCKPIT_BUDGET_TOKENS: '1000' }, stdio: 'ignore' });
   try {
     let token2;
@@ -486,7 +491,7 @@ test('#72: old budget settings are ignored: the server starts and stamps no budg
 
 // ---- restart with saved history (#35, #36) ----
 test('the server listens before it loads history; an early event keeps its saved session in order; a stale turn lists idle', async () => {
-  const port = 48000 + Math.floor(Math.random() * 900), N = 30;
+  const port = freePort(), N = 30;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-load-'));
   fs.mkdirSync(path.join(dir, 'sessions'));
   for (let i = 0; i < N; i++) {
@@ -592,7 +597,7 @@ test('the hook cannot post a prior', async () => {
 test('history: false writes no file', async () => {
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-nohist-'));
   fs.writeFileSync(path.join(dir2, 'config.json'), '{"history": false}');
-  const port2 = PORT + 1000;
+  const port2 = freePort();
   const s2 = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(port2), COCKPIT_DIR: dir2 }, stdio: 'ignore' });
   try {
     let tok;
@@ -607,7 +612,7 @@ test('a server whose web files are deleted exits cleanly (#11)', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-gone-'));
   const home = path.join(root, 'home'); fs.mkdirSync(home);
   fs.cpSync(path.join(__dirname, '..', 'mission-cockpit'), path.join(root, 'mission-cockpit'), { recursive: true });
-  const port = 47900 + Math.floor(Math.random() * 90);
+  const port = freePort();
   const child = spawn(process.execPath, [path.join(root, 'mission-cockpit', 'scripts', 'server.js')], {
     env: { ...process.env, HOME: home, USERPROFILE: home, COCKPIT_DIR: path.join(home, 'c'), COCKPIT_PORT: String(port), COCKPIT_NO_BROWSER: '1' }, stdio: 'ignore' });
   try {
@@ -751,7 +756,7 @@ test('allowedHosts adds one remote host, lowercased, only when given', () => {
 async function withServer(config, extraEnv, fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-remote-'));
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
-  const port = 48000 + Math.floor(Math.random() * 900);
+  const port = freePort();
   const child = spawn(process.execPath, [SERVER], { env: { ...env, ...extraEnv, COCKPIT_DIR: dir, COCKPIT_PORT: String(port) }, stdio: 'ignore' });
   try {
     const token = await until(() => fs.readFileSync(path.join(dir, 'token'), 'utf8'));

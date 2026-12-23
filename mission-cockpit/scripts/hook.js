@@ -69,7 +69,7 @@ function gitHeadFile(cwd) {
           const m = /gitdir:\s*(.+)/.exec(fs.readFileSync(g, 'utf8'));
           if (m) gitDir = path.resolve(d, m[1].trim());
         }
-        return { gitDir, head: fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim() };
+        return { top: d, gitDir, head: fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim() };
       }
       const up = path.dirname(d);
       if (up === d) break;
@@ -84,6 +84,13 @@ function gitBranch(cwd) {
   if (!g) return null;
   const m = /ref:\s*refs\/heads\/(.+)/.exec(g.head);
   return m ? m[1] : g.head.slice(0, 8);
+}
+
+// The folder a session's review compares: the project folder, unless cwd is in another checkout (a desktop-app
+// worktree session names the main checkout as the project), then the top of cwd's.
+function reviewRoot(cwd, root) {
+  const a = gitHeadFile(cwd), b = gitHeadFile(root);
+  return a && (!b || path.relative(a.top, b.top) !== '') ? a.top : root;
 }
 
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
@@ -112,6 +119,11 @@ function extractId(resp) {
   const s = typeof resp === 'string' ? resp : JSON.stringify(resp);
   const m = /#(\d+)/.exec(s) || /task\s+(\d+)/i.exec(s);
   return m ? m[1] : null;
+}
+
+// The same for a plan as shown and as approved: line ends and outer blank space don't count.
+function planHash(text) {
+  return typeof text === 'string' ? crypto.createHash('sha256').update(text.replace(/\r\n/g, '\n').trim()).digest('hex') : null;
 }
 
 function summarize(name, ti, cwd) {
@@ -155,13 +167,18 @@ function normalize(input, mode) {
       summary: trunc(summarize(name, ti, root), 160), file: /Write|Edit/.test(name) ? rel(file, root) : null,
       path: /^(Read|NotebookRead)$/.test(name) && file ? rel(file, root) : undefined, id, agent };
     if (failed) { e.ok = false; e.error = error; }
+    // Which plan was approved: the server knows its versions by the same hash. The text itself stays here.
+    else if (name === 'ExitPlanMode') e.planHash = planHash((input.tool_response || {}).plan || ti.plan);
     // Same command, same fp: lets the cockpit spot a command failing over and over (#13). The command itself stays here.
     if (SHELLS[name]) e.fp = crypto.createHash('sha1').update(String(redact(ti.command || '')).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 8);
     return e;
   }
 
   switch (ev) {
-    case 'SessionStart': return { kind: 'session_start', cwd, root, branch: gitBranch(cwd), head: gitCommit(root), source: input.source, app: AGENT === 'codex' ? 'codex' : 'claude' };
+    case 'SessionStart': {
+      const top = reviewRoot(cwd, root);
+      return { kind: 'session_start', cwd, root: top, branch: gitBranch(cwd), head: gitCommit(top), source: input.source, app: AGENT === 'codex' ? 'codex' : 'claude' };
+    }
     case 'UserPromptSubmit': return { kind: 'prompt', text: trunc(redact(input.prompt), 300) };
     case 'PreToolUse':
       if (AGENT_TOOLS.has(name)) return { kind: 'agent_launch', type: ti.subagent_type || 'general-purpose', desc: trunc(ti.description || ti.name, 120), prompt: trunc(redact(ti.prompt), 600), bg: !!ti.run_in_background, agent };
@@ -407,5 +424,5 @@ function run() {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 }
-module.exports = { run, capture, normalize, redact, extractId, readUsage, priceFor, notice, loopNote, output, LONG_TOOLS };
+module.exports = { run, capture, normalize, redact, planHash, extractId, readUsage, priceFor, notice, loopNote, output, LONG_TOOLS };
 if (require.main === module) run();

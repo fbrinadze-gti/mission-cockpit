@@ -596,6 +596,8 @@
       }
       case 'waiting': {
         st.meta.status = 'waiting';
+        // Seconds after a question or a plan, Claude Code announces the same prompt again without naming it.
+        if (st.waiting && ev.text === 'Claude needs your permission') break;
         // The Notification names no agent, so the latest long call still open says who is asking.
         // ponytail: Edit and Write post no start event, so a sub-agent's prompt for one counts as main's (or as
         // whoever's long call is open); so can a call another agent starts before the Notification lands.

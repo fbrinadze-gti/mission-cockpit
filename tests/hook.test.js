@@ -266,6 +266,8 @@ test('question and plan text never leaves the hook (v1.13.0)', () => {
       const ev = normalize({ ...base, tool_name, tool_input, tool_use_id: 'tu', ...more }, 'activity');
       assert.equal(ev.kind, 'tool');
       assert.doesNotMatch(JSON.stringify(ev), /zebra/);
+      // Only an approved plan is named, by its hash, so the server can tell which version it was.
+      assert.equal(/^[0-9a-f]{64}$/.test(ev.planHash), tool_name === 'ExitPlanMode' && !more.error);
     }
   }
 });

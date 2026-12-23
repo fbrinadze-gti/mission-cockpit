@@ -166,7 +166,7 @@ function normalize(input, mode) {
       // Only prompts that block Claude until the operator acts. idle_prompt fires after Stop
       // ("waiting for your next message"), which the cockpit already shows as STANDING BY.
       if (!WAITING_TYPES.has(input.notification_type)) return null;
-      return { kind: 'waiting', text: trunc(redact(input.message), 200) };
+      return { kind: 'waiting', text: trunc(redact(input.message), 200), ...(agent && { agent }) };
   }
   return null;
 }

@@ -32,7 +32,11 @@
       agentOrder: [],
       realIds: {},         // Claude Code agent_id -> our agent key
       log: [],
-      meta: { label: null, cwd: null, project: null, branch: null, started: null, last: null, status: 'active' },
+      story: [],           // what happened, for people: see storyAdd
+      storyId: 0,
+      storyOpen: {},       // 'kind:who' -> its item still going on
+      storySeen: {},       // agent key -> {file: 1}: files counted in its open work item
+      meta: { label: null, cwd: null, project: null, branch: null, app: null, started: null, last: null, status: 'active' },
       lastPrompt: null,
       tools: 0,
       files: {},
@@ -368,6 +372,7 @@
     st.finished = [];
     st.meta.started = st.meta.started || t;
     st.meta.last = t;
+    var before = storyBefore(st, ev, t);
     // A sign of work from whoever asked clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
     if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') {
       // Start and stop name their agent agent_id; on agent_result that is the child, and main is the one moving.
@@ -384,6 +389,7 @@
       case 'session_start': {
         if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = projectName(ev.cwd); }
         if (ev.branch) st.meta.branch = ev.branch;
+        if (ev.app === 'claude' || ev.app === 'codex') st.meta.app = ev.app;
         // A new start (e.g. a resumed session) lifts "ended"; isActive would otherwise refuse it for good.
         st.meta.status = 'active';
         pushLog(st, t, 'main', 'sys', 'SESSION ' + (ev.source || 'start').toUpperCase() + (st.meta.project ? ' — ' + st.meta.project : '') + (ev.branch ? ' @ ' + ev.branch : ''));
@@ -560,7 +566,269 @@
         break;
       }
     }
+    story(st, ev, t, agentKeyFor(st, ev.agent) || 'main', before);
     return st;
+  }
+
+  // ---- the story: what happened, as items the page turns into plain sentences ----
+  // Items: { id, t, end, kind, who, task, reads, edits, runs, searches, file, text, error, ms, unblocked, etaDelta }.
+  // end is null while a work, stuck, waiting or standby item is still going on; every other kind is a moment.
+  // reads counts different files, the rest count calls. text is what the item is about (a prompt, a command, an
+  // agent's assignment), ms how long it took, unblocked the task keys a completion set free, and etaDelta
+  // how far it moved the mission's finish in ms (negative = earlier). All text is raw: the page escapes it.
+  var STORY_CAP = 400, STORY_OPEN = { work: 1, stuck: 1, waiting: 1, standby: 1 };
+  function storyAdd(st, t, kind, who, more) {
+    var it = { id: ++st.storyId, t: t, end: STORY_OPEN[kind] ? null : t, kind: kind, who: who, task: null, reads: 0, edits: 0, runs: 0, searches: 0,
+      file: null, text: null, error: null, ms: null, unblocked: [], etaDelta: null };
+    for (var k in more) it[k] = more[k];
+    storyClose(st, t, kind, who);
+    if (it.end == null) st.storyOpen[kind + ':' + who] = it;
+    st.story.push(it);
+    if (st.story.length > STORY_CAP) st.story.splice(0, st.story.length - STORY_CAP);
+    return it;
+  }
+  function storyClose(st, t, kind, who) {
+    var k = kind + ':' + who;
+    if (st.storyOpen[k]) { st.storyOpen[k].end = t; delete st.storyOpen[k]; }
+  }
+  // The task a tool call belongs to: the one this agent started last, else the only one it was launched for.
+  function storyTask(st, who) {
+    var best = null;
+    st.order.forEach(function (k) {
+      var tk = st.tasks[k];
+      if (tk.status === 'in_progress' && !tk.deleted && ownerKey(st, tk) === who && (!best || tk.started >= best.started)) best = tk;
+    });
+    return best ? best.key : soleTask(st.agents[who]);
+  }
+  function soleTask(ag) { return ag && ag.tasks.length === 1 ? ag.tasks[0] : null; }
+  function agentWork(ag) { return ag.desc === ag.type ? null : ag.desc; } // what it was sent to do, when we know
+
+  // The tasks an event can change.
+  function storyTouched(st, ev) {
+    var one = ev.kind === 'task_update' && ev.id != null && findTask(st, ev.id);
+    return one ? [one] : ev.kind === 'todo_write' ? missionTasks(st, st.mission) : [];
+  }
+  // What story() compares with, taken before the event is applied. The forecast runs only when a task is about to finish.
+  function storyBefore(st, ev, t) {
+    var b = { mission: st.mission, agents: st.agentOrder.length, waiting: st.waiting, tasks: {}, eta: null,
+      running: st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; }) };
+    var ending = null;
+    storyTouched(st, ev).forEach(function (tk) {
+      b.tasks[tk.key] = { status: tk.status, started: tk.started };
+      var next = ev.kind === 'task_update' ? ev.status : ((ev.todos || []).filter(function (td) { return td.content === tk.subject; })[0] || {}).status;
+      if (next === 'completed' && tk.status !== 'completed') ending = tk;
+    });
+    if (ending) b.eta = forecast(st, ending.mission, t).eta;
+    return b;
+  }
+
+  // One event's part of the story. Runs last in apply(), so st already holds the new state.
+  function story(st, ev, t, who, before) {
+    var stopped = ev.kind === 'session_end' ? [] : before.running.filter(function (k) { return st.agents[k].status !== 'running'; });
+    if (ev.kind === 'agent_stop' && agentKeyFor(st, ev.agent_id)) stopped.push(agentKeyFor(st, ev.agent_id)); // resumed after it returned
+    var moved = ev.kind === 'task_update' || ev.kind === 'todo_write' || ev.kind === 'agent_launch';
+
+    // What this event brought to an end.
+    Object.keys(st.storyOpen).forEach(function (k) {
+      var it = st.storyOpen[k], over = ev.kind === 'session_end';
+      if (it.kind === 'work') over = over || stopped.indexOf(it.who) >= 0 || (moved && storyTask(st, it.who) !== it.task);
+      else if (it.kind === 'stuck') over = over || !st.loops[it.who];
+      else if (it.kind === 'waiting') over = over || !st.waiting;
+      else over = over || (!PASSIVE[ev.kind] && !ev.agent && ev.kind.indexOf('agent_') < 0); // standby: main moves again
+      if (over) storyClose(st, t, it.kind, it.who);
+    });
+
+    for (var n = before.mission + 1; n <= st.mission; n++) storyAdd(st, t, 'mission', 'main', { text: st.missions[n - 1].label });
+    st.agentOrder.slice(before.agents).forEach(function (k) { storyAdd(st, t, 'start', k, { task: soleTask(st.agents[k]), text: agentWork(st.agents[k]) }); });
+    storyTasks(st, ev, t, who, before);
+
+    before.running.forEach(function (k) {
+      var ag = st.agents[k];
+      if (stopped.indexOf(k) < 0) return;
+      var more = { task: soleTask(ag), text: agentWork(ag), ms: t - ag.started };
+      if (ag.status === 'failed') { more.error = ev.error || null; storyAdd(st, t, 'failed', k, more); return; }
+      // Its own "finished" lines for every task it had already say this.
+      var told = ag.tasks.length && ag.tasks.every(function (key) {
+        return st.story.some(function (it) { return it.kind === 'done' && it.who === k && it.task === key; });
+      });
+      if (!told) storyAdd(st, t, 'done', k, more);
+    });
+
+    switch (ev.kind) {
+      case 'prompt': storyAdd(st, t, 'prompt', 'main', { text: st.lastPrompt }); break;
+      case 'compact': storyAdd(st, t, 'compact', 'main'); break;
+      case 'stop':
+        storyClose(st, t, 'work', 'main');
+        if (!st.storyOpen['standby:main']) storyAdd(st, t, 'standby', 'main');
+        break;
+      case 'session_end': storyAdd(st, t, 'standby', 'main', { text: 'ended', end: t }); break;
+      case 'waiting': {
+        var w = agentKeyFor(st, st.waiting.agent) || 'main', cur = st.storyOpen['waiting:' + w];
+        if (cur && cur.text === st.waiting.text) break; // the same prompt, announced again
+        if (before.waiting) storyClose(st, t, 'waiting', agentKeyFor(st, before.waiting.agent) || 'main');
+        storyClose(st, t, 'work', w);
+        storyAdd(st, t, 'waiting', w, { task: storyTask(st, w), text: st.waiting.text });
+        break;
+      }
+      case 'tool': if (!ev.agent || agentKeyFor(st, ev.agent)) storyTool(st, ev, t, who); break; // an unpaired sub-agent's calls are not main's
+    }
+  }
+
+  // Tasks this event started or finished, finished ones first.
+  function storyTasks(st, ev, t, who, before) {
+    var last = null, changed = storyTouched(st, ev).filter(function (tk) { return !tk.deleted && tk.status !== (before.tasks[tk.key] || { status: 'pending' }).status; });
+    changed.forEach(function (tk) {
+      if (tk.status !== 'completed') return;
+      var from = (before.tasks[tk.key] || {}).started;
+      last = tk;
+      storyAdd(st, t, 'done', who, { task: tk.key, ms: from ? t - from : null,
+        unblocked: tk.blocks.filter(function (k) { var b = st.tasks[k]; return b && !b.deleted && b.status === 'pending' && !isBlocked(st, b); }) });
+    });
+    if (last && before.eta != null) {
+      var eta = forecast(st, last.mission, t).eta;
+      if (eta != null && Math.abs(eta - before.eta) >= 60e3) st.story[st.story.length - 1].etaDelta = eta - before.eta;
+    }
+    changed.forEach(function (tk) {
+      if (tk.status !== 'in_progress') return;
+      // Launching an agent for this task already said it started, unless it is being reopened.
+      var told = (before.tasks[tk.key] || {}).status !== 'completed' && st.story.some(function (it) {
+        return it.kind === 'start' && it.task === tk.key && it.text != null && (it.who === who || it.who === tk.agentKey);
+      });
+      if (!told) storyAdd(st, t, 'start', who, { task: tk.key });
+    });
+  }
+
+  // A tool call: routine ones add to the agent's open work item; a failed command and a loop get their own.
+  function storyTool(st, ev, t, who) {
+    var name = ev.name || 'tool', shell = SHELLS[name], loop = st.loops[who];
+    if (name === 'AskUserQuestion' || name === 'ExitPlanMode') return; // a question to the user, not work
+    if (ev.ok === false) {
+      // ponytail: a failed read or edit is routine and stays in the log only; give it an item if people miss it.
+      if (shell) storyClose(st, t, 'work', who);
+      if (shell && !loop) storyAdd(st, t, 'failed', who, { task: storyTask(st, who), text: ev.summary || null, error: ev.error || null, runs: 1 });
+    } else {
+      var task = storyTask(st, who), it = st.storyOpen['work:' + who];
+      if (!it || it.task !== task || it.id < st.story[0].id) { it = storyAdd(st, t, 'work', who, { task: task }); st.storySeen[who] = Object.create(null); }
+      var f = ev.file || ev.path || null;
+      if (/Write|Edit/.test(name)) { it.edits++; it.file = f || it.file; }
+      else if (name === 'Read' || name === 'NotebookRead') {
+        if (!f || !st.storySeen[who][f]) it.reads++;
+        if (f) { st.storySeen[who][f] = 1; if (!it.edits) it.file = f; }
+      } else if (shell) { it.runs++; it.text = ev.summary || null; }
+      else if (name === 'Grep' || name === 'Glob' || name === 'WebSearch') it.searches++;
+      else if (!it.runs) it.text = name;
+    }
+    if (!loop) return;
+    var text = loop.kind === 'edits' ? 'it ' + loop.text : loop.kind === 'repeats' ? 'it keeps making the same call, ' + loop.text : loop.text;
+    if (st.storyOpen['stuck:' + who]) { st.storyOpen['stuck:' + who].text = text; return; }
+    storyClose(st, t, 'work', who);
+    storyAdd(st, t, 'stuck', who, { task: storyTask(st, who), text: text });
+  }
+
+  // "4 min", "40 sec", "1 h 5 min": durations as a person says them.
+  function plainDur(ms) {
+    var s = Math.round(ms / 1000), m = Math.round(ms / 60e3), h = Math.floor(m / 60);
+    return s < 60 ? s + ' sec' : h ? h + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : m + ' min';
+  }
+  function count(n, word, many) { return n + ' ' + (n === 1 ? word : many || word + 's'); }
+  function storyWho(st, who) {
+    var ag = st.agents[who];
+    if (!ag) return st.meta.app === 'codex' ? 'Codex' : 'Claude';
+    var type = trunc(ag.type, 60).split(':').pop(); // plugin:agent
+    return 'The ' + type + (/agent$/i.test(type) ? '' : ' agent');
+  }
+  // An edited or read file: inside the project as its path there, outside it by name only.
+  function storyFile(f) { return repoPath(f) || String(f).split(/[\\/]/).pop(); }
+
+  // What a permission prompt asks for, from Claude Code's or Codex's own wording.
+  var ASKS = { Bash: 'run a shell command', PowerShell: 'run a shell command', Edit: 'edit a file', MultiEdit: 'edit a file', NotebookEdit: 'edit a file',
+    apply_patch: 'edit a file', Write: 'write a file', Read: 'read a file', WebFetch: 'open a web page', WebSearch: 'search the web' };
+  function storyAsk(text) {
+    var m = /permission to use ([\w:.-]*\w)/.exec(text) || /^Codex wants to run ([\w:.-]*\w)/.exec(text);
+    if (m) return 'may it ' + (Object.prototype.hasOwnProperty.call(ASKS, m[1]) ? ASKS[m[1]] : 'use ' + m[1]) + '?';
+    return trunc(text, 160).replace(/^(Claude|Codex)( Code)? /, 'it ');
+  }
+
+  function workText(w, it, live) {
+    function be(now, past) { return w + ' ' + (live ? 'is ' + now : past); }
+    var runs = it.runs ? [count(it.runs, 'command') + ' run'] : [], finds = it.searches ? [count(it.searches, 'search', 'searches')] : [];
+    function tail(first) { var all = first.concat(finds); return all.length ? ' (' + all.join(', ') + ')' : ''; }
+    var file = it.file && storyFile(it.file);
+    if (it.edits) {
+      var more = (it.reads ? [count(it.reads, 'file') + ' read'] : []).concat(runs);
+      return be('editing ', 'edited ') + (file || 'files') + tail((it.edits > 1 || more.length ? [count(it.edits, 'edit')] : []).concat(more));
+    }
+    if (it.reads) return be('reading ', 'read ') + (file || 'files') + tail((it.reads > 1 ? [it.reads + ' files' + (live ? ' so far' : ' in all')] : []).concat(runs));
+    if (it.runs) return be('running ', 'ran ') + (it.text ? '‘' + trunc(it.text, 80) + '’' : 'a command') + tail(it.runs > 1 ? [it.runs + ' commands' + (live ? ' so far' : ' in all')] : []);
+    if (it.searches) return be('searching', 'searched') + (it.searches > 1 ? ' (' + it.searches + ' searches' + (live ? ' so far' : ' in all') + ')' : '');
+    if (it.text === 'WebFetch') return be('reading a web page', 'read a web page');
+    if (it.text && it.text.indexOf(':') > 0) return be('using ', 'used ') + it.text.split(':')[0]; // an MCP tool, by its server
+    return be('working', 'did some work');
+  }
+
+  // An item as one plain sentence: plain text, not HTML. A number we don't have is left out.
+  function storyText(st, item, now) {
+    var w = storyWho(st, item.who), tk = item.task && st.tasks[item.task];
+    var name = item.text != null ? item.text : tk ? tk.subject : null, title = name ? ' “' + trunc(name, 90) + '”' : '';
+    var took = item.ms >= 1000 ? ' in ' + plainDur(item.ms) : '', open = item.end == null;
+    switch (item.kind) {
+      case 'prompt': return item.text ? 'You asked: “' + trunc(item.text, 160) + '”' : 'You sent a message';
+      case 'mission': {
+        var n = st.missions.filter(function (m) { return m.started <= item.t; }).length;
+        return 'Mission ' + n + ' started';
+      }
+      case 'start': return w + ' started' + (title || ' work');
+      case 'work': {
+        // Gone quiet for half an hour, or its agent has returned: it isn't doing this any more.
+        var ag = st.agents[item.who];
+        return workText(w, item, open && (!ag || ag.status === 'running') && !(now - (st.meta.last || 0) > HUNG_MS));
+      }
+      case 'done': {
+        // Claude ticking off a task a sub-agent worked on did not do that work itself.
+        var by = item.who === 'main' && tk && tk.agentKey && st.agents[tk.agentKey];
+        var out = by && by.launched <= item.t ? w + ' marked' + title + ' as done' + (took && ', after' + took.slice(3)) : w + ' finished' + title + took;
+        var free = item.unblocked.map(function (k) { return '#' + st.tasks[k].id; }), end = free.pop();
+        if (end) out += '. That unblocks ' + (free.length ? free.join(', ') + ' and ' : '') + end;
+        if (item.etaDelta) out += '. The finish moved ' + plainDur(Math.abs(item.etaDelta)) + (item.etaDelta < 0 ? ' earlier' : ' later');
+        return out;
+      }
+      case 'failed': {
+        var why = item.error ? ': ' + trunc(item.error, 160) : '';
+        return item.runs ? w + ' ran ' + (item.text ? '‘' + trunc(item.text, 80) + '’' : 'a command') + ' and it failed' + why
+          : w + (title ? ' could not finish' + title : ' failed') + why;
+      }
+      case 'stuck': return w + (open ? ' is' : ' was') + ' stuck: ' + item.text;
+      case 'waiting': return w + (open ? ' needs' : ' needed') + ' you: ' + storyAsk(item.text);
+      case 'standby': return item.text === 'ended' ? 'The session ended' : open ? w + ' is finished for now. Your turn' : w + ' finished its turn';
+      case 'compact': return w + ' summarized the earlier conversation to free up space';
+    }
+    return item.text || '';
+  }
+
+  // When mission n's part of the story begins: at the prompt that led to it.
+  function storyFrom(st, n) {
+    if (n <= 1) return -Infinity;
+    if (n > st.missions.length) return Infinity;
+    var from = st.missions[n - 1].started, prev = st.missions[n - 2].started;
+    for (var i = st.story.length - 1; i >= 0; i--) {
+      var it = st.story[i];
+      if (it.kind === 'prompt' && it.t <= from) return it.t > prev ? it.t : from;
+    }
+    return from;
+  }
+  // A mission's story by task, in task order; what belongs to no task comes last, under a null task.
+  // state is the summary's word (done, in progress, blocked, pending); ms runs to the last event while a task is open.
+  function storyGroups(st, mission) {
+    var m = mission == null ? st.mission : mission, from = storyFrom(st, m), to = storyFrom(st, m + 1), by = {}, rest = [];
+    var out = missionTasks(st, m).map(function (tk) {
+      return by[tk.key] = { task: tk.key, title: tk.subject, state: statusWord(st, tk), ms: tk.started ? (tk.done || st.meta.last) - tk.started : null, items: [] };
+    });
+    st.story.forEach(function (it) {
+      if (by[it.task]) by[it.task].items.push(it);
+      else if (it.task ? st.tasks[it.task].mission === m : it.t >= from && it.t < to) rest.push(it);
+    });
+    if (rest.length) out.push({ task: null, title: 'Not tied to a task', state: null, ms: null, items: rest });
+    return out;
   }
 
   // The task a mark's agent was running when the mark was made (latest started wins), or null:
@@ -1098,6 +1366,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { stateView: stateView, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { stateView: stateView, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, storyText: storyText, storyGroups: storyGroups, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, recap: recap, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
 });

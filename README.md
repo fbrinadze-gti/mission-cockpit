@@ -84,7 +84,7 @@ Then you can:
 
 - **Answer questions**, by picking options or writing your own.
 - **Approve a plan or send it back.** Select text to comment on it. A revised plan shows what changed.
-- **Send a note** to a session or a task, even when it is idle. It shows Queued, Sent, then Picked up.
+- **Send a note** to a session or a task, even when it is idle. This needs Claude Code in a terminal; notes can't reach VS Code, the desktop app or `claude -p`. It shows Queued, Sent, then Picked up.
 
 **What stays in the terminal:** shell command permissions, and every other permission prompt. The page answers questions and plans only. It cannot allow or deny a command.
 

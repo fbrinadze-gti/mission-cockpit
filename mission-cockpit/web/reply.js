@@ -93,6 +93,7 @@
 
   // ---- page ----
   var GONE = 'Already answered', MAYBE = 'Already answered. Your first try may have gone through.';
+  var NO_NOTES = 'Notes can\'t reach this session yet. They work in Claude Code in a terminal, from the end of Claude\'s current turn after pairing.';
   var NOTE_WORD = { queued: 'Queued', sent: 'Sent', picked: 'Picked up' };
   var SEND_KEY = 'cockpit-send', CODE_MS = 2 * 60e3, SAY_MS = 10e3, RETRY_MS = 5e3;
   var ARM_MS = 1000; // longer than any double click or double tap
@@ -570,10 +571,12 @@
     var tk = taskKey == null ? null : st.tasks[taskKey];
     if (taskKey != null && !tk) return null;
     if (v) return v.root;
-    var f = field(tk ? 'Note to Claude about task #' + tk.id : 'Note to Claude'), hint = h('p', 'rp-hint'), list = h('ul', 'rp-notes');
+    var f = field(tk ? 'Note to Claude about task #' + tk.id : 'Note to Claude'), hint = h('p', 'rp-hint'), list = h('ul', 'rp-notes'), blocked = h('p', 'rp-hint');
+    blocked.id = 'rp-' + ++uid; f.input.setAttribute('aria-describedby', blocked.id);
     function changed() {
       var over = f.input.value.length - MAX_NOTE;
-      send.disabled = v.busy || !f.input.value.trim() || over > 0;
+      setText(blocked, unreachable(sid) ? NO_NOTES : '');
+      send.disabled = v.busy || unreachable(sid) || !f.input.value.trim() || over > 0;
       setText(hint, over > 0 ? 'Your note is ' + over + ' characters too long.' : '');
     }
     // The draft leaves the box at once, so what is typed meanwhile is the next note. A failure puts it back in front.
@@ -612,7 +615,7 @@
       });
     });
     f.input.addEventListener('input', changed);
-    var form = h('div', 'rp-noteform', [f.label, f.input, send, hint]);
+    var form = h('div', 'rp-noteform', [f.label, f.input, send, blocked, hint]);
     form.hidden = true;
     var open = button('Write a note to Claude', '', function () {
       setHidden(form, !form.hidden); open.setAttribute('aria-expanded', String(!form.hidden));
@@ -622,10 +625,12 @@
       f.input.focus();
     });
     open.setAttribute('aria-expanded', 'false');
-    v = noteViews[id] = { root: h('div', 'rp rp-note', [open, form, list]), input: f.input, list: list, sid: sid, task: tk ? String(tk.id) : null, sig: '[]', busy: false, unsure: null, trying: null };
+    v = noteViews[id] = { root: h('div', 'rp rp-note', [open, form, list]), input: f.input, list: list, sid: sid, task: tk ? String(tk.id) : null, sig: '[]', off: false, changed: changed, busy: false, unsure: null, trying: null };
     changed(); noteStates(v);
     return v.root;
   }
+  // No notes waiter has shown up there yet (VS Code, the desktop app, claude -p). An older server doesn't say.
+  function unreachable(sid) { return !!live.canNote && live.canNote[sid] === false; }
   function notesOf(v) { return ((live.notes || {})[v.sid] || []).filter(function (n) { return n.task === v.task; }); }
   function noteIds(v) { return notesOf(v).map(function (n) { return n.id; }); }
   function wentThrough(v) { return notesOf(v).some(function (n) { return n.text === v.unsure.text && v.unsure.known.indexOf(n.id) < 0; }); }
@@ -633,11 +638,12 @@
   function noteStates(v) {
     if (!paired) return;
     var mine = notesOf(v).slice(-5);
-    var sig = JSON.stringify(mine), before = JSON.parse(v.sig);
-    if (sig === v.sig) return;
-    v.sig = sig; v.list.textContent = '';
+    var sig = JSON.stringify(mine), before = JSON.parse(v.sig), off = unreachable(v.sid);
+    if (off !== v.off) v.changed(); // the draft stays as it is
+    if (sig === v.sig && off === v.off) return;
+    v.sig = sig; v.off = off; v.list.textContent = '';
     mine.forEach(function (n) {
-      v.list.appendChild(h('li', '', [h('b', 'rp-' + n.state, NOTE_WORD[n.state]), h('span', '', n.text)]));
+      v.list.appendChild(h('li', '', [h('b', 'rp-' + n.state, NOTE_WORD[n.state]), off && n.state === 'queued' ? h('div', '', [h('span', '', n.text), h('p', 'rp-hint', NO_NOTES)]) : h('span', '', n.text)]));
       if (n.state === 'picked' && before.some(function (o) { return o.id === n.id && o.state !== 'picked'; })) say('Claude picked up your note', true);
     });
   }

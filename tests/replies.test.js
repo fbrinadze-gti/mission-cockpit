@@ -7,6 +7,7 @@ const net = require('net');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
+const freePort = require('./fixtures/port.js');
 const { spawn } = require('child_process');
 const { setTimeout: sleep } = require('timers/promises');
 const Replies = require('../mission-cockpit/scripts/replies.js');
@@ -108,6 +109,18 @@ test('a card is withdrawn when its tool settles, on a prompt, on stop and on ses
   assert.deepEqual(await nowOr(child.done), { kind: 'released' });
 });
 
+test('a newer prompt from the same agent and tool releases the older card', async () => {
+  const { r, ask } = setup();
+  const a = ask(), plan = ask({ tool: 'ExitPlanMode', input: PLAN }), child = ask({ agent: 'a1' }), b = ask();
+  assert.deepEqual(await nowOr(a.done), { kind: 'released' });
+  assert.deepEqual(r.pending().map(c => c.id), [plan.id, child.id, b.id]);
+});
+
+test('questions that share their text never become a card: the answer could not tell them apart', () => {
+  const { ask } = setup();
+  assert.throws(() => ask({ input: { questions: [QUESTION.questions[0], QUESTION.questions[0]] } }), /not a question/);
+});
+
 test('a reply to a withdrawn card is "gone"', () => {
   const { r, ask } = setup();
   const c = ask();
@@ -139,8 +152,9 @@ test('only a question or a plan can become a card, 20 per session', () => {
     assert.throws(() => ask(bad), /not a question or a plan/, JSON.stringify(bad));
   }
   assert.equal(r.pending().length, 0);
-  for (let i = 0; i < 20; i++) ask();
+  for (let i = 0; i < 20; i++) ask({ agent: 'a' + i });
   assert.throws(() => ask(), /too many/);
+  ask({ agent: 'a0' }); // takes the place of its own older card
   ask({ sid: 'other' });
 });
 
@@ -246,7 +260,7 @@ test('a held request keeps the server up only for a live session, and for a day 
 });
 
 /* ---------- the routes ---------- */
-const PORT = 45000 + Math.floor(Math.random() * 900);
+const PORT = freePort();
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-replies-'));
 const env = { ...process.env, COCKPIT_PORT: String(PORT), COCKPIT_DIR: DIR, COCKPIT_NO_BROWSER: '1' };
 const SCRIPTS = path.join(__dirname, '..', 'mission-cockpit', 'scripts');

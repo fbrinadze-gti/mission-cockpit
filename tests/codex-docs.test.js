@@ -23,6 +23,6 @@ test('README documents Codex', () => {
   assert.match(r, /Claude Code or Codex/);
 });
 
-test('CHANGELOG has the 1.12.0 Codex entry', () => {
-  assert.match(read('CHANGELOG.md'), /## \[1\.12\.0\][\s\S]*\*\*Codex support\.\*\*/);
+test('CHANGELOG has the Codex entry, in the release that shipped it', () => {
+  assert.match(read('CHANGELOG.md'), /## \[1\.13\.0\][\s\S]*\*\*Codex support \(experimental\)\.\*\*/);
 });

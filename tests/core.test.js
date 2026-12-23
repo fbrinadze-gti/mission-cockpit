@@ -167,6 +167,17 @@ test('waiting on the operator is set by a blocking prompt and cleared by the nex
   assert.equal(st.waiting, null);
 });
 
+test('the bare notice Claude Code sends after a question keeps the question and its wait time', () => {
+  const st = Core.createState();
+  apply(st, 1000, { kind: 'waiting', agent: null, text: 'Claude asked you a question' });
+  apply(st, 7000, { kind: 'waiting', text: 'Claude needs your permission' }); // as seen live on 2.1.357
+  assert.equal(st.waiting.text, 'Claude asked you a question');
+  assert.equal(st.waiting.t, 1000);
+  assert.equal(st.log.filter(l => /WAITING ON YOU/.test(l.text || l.msg || '')).length, 1);
+  apply(st, 9000, { kind: 'waiting', text: 'Claude needs your permission to use Bash' });
+  assert.equal(st.waiting.text, 'Claude needs your permission to use Bash', 'a notice that names something new still shows');
+});
+
 test('Stop clears waiting, and usage arriving after Stop leaves the session idle', () => {
   const st = Core.createState();
   apply(st, 1000, { kind: 'waiting', text: 'x' });

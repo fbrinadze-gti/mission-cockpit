@@ -60,7 +60,12 @@ function hookAt(port, payload) {
   return new Promise(r => { c.on('close', r); c.stdin.end(JSON.stringify(payload)); });
 }
 const PROMPT = { session_id: 's', hook_event_name: 'UserPromptSubmit', prompt: 'secret plan' };
-test.after(() => { server && server.kill(); fs.rmSync(DIR, { recursive: true, force: true }); });
+// A server saves on its way out: wait for it to exit before deleting its folder.
+async function end(child, dir) {
+  if (child.exitCode === null && child.signalCode === null) { const gone = new Promise(r => child.once('exit', r)); child.kill(); await gone; }
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+test.after(() => server && end(server, DIR));
 
 // The server saves a session up to a second after its last change; under a loaded test run that
 // second can stretch, so wait for the file (up to 5 s) instead of sleeping a fixed time.
@@ -512,7 +517,7 @@ test('#72: old budget settings are ignored: the server starts and stamps no budg
     await req('POST', '/api/event', { sid: 'd1', kind: 'task_create', id: '1', subject: 'a' }, { 'x-cockpit': token2 }, port2);
     const saved = await until(() => JSON.parse(fs.readFileSync(path.join(dir2, 'sessions', 'd1.json'), 'utf8')));
     assert.equal(saved.events.filter(e => e.kind === 'budget').length, 0);
-  } finally { s2.kill(); fs.rmSync(dir2, { recursive: true, force: true }); }
+  } finally { await end(s2, dir2); }
 });
 
 // ---- restart with saved history (#35, #36) ----
@@ -631,7 +636,7 @@ test('history: false writes no file', async () => {
     await finishOne('nh', '/work/nohist', port2, tok);
     await sleep(100);
     assert.equal(fs.existsSync(path.join(dir2, 'history.json')), false);
-  } finally { s2.kill(); await sleep(100); fs.rmSync(dir2, { recursive: true, force: true }); }
+  } finally { await end(s2, dir2); }
 });
 
 test('a server whose web files are deleted exits cleanly (#11)', async () => {
@@ -650,7 +655,7 @@ test('a server whose web files are deleted exits cleanly (#11)', async () => {
     req('GET', '/', null, {}, port).catch(() => {});
     const code = await Promise.race([exited, sleep(5000).then(() => 'timeout')]);
     assert.equal(code, 0);
-  } finally { child.kill(); fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { await end(child, root); }
 });
 
 // #61: the event that starts a loop gets the note; the page's LOOPING badge stays, Claude is told once.

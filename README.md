@@ -38,13 +38,13 @@ Run it in your terminal (Claude Code 2.1.292 or later), then start Claude Code. 
 
 Restart Claude Code, then ask it to build something with a few steps. To look first, run `/cockpit demo`.
 
-**Codex** (experimental):
+**Codex:**
 
 ```
 codex plugin marketplace add fbrinadze-gti/mission-cockpit
 ```
 
-Enable Mission Cockpit in `/plugins`, approve its hooks in `/hooks` (again after each update), then restart Codex. The hooks need Node 18 or later on your PATH. In Codex the page shows the plan, the agents and the story. It has no answering or notes, no arrows between tasks, no cost, no web searches, and no red marks for failed commands. It has not been checked in a real Codex session yet.
+Enable Mission Cockpit in `/plugins`, approve its hooks in `/hooks` (again after each update), then restart Codex. The hooks need Node 18 or later on your PATH. In Codex the page shows the plan, the agents and the story. It has no answering or notes, no arrows between tasks, no cost, no web searches, and no red marks for failed commands.
 
 ## The page
 
@@ -201,8 +201,7 @@ Settings are read when the cockpit server starts. After changing them, run `/coc
 - Notes reach interactive terminal sessions only. They do not reach `claude -p`, the Agent SDK or Codex.
 - The changes view needs git. Submodule changes are not listed, and files that use a git filter (such as Git LFS) may show no contents.
 - Answering, plan review and notes were checked in real sessions on Claude Code 2.1.357 on Windows.
-- Not tested on macOS or Linux with the real Claude Code dialog, and not tried on a real phone.
-- Codex support is experimental.
+- Not tested on macOS or Linux with the real Claude Code dialog. Phone access was checked on an iPhone, not on Android.
 
 ## Compared with Plannotator
 

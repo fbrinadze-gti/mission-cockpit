@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [Unreleased]
+
+### Changed
+- Codex support is no longer experimental. It has now been checked in a real Codex session.
+
 ## [1.13.0] - 2026-12-23
 
 Version 1.12.0 was never tagged or released, so its changes are listed here.

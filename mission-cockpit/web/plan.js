@@ -16,6 +16,10 @@
   // ---- render ----
   // Code, link or image, bold, italic. Each class excludes its closer (or is bounded), so it stays linear.
   var INLINE = /`([^`]+)`|(!?)\[([^\[\]]{1,500})\]\(([^()\s]{1,2000})\)|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*/g;
+  // As written, unless the browser would read another host in it: a backslash, or a look-alike letter.
+  function realAddress(a) {
+    try { var u = new URL(a); return a.indexOf('\\') < 0 && a.toLowerCase().indexOf(u.origin) === 0 ? a : u.href; } catch (_) { return a; }
+  }
   function inline(s) {
     var out = '', at = 0, m, re = new RegExp(INLINE.source, 'g'); // its own lastIndex: this recurses
     while ((m = re.exec(s))) {
@@ -26,7 +30,7 @@
         // Only http and https links; images and every other scheme stay text.
         out += !m[2] && /^https?:\/\//i.test(m[4])
           ? '<a href="' + Core.esc(m[4]) + '" target="_blank" rel="noopener noreferrer">' + inline(m[3]) + '</a>' +
-            (m[3] === m[4] ? '' : '<span class="rp-addr"> (' + esc(m[4]) + ')</span>') : esc(m[0]); // where it really goes
+            (m[3] === realAddress(m[4]) ? '' : '<span class="rp-addr"> (' + esc(realAddress(m[4])) + ')</span>') : esc(m[0]); // where it really goes
       } else if (m[5] != null) out += '<strong>' + inline(m[5]) + '</strong>';
       else out += '<em>' + inline(m[6]) + '</em>';
     }

@@ -8,7 +8,7 @@
 
 Mission Cockpit is a local web page for Claude Code or Codex. It opens when your agent starts building. It shows each task on a timeline and tells the story in plain sentences. With Claude Code you can also answer questions and approve plans there.
 
-<img src="docs/media/demo.gif" alt="Mission Cockpit following a build session: a timeline of tasks with plain sentences about what happened" width="100%">
+<img src="docs/media/demo.gif" alt="Mission Cockpit following a build: tasks on a timeline, a question from Claude answered on the page, and a plan approved" width="100%">
 
 ```bash
 claude plugin install mission-cockpit --marketplace fbrinadze-gti/mission-cockpit
@@ -64,7 +64,7 @@ The page opens by itself when the first task of a feature is filed. If a cockpit
 <details>
 <summary>More pictures</summary>
 
-<img src="docs/media/crew.png" alt="The list of agents, opened, with the task each one is on">
+<img src="docs/media/phone.png" alt="The page on a phone, with Claude waiting for an answer" width="300">
 <img src="docs/media/hangar.png" alt="All sessions, sorted into Needs you, Working and Done">
 <img src="docs/media/loops.png" alt="An agent marked as looping, on its task">
 
@@ -73,6 +73,8 @@ The page opens by itself when the first task of a feature is filed. If a cockpit
 ## Answer from the page
 
 This works with Claude Code. Your terminal keeps working: the first answer wins, and every card has **Answer in the terminal**.
+
+<img src="docs/media/answer.png" alt="A question from Claude on the page, with the options to pick from and a Send answer button" width="100%">
 
 **Pair the page** once per browser:
 

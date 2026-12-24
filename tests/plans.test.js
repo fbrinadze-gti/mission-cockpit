@@ -62,6 +62,14 @@ test("a link's real address is beside its text when they differ, and the link st
   assert.ok(odd.includes('href="https://e.example/\u202ea"')); assert.ok(odd.includes('(https://e.example/' + MARK('202E') + 'a)'));
 });
 
+test('a link prints the address the browser would open, not how it is written', () => {
+  const sly = 'https://evil.example\\@github.com';
+  for (const label of ['docs', sly]) assert.ok(Plan.render('[' + label + '](' + sly + ')').includes('(https://evil.example/@github.com)'), label);
+  assert.match(Plan.render('[docs](https://g\u0456thub.com/x)'), /\(https:\/\/xn--[a-z0-9-]+\.com\/x\)/, 'a look-alike letter');
+  assert.ok(Plan.render('[docs](https://github.com/x)').includes('(https://github.com/x)'));
+  assert.ok(Plan.render('[docs](https://)').includes('docs'), 'a broken address does not throw');
+});
+
 test('a plan of 100 KB renders in under 100 ms', () => {
   const part = '## Step\n\nChange `a.ts` and **b** in [docs](https://e.example/x), then \u2714\ufe0f run \u200bit.\n\n- one\n- two\n\n```js\nif (a < b) {}\n```\n\n';
   const md = part.repeat(Math.ceil(100 * 1024 / part.length)); let best = Infinity;

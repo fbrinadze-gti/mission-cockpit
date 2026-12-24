@@ -60,11 +60,7 @@ function hookAt(port, payload) {
   return new Promise(r => { c.on('close', r); c.stdin.end(JSON.stringify(payload)); });
 }
 const PROMPT = { session_id: 's', hook_event_name: 'UserPromptSubmit', prompt: 'secret plan' };
-// A server saves on its way out: wait for it to exit before deleting its folder.
-async function end(child, dir) {
-  if (child.exitCode === null && child.signalCode === null) { const gone = new Promise(r => child.once('exit', r)); child.kill(); await gone; }
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-}
+const end = require('./fixtures/end.js');
 test.after(() => server && end(server, DIR));
 
 // The server saves a session up to a second after its last change; under a loaded test run that

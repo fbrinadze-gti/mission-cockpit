@@ -21,6 +21,7 @@ const SERVER = path.join(ROOT, 'scripts', 'server.js');
 const PRELOAD = path.join(__dirname, 'fixtures', 'preload-net.js');
 
 const TOKEN = crypto.randomBytes(32).toString('hex');
+const end = require('./fixtures/end.js');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-team-'));
 const sha = d => crypto.createHash('sha256').update(d).digest('hex');
 const hmac = (k, d) => crypto.createHmac('sha256', k).update(d).digest('hex');
@@ -405,7 +406,7 @@ async function spawnServer({ team, env = {}, preload } = {}) {
     pageKey: () => require('../mission-cockpit/scripts/config').proof(srv.key(), 'page'),
     get: (p, headers = { 'x-cockpit': srv.key() }) => call(port, 'GET', p, null, headers),
     event: async ev => call(port, 'POST', '/api/event', ev, { 'x-cockpit': fs.readFileSync(path.join(dir, 'token'), 'utf8') }),
-    stop() { child.kill(); fs.closeSync(out); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } // Windows: the killed server can hold files for a moment
+    stop() { fs.closeSync(out); return end(child, dir); }
   };
   await until(() => { try { return fs.existsSync(path.join(dir, 'token')); } catch (_) { return false; } });
   return srv;
@@ -439,7 +440,7 @@ async function noOutbound(label, make) {
     // The preload sees every connect the server process makes. The server only listens, so there are none at
     // all: no allowance is needed for loopback, and the one line below is the preload's own "I loaded" mark.
     assert.deepEqual(srv.net(), [{ loaded: true }], label);
-  } finally { srv.stop(); b.close(); }
+  } finally { await srv.stop(); b.close(); }
 }
 
 test('no outbound request: no team settings', () => noOutbound('none', () => ({ preload: true })));
@@ -456,7 +457,7 @@ test('control: with full settings the preload does record the connect, and the b
     await until(() => b.seen.length >= 1);
     assert.ok(b.seen[0].sigOk && b.seen[0].tsOk);
     assert.ok(srv.net().some(r => r.port === b.port), 'the preload recorded the connect to the board');
-  } finally { srv.stop(); b.close(); }
+  } finally { await srv.stop(); b.close(); }
 });
 
 test('the post token never reaches /api/health, /api/sessions, init, the team event or server.log', async () => {
@@ -483,7 +484,7 @@ test('the post token never reaches /api/health, /api/sessions, init, the team ev
     assert.ok(!log.includes('/api/publish'));
     assert.equal(log.split('\n').filter(l => /team: sent/.test(l)).length, 1, 'one log line for the state change');
     watcher.close(); later.close();
-  } finally { srv.stop(); b.close(); }
+  } finally { await srv.stop(); b.close(); }
 });
 
 test('a stalled board never slows the hook endpoint or the page', async () => {
@@ -495,7 +496,7 @@ test('a stalled board never slows the hook endpoint or the page', async () => {
     const r = await srv.event({ sid: 'secret-sid-123', kind: 'prompt', text: 'hi', t: Date.now() });
     assert.equal(r.status, 200); assert.ok(r.ms < 1000, 'hook endpoint ' + r.ms + ' ms');
     for (const p of ['/api/health', '/api/sessions', '/']) { const g = await srv.get(p); assert.equal(g.status, 200); assert.ok(g.ms < 1000, p + ' ' + g.ms + ' ms'); }
-  } finally { srv.stop(); b.close(); }
+  } finally { await srv.stop(); b.close(); }
 });
 
 test('a hostile 30x board leaves the server answering and logs one line', async () => {
@@ -508,7 +509,7 @@ test('a hostile 30x board leaves the server answering and logs one line', async 
     assert.ok(r.status === 200 && r.ms < 1000);
     assert.equal(srv.log().split('\n').filter(l => /team: retrying/.test(l)).length, 1);
     assert.ok(!/evil|Cookie/i.test(srv.log()));
-  } finally { srv.stop(); b.close(); }
+  } finally { await srv.stop(); b.close(); }
 });
 
 // ---------- the page footer ----------

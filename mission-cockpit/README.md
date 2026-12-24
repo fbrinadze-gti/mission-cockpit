@@ -20,7 +20,7 @@ Needs Node 18 or later on your PATH (Codex doesn't need Node itself, but its hoo
 claude plugin install mission-cockpit --marketplace fbrinadze-gti/mission-cockpit
 ```
 
-Run it in your terminal (Claude Code 2.1.292 or later), then start Claude Code. On an older version run `/plugin marketplace add fbrinadze-gti/mission-cockpit`, then `/plugin install mission-cockpit@mission-cockpit-local`. For Codex (experimental), run `codex plugin marketplace add fbrinadze-gti/mission-cockpit`, enable it in `/plugins` and approve its hooks in `/hooks`. Notes reach interactive terminal sessions only, and answering is Claude Code only. To see it right away, run `/cockpit demo` or `node scripts/cli.js demo` from this folder.
+Run it in your terminal (Claude Code 2.1.292 or later), then start Claude Code. On an older version run `/plugin marketplace add fbrinadze-gti/mission-cockpit`, then `/plugin install mission-cockpit@mission-cockpit-local`. For Codex, run `codex plugin marketplace add fbrinadze-gti/mission-cockpit`, enable it in `/plugins` and approve its hooks in `/hooks`. Notes reach interactive terminal sessions only, and answering is Claude Code only. To see it right away, run `/cockpit demo` or `node scripts/cli.js demo` from this folder.
 
 Full docs (including how it works), screenshots and a live demo: https://github.com/fbrinadze-gti/mission-cockpit. To try the team board locally, run `npm run demo -- --team` from the repository root.
 

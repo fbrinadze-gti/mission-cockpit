@@ -71,6 +71,19 @@
     var s = String(text || '').trim().replace(/\n\s*\n/g, '\n');
     return s.length > MAX_QUOTE ? s.slice(0, MAX_QUOTE - 1) + '\u2026' : s;
   }
+  // A selected part of the plan in the plan's own characters: marks turned back, printed addresses left out.
+  function original(node) {
+    if (node.nodeType === 3) return node.data;
+    var raw = node.getAttribute && node.getAttribute('data-raw');
+    if (raw) return String.fromCodePoint(parseInt(raw, 16));
+    if (node.getAttribute && node.getAttribute('class') === 'rp-addr') return '';
+    var text = [].map.call(node.childNodes, original).join('');
+    return /^(P|LI|[UO]L|H[1-6]|PRE|BLOCKQUOTE|TABLE|TR|DIV|INS|DEL)$/.test(node.nodeName) ? '\n' + text + '\n' : /^T[HD]$/.test(node.nodeName) ? text + '\t' : text;
+  }
+  function selected(s) {
+    var part = s.rangeCount ? s.getRangeAt(0).cloneContents() : null;
+    return part && part.querySelector('.rv-hidden,.rp-addr') ? original(part) : s.toString();
+  }
   // A diff with long unchanged runs folded: {op: 'skip', n} stands for n lines.
   function hunks(diff, around) {
     var keep = [], out = [], skipped = 0;
@@ -109,7 +122,10 @@
   function h(tag, cls, kids) {
     var el = document.createElement(tag);
     if (cls) el.className = cls;
-    if (typeof kids === 'string') el.textContent = kids;
+    if (typeof kids === 'string') {
+      if (Core.visible(kids, true) === kids) el.textContent = kids;
+      else el.innerHTML = Core.marked(kids); // escaped, with hidden characters spelled out
+    }
     else (kids || []).forEach(function (k) { if (k) el.appendChild(k); });
     return el;
   }
@@ -132,7 +148,7 @@
     l.setAttribute('for', id); t.id = id; t.rows = 3;
     return { label: l, input: t };
   }
-  function setText(el, s) { if (el.textContent !== s) el.textContent = s; }
+  function setText(el, s) { s = Core.visible(s, true); if (el.textContent !== s) el.textContent = s; }
   function setHidden(el, on) { if (el.hidden !== on) el.hidden = on; }
   function focusIn(el) { return !!document.activeElement && el.contains(document.activeElement); }
   // The one status region. quiet: for screen readers only, when the same words already show elsewhere.
@@ -253,7 +269,8 @@
       setText(v.more, more);
       setHidden(v.dismiss, !!next && !keeps(v));
     }
-    if (status.textContent && now() > sayUntil && !focusIn(status)) status.textContent = '';
+    // Read long enough. With the focus on it the page first moves that to the task's row, unless something is open or typed there.
+    if (status.textContent && now() > sayUntil && (!focusIn(status) || (!v && O.moveOn && O.moveOn()))) status.textContent = '';
     var ask = pairing(ids.length), rows = O.sid() != null || demoOn, sid = v ? v.card.sid : ask && ask.sid; // ALL SESSIONS has no task rows
     setText(where, sid != null && !rows ? 'Session: ' + sessionName(sid) : '');
     if (!v && !ask) asking = null;
@@ -378,7 +395,7 @@
     var c = v.card, comments = [], picked = '';
     var title = h('h2', 'rp-title', 'Claude wants you to review a plan');
     var plan = h('div', 'rp-plan'), changes = h('div', 'rp-diff'), notes = h('div');
-    plan.innerHTML = Plan.render(c.plan); // escaped in plan.js: the only HTML made from Claude's text
+    plan.innerHTML = Plan.render(c.plan); // escaped in plan.js
     changes.hidden = true;
     var toggle = button('', '', function () {
       var on = toggle.getAttribute('aria-pressed') !== 'true';
@@ -436,7 +453,7 @@
     });
     // Kept when the selection only moves away: a tap on the button may clear it first.
     v.onSelect = function (s) {
-      if (s.anchorNode && s.focusNode && [plan, changes].some(function (el) { return el.contains(s.anchorNode) && el.contains(s.focusNode); })) select(s.isCollapsed ? '' : quoteOf(s.toString()));
+      if (s.anchorNode && s.focusNode && [plan, changes].some(function (el) { return el.contains(s.anchorNode) && el.contains(s.focusNode); })) select(s.isCollapsed ? '' : quoteOf(selected(s)));
     };
     v.dirty = function () { return comments.length > 0; };
     v.root.className += ' rp-plancard';
@@ -720,5 +737,5 @@
   return { init: init, refresh: refresh, noteButton: noteButton, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing,
     paired: function () { return paired; }, // true, false, or null until the server has said
     heldUp: heldUp, taskOf: taskOf, rank: rank, asks: asks, toPicks: toPicks, problem: problem,
-    joinComments: joinComments, quoteOf: quoteOf, hunks: hunks, commands: commands, countdown: countdown };
+    joinComments: joinComments, quoteOf: quoteOf, original: original, hunks: hunks, commands: commands, countdown: countdown };
 });

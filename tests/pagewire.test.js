@@ -141,6 +141,89 @@ test('the page follows the next session, unless something is still unsent here',
   nextUp(comment); assert.equal(comment.win.location.href, undefined);
 });
 
+const typed = async (events = [...TWO, ASKED], o) => {
+  const p = await open(events, { server: { cards: [Q()] }, ...o }), own = p.$('reply-slot').querySelector('textarea');
+  own.value = 'mine'; own.emit('input'); return p;
+};
+const follow = (p, a, ev) => { let held = false; p.doc.on.click.forEach(f => f({ target: a, button: 0, preventDefault() { held = true; }, ...ev })); return held; };
+test('Replay, the picker and links ask inside the page before they drop an unsent answer', async () => {
+  const p = await typed(), ask = /You have an unsent answer\. Leave anyway\?/;
+  p.$('replay-btn').click();
+  assert.match(p.$('notice').textContent, ask); assert.equal(p.$('status').textContent, 'Waiting on you');
+  assert.equal(p.doc.activeElement.textContent, 'Stay here');
+  button(p.$('notice'), 'Stay here').click(); p.tick();
+  assert.doesNotMatch(p.$('notice').textContent, ask); assert.equal(p.$('reply-slot').querySelector('textarea').value, 'mine');
+
+  p.$('picker').value = 'other'; p.$('picker').emit('change');
+  assert.equal(p.win.location.href, undefined); assert.match(p.$('notice').textContent, ask);
+  button(p.$('notice'), 'Stay here').click(); assert.equal(p.$('picker').value, 'abc');
+
+  assert.equal(follow(p, p.$('hangar-btn'), { ctrlKey: true }), false, 'a new tab loses nothing');
+  assert.equal(follow(p, p.$('hangar-btn')), true); assert.equal(p.win.location.href, undefined);
+  assert.equal(p.emitWin('beforeunload'), true, 'a reload or a closed tab asks too');
+  button(p.$('notice'), 'Leave').click();
+  assert.equal(p.win.location.href, '/'); assert.equal(p.emitWin('beforeunload'), false, 'never asked twice');
+
+  const r = await typed(); r.$('replay-btn').click(); button(r.$('notice'), 'Leave').click(); r.tick();
+  assert.match(r.$('demo').textContent, /Replay of a recorded session/);
+});
+test('with nothing unsent, nothing asks', async () => {
+  const p = await open([...TWO, ASKED], { server: { cards: [Q()] } });
+  assert.equal(p.emitWin('beforeunload'), false); assert.equal(follow(p, p.$('hangar-btn')), false);
+  p.$('picker').value = 'other'; p.$('picker').emit('change'); assert.equal(p.win.location.href, '/s/other');
+  const q = await open(TWO); q.$('replay-btn').click(); assert.match(q.$('demo').textContent, /Replay of/);
+});
+test('a page restored from the back button keeps an unsent answer and connects again', async () => {
+  const p = await typed(); let reloads = 0; p.win.location.reload = () => { reloads++; };
+  const was = p.stream; p.emitWin('pagehide'); p.emitWin('pageshow', { persisted: true });
+  assert.equal(reloads, 0); assert.equal(was.readyState, 2); assert.equal(p.streams.length, 2);
+  p.streams[1].init(); await settle(p);
+  assert.equal(p.$('reply-slot').querySelector('textarea').value, 'mine');
+  const free = await open(TWO); free.win.location.reload = () => { reloads++; }; free.emitWin('pageshow', { persisted: true });
+  assert.equal(reloads, 1);
+});
+test('a row stays open while its note has text, also when its task finishes', async () => {
+  const p = await open(TWO);
+  button(row(p, '1:2'), 'Write a note to Claude').click();
+  const box = row(p, '1:2').querySelector('textarea'); box.value = 'half a'; box.emit('input');
+  emit(p, fin(2)); emit(p, go(1));
+  assert.ok(row(p, '1:2').querySelector('textarea') === box);
+  assert.equal(row(p, '1:2').querySelector('.txt').getAttribute('aria-expanded'), 'true');
+  box.value = ''; box.emit('input'); p.tick();
+  assert.equal(row(p, '1:2').querySelector('.txt').getAttribute('aria-expanded'), 'false');
+});
+test('"Sent to Claude" goes after its time even with the focus on it, and the finished row takes its place', async () => {
+  const p = await open(many(6, [go(7), ASKED]), { server: { cards: [Q()] } });
+  assert.equal(keys(p)[0], '1:7');
+  p.advance(1100); const pick = p.$('reply-slot').querySelectorAll('input')[1]; pick.checked = true; pick.emit('change');
+  const send = button(p.$('reply-slot'), 'Send answer'); send.focus(); p.server.cards = []; send.click(); await settle(p);
+  const said = p.doc.activeElement; assert.equal(said.textContent, 'Sent to Claude');
+  emit(p, { kind: 'tool', name: 'AskUserQuestion', summary: '' }); emit(p, fin(7)); emit(p, go(8)); emit(p, fin(8)); emit(p, go(9));
+  assert.equal(keys(p)[0], '1:7', 'not under a reader');
+  p.advance(11e3); p.tick();
+  assert.equal(said.textContent, '');
+  assert.ok(!keys(p).includes('1:7'), 'folded with the others'); assert.equal(keys(p)[0], 'mission');
+  assert.ok(p.doc.activeElement === row(p, 'fold').querySelector('.txt'), 'the keyboard keeps its place');
+});
+test('"Sent to Claude" moves no focus out of a row that holds a draft', async () => {
+  const p = await open([...TWO, ASKED], { server: { cards: [Q()] } });
+  button(row(p, '1:2'), 'Write a note to Claude').click();
+  const box = row(p, '1:2').querySelector('.act textarea'); box.value = 'half a'; box.emit('input');
+  p.advance(1100); const pick = p.$('reply-slot').querySelectorAll('input')[1]; pick.checked = true; pick.emit('change');
+  const send = button(p.$('reply-slot'), 'Send answer'); send.focus(); p.server.cards = []; send.click(); await settle(p);
+  const said = p.doc.activeElement; p.advance(11e3); assert.ok(p.doc.activeElement === said);
+  box.value = ''; box.emit('input'); p.tick(); p.tick();
+  assert.ok(p.doc.activeElement === row(p, '1:2').querySelector('.txt'));
+});
+test('hidden characters in task names, the mission title, the story and session names are spelled out', async () => {
+  const X = '\u202e', p = await open([START[0], { kind: 'prompt', text: 'Mission ' + X + 'M' }, task(1, 'Name ' + X + 'N'), { ...go(1), activeForm: 'Doing ' + X }], { paired: false });
+  assert.match(row(p, '1:1').textContent, /Name U\+202EN/); assert.match(p.$('mission-name').textContent, /Mission U\+202EM/);
+  assert.match(p.$('mission-name').title, /U\+202E/);
+  row(p, 'mission').querySelector('button').click(); p.tick();
+  assert.match(row(p, 'mission').textContent, /U\+202E/);
+  assert.ok(!p.doc.querySelector('body').outerHTML.includes(X), 'nowhere on the page');
+});
+
 /* ---------- changes ---------- */
 async function comments(p, text) {
   feed(p, 'changes').click(); await settle(p);
@@ -272,6 +355,21 @@ test('the demo waits for a visitor who has started to answer', async () => {
   const p = await demo(), box = p.$('reply-slot').querySelector('textarea');
   box.value = 'On both'; box.emit('input'); p.advance(65e3);
   assert.equal(p.$('reply-slot').querySelector('textarea'), box);
+});
+
+test('no countdown while an answer or a comment is unsent; it starts again from the full time', async () => {
+  const p = await demo(), pick = p.$('reply-slot').querySelectorAll('input')[0], says = () => p.$('waiting-age').textContent;
+  p.advance(9e3); pick.checked = true; pick.emit('change');
+  p.advance(5e3); assert.match(says(), /The demo waits for you to send it/); assert.doesNotMatch(says(), /carries on/);
+  p.advance(60e3); assert.match(says(), /waits for you/);
+  pick.checked = false; pick.emit('change'); p.tick();
+  assert.match(says(), /carries on by itself in (20|19)s/);
+  p.advance(15e3); assert.match(says(), /carries on by itself in [45]s/);
+  p.advance(6e3); assert.match(p.$('notice').textContent, /No answer/);
+  assert.equal(p.emitWin('beforeunload'), false, 'the demo never holds a visitor');
+
+  const q = await demo(); await answer(q, 1); q.advance(1100);
+  button(q.$('reply-slot'), 'Add a comment').click(); q.tick(); assert.match(q.$('waiting-age').textContent, /waits for you/);
 });
 
 test('a plan sent back in the demo returns as the next version with the comment in it', async () => {

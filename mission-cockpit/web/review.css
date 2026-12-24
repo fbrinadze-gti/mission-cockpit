@@ -30,7 +30,7 @@
 @media (pointer:coarse){.rv .rv-line{min-height:44px}}
 .rv-num{flex:none;width:5ch;text-align:right;color:var(--dim)} .rv-sign{flex:none;width:1ch;white-space:pre}
 .rv-code{white-space:pre;tab-size:4}
-.rv-hidden{border:1px solid var(--amber);color:var(--amber);border-radius:3px;padding:0 3px;font-size:11px}
+.rv-hidden{user-select:all;border:1px solid var(--amber);color:var(--amber);border-radius:3px;padding:0 3px;font-size:11px}
 /* findings and the editor stay in view while the code beside them scrolls */
 .rv-finding,.rv-editor{max-width:720px;margin:4px 12px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere;white-space:normal}
 .rv-diff .rv-finding,.rv-diff .rv-editor{position:sticky;left:12px;width:calc(100cqw - 24px)}

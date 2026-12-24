@@ -5,31 +5,14 @@
  * something else. The text functions are pure, so Node tests can check them.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.CockpitReview = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core.js'));
+  else root.CockpitReview = factory(root.CockpitCore);
+})(typeof self !== 'undefined' ? self : this, function (Core) {
   'use strict';
 
   var NOTE_MAX = 2000; // MAX_NOTE in scripts/replies.js
   var REPO = 'github.com/fbrinadze-gti/mission-cockpit';
-  var HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
-
-  // [{ text, hidden }]: hidden runs are the spelled-out code points. A tab stays a tab.
-  function segments(s) {
-    s = String(s == null ? '' : s);
-    var out = [], at = 0;
-    s.replace(HIDDEN, function (ch, i) {
-      if (ch === '\t') return ch;
-      if (i > at) out.push({ text: s.slice(at, i), hidden: false });
-      var hex = ch.codePointAt(0).toString(16).toUpperCase();
-      out.push({ text: 'U+' + (hex.length < 4 ? ('000' + hex).slice(-4) : hex), hidden: true });
-      at = i + ch.length;
-      return ch;
-    });
-    if (at < s.length) out.push({ text: s.slice(at), hidden: false });
-    return out;
-  }
-  function visible(s) { return segments(s).map(function (x) { return x.text; }).join(''); }
+  var segments = Core.segments, visible = Core.visible;
 
   // A file's hunks as rows with the line number each side shows. kind: hunk | add | del | ctx | meta.
   function rows(hunks) {
@@ -474,7 +457,7 @@
     var doc = document, d = make(doc, 'dialog', 'rv rv-dialog'), form = make(doc, 'form');
     var label = make(doc, 'label', '', 'Title on the picture'), input = make(doc, 'input'), status = make(doc, 'p', 'rv-reason');
     // the box shows exactly what will be drawn: invisible characters are taken out, not hidden in it
-    function clean() { var v = String(input.value).replace(HIDDEN, ''); if (v !== input.value) input.value = v; }
+    function clean() { var v = segments(input.value).filter(function (x) { return !x.hidden; }).map(function (x) { return x.text; }).join(''); if (v !== input.value) input.value = v; }
     input.value = data.title || '';
     clean();
     input.addEventListener('input', clean);

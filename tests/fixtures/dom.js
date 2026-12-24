@@ -144,7 +144,7 @@ function openPage({ api = null, phone = false, search = '', events = [], path: p
   const storage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
   const calls = [];
   let ahead = 0, ids = 0; // how far advance() has moved the page's clock; timers handed out
-  const streams = [], frames = [], intervals = [];
+  const streams = [], frames = [], intervals = [], winOn = {};
   class EventSource {
     constructor(url) { this.url = url; this.readyState = 1; this.on = {}; streams.push(this); }
     addEventListener(type, fn) { this.on[type] = fn; }
@@ -167,7 +167,7 @@ function openPage({ api = null, phone = false, search = '', events = [], path: p
     },
     performance: { now: () => Date.now() + ahead },
     getSelection: () => ({ isCollapsed: true, anchorNode: null, focusNode: null, toString: () => '' }),
-    EventSource, addEventListener() {}, innerWidth: 1600, innerHeight: 900,
+    EventSource, addEventListener(type, fn) { (winOn[type] = winOn[type] || []).push(fn); }, innerWidth: 1600, innerHeight: 900,
     requestAnimationFrame: fn => { frames.push(fn); },
     setInterval: fn => intervals.push(fn), clearInterval() {}, setTimeout: (fn, ms) => { timers.push({ fn, ms, at: ahead + (ms || 0), id: ++ids }); return ids; },
     clearTimeout: id => { const t = timers.find(x => x.id === id); if (t) t.fn = () => {}; }
@@ -179,9 +179,11 @@ function openPage({ api = null, phone = false, search = '', events = [], path: p
   const frame = () => frames.splice(0).forEach(fn => fn());
   frame(); // the browser draws the empty page before the stream answers
   return {
-    $, doc, store, win: ctx, calls, page: ctx.CockpitPage, frame, timers, get stream() { return streams[0]; },
+    $, doc, store, streams, win: ctx, calls, page: ctx.CockpitPage, frame, timers, get stream() { return streams[0]; },
     tick() { intervals.forEach(fn => fn()); frame(); },
     up() { health = true; },
+    // An event on window; says whether a handler prevented it.
+    emitWin(type, ev) { let held = false; (winOn[type] || []).forEach(fn => fn({ preventDefault() { held = true; }, ...ev })); return held; },
     // Move the page's clock on, running what falls due in order. Its intervals run once, at the end.
     advance(ms) {
       const end = ahead + ms;

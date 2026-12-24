@@ -1180,6 +1180,34 @@
   // Shared by the cockpit page, the team board and gantt.js (v1.7.0).
   var ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;' };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"'`]/g, function (c) { return ESC[c]; }); }
+  // What reads as something else, or as nothing: control, format, line-separator and ignorable characters. An
+  // emoji is matched whole first, so the joiners and style marks inside it stay.
+  var EMOJI = '\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}]?', HIDDEN_ONE = '[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]';
+  var HIDDEN = new RegExp('(' + EMOJI + '(?:\\u200D' + EMOJI + ')*|[0-9#*]\\uFE0F\\u20E3)|' + HIDDEN_ONE, 'gu'), HAS_HIDDEN = new RegExp(HIDDEN_ONE, 'u');
+  // [{ text, hidden }]: hidden runs are the spelled-out code points. A tab stays a tab. lines: so do line ends.
+  function segments(s, lines) {
+    s = String(s == null ? '' : s);
+    if (lines) s = s.replace(/\r\n/g, '\n');
+    if (!HAS_HIDDEN.test(s)) return s ? [{ text: s, hidden: false }] : [];
+    var out = [], at = 0;
+    s.replace(HIDDEN, function (ch, emoji, i) {
+      if (emoji || ch === '\t' || (lines && ch === '\n')) return ch;
+      if (i > at) out.push({ text: s.slice(at, i), hidden: false });
+      var hex = ch.codePointAt(0).toString(16).toUpperCase();
+      out.push({ text: 'U+' + (hex.length < 4 ? ('000' + hex).slice(-4) : hex), hidden: true });
+      at = i + ch.length;
+      return ch;
+    });
+    if (at < s.length) out.push({ text: s.slice(at), hidden: false });
+    return out;
+  }
+  function visible(s, lines) { return segments(s, lines).map(function (x) { return x.text; }).join(''); }
+  // The same as HTML: escaped, line ends kept, each hidden character in a box that remembers which one it was.
+  function marked(s) {
+    return segments(s, true).map(function (x) { return x.hidden ? '<span class="rv-hidden" data-raw="' + x.text.slice(2) + '">' + x.text + '</span>' : esc(x.text); }).join('');
+  }
+  // Escaped and spelled out without the box: for a title, an <option> or SVG text as well.
+  function label(s) { return esc(visible(s, true)); }
   function clockStr(ms) { var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600); return 'T+' + (h ? pad(h) + ':' : '') + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); }
   function hhmmss(t) { var d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
   function dur(ms) {
@@ -1493,5 +1521,5 @@
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
   return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, storyText: storyText, storyGroups: storyGroups, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, recap: recap, replay: replay, pad: pad, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
+    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, recap: recap, replay: replay, pad: pad, segments: segments, visible: visible, marked: marked, label: label, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
 });

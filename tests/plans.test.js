@@ -23,7 +23,7 @@ const Sessions = require('../mission-cockpit/scripts/sessions');
 const Plan = require('../mission-cockpit/web/plan.js');
 
 // Every tag render() may write; anything else in the output came from the plan.
-const OWN = /<\/?(?:p|h[1-6]|ul|li|table|thead|tbody|tr|th|td|pre|code|blockquote|strong|em)>|<ol(?: start="\d+")?>|<\/ol>|<hr>|<a href="https?:\/\/[^"<>]*" target="_blank" rel="noopener noreferrer">|<\/a>/gi;
+const OWN = /<\/?(?:p|h[1-6]|ul|li|table|thead|tbody|tr|th|td|pre|code|blockquote|strong|em)>|<ol(?: start="\d+")?>|<\/ol>|<hr>|<a href="https?:\/\/[^"<>]*" target="_blank" rel="noopener noreferrer">|<\/a>|<span class="rp-addr">|<span class="rv-hidden" data-raw="[0-9A-F]{4,6}">|<\/span>/gi;
 
 test('raw HTML, javascript: links and images in a plan are shown as text', () => {
   const hostile = ['<img src=x onerror=alert(1)>', '<script>alert(1)</script>', '[go](javascript:alert)', '[go](JavaScript:alert)',
@@ -37,7 +37,36 @@ test('raw HTML, javascript: links and images in a plan are shown as text', () =>
   assert.match(Plan.render('[go](javascript:alert)'), /\[go\]\(javascript:alert\)/);
   assert.match(Plan.render('![pic](https://e.example/a.png)'), /^<p>!\[pic\]\(https:\/\/e\.example\/a\.png\)<\/p>$/);
   assert.equal(Plan.render('[docs](https://e.example/a?b=1&c=2)'),
-    '<p><a href="https://e.example/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">docs</a></p>');
+    '<p><a href="https://e.example/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">docs</a><span class="rp-addr"> (https://e.example/a?b=1&amp;c=2)</span></p>');
+});
+
+const MARK = hex => '<span class="rv-hidden" data-raw="' + hex + '">U+' + hex + '</span>';
+test('hidden and direction-changing characters in a plan are spelled out, wherever they are', () => {
+  for (const md of ['a \u202eb', '# a \u202eb', '- a \u202eb', '> a \u202eb', '| \u202eb |\n|---|\n| x |', '**\u202eb**', '`\u202eb`', '```\n\u202eb\n```', '```sh \u202eb\nx\n```', '![\u202e](x)', '[a\u202e](https://e.example/)']) {
+    const html = Plan.render(md);
+    assert.ok(html.includes(MARK('202E')), md); assert.ok(!html.includes('\u202e'), md);
+  }
+  assert.equal(Plan.render('a\u200b\u0007b\tc\r\nd'), '<p>a' + MARK('200B') + MARK('0007') + 'b\tc\nd</p>');
+});
+
+test('emoji keep their joiners; the same characters outside an emoji are marked', () => {
+  for (const e of ['\u{1F469}\u200d\u{1F680}', '\u{1F469}\u{1F3FD}\u200d\u{1F680}', '\u2764\ufe0f\u200d\u{1F525}', '\u2714\ufe0f', '1\ufe0f\u20e3']) assert.equal(Plan.render('x ' + e), '<p>x ' + e + '</p>');
+  assert.equal(Plan.render('a\u200db\ufe0f'), '<p>a' + MARK('200D') + 'b' + MARK('FE0F') + '</p>');
+  assert.equal(Plan.render('\u{1F680}\u200dx'), '<p>\u{1F680}' + MARK('200D') + 'x</p>');
+});
+
+test("a link's real address is beside its text when they differ, and the link still goes there", () => {
+  assert.match(Plan.render('[https://good.example](https://evil.example/)'), />https:\/\/good\.example<\/a><span class="rp-addr"> \(https:\/\/evil\.example\/\)<\/span>/);
+  assert.doesNotMatch(Plan.render('[https://e.example/](https://e.example/)'), /rp-addr/);
+  const odd = Plan.render('[x](https://e.example/\u202ea)');
+  assert.ok(odd.includes('href="https://e.example/\u202ea"')); assert.ok(odd.includes('(https://e.example/' + MARK('202E') + 'a)'));
+});
+
+test('a plan of 100 KB renders in under 100 ms', () => {
+  const part = '## Step\n\nChange `a.ts` and **b** in [docs](https://e.example/x), then \u2714\ufe0f run \u200bit.\n\n- one\n- two\n\n```js\nif (a < b) {}\n```\n\n';
+  const md = part.repeat(Math.ceil(100 * 1024 / part.length)); let best = Infinity;
+  for (let i = 0; i < 5; i++) { const t = performance.now(); Plan.render(md); best = Math.min(best, performance.now() - t); }
+  assert.ok(best < 100, best + ' ms');
 });
 
 test('headings, lists, tables and code blocks render', () => {

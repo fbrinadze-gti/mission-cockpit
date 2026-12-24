@@ -46,6 +46,7 @@
 .rp-plan p{margin:8px 0;white-space:pre-line}
 .rp-plan ul,.rp-plan ol{margin:8px 0;padding-left:24px}
 .rp-plan a{color:var(--cyan)}
+.rp-addr{color:var(--dim)}
 .rp code,.rp pre,.rp-diff{font-family:var(--mono);font-size:13px}
 .rp pre{margin:8px 0;padding:10px 12px;overflow-x:auto;overflow-wrap:normal;background:var(--panel2);border:1px solid var(--line);border-radius:4px}
 .rp-plan table{display:block;overflow-x:auto;border-collapse:collapse;margin:8px 0}

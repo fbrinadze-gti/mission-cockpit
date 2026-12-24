@@ -2,10 +2,39 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## [1.12.0] - Unreleased
+## [1.13.0] - 2026-12-23
+
+Version 1.12.0 was never tagged or released, so its changes are listed here.
 
 ### Added
-- **Codex support.** Mission Cockpit now runs in OpenAI Codex from the same plugin folder. Install it with `codex plugin marketplace add fbrinadze-gti/mission-cockpit`, enable it in `/plugins` and approve its hooks in `/hooks`. Codex sessions show the plan from `update_plan` on the Gantt, the agents, and the live feed. They don't have task dependencies, a token or cost panel, red marks for failed tool calls or web search in comms. Not yet checked in a real Codex session on any platform (CLI or desktop app); being verified before release.
+- **Answer Claude from the page.** Answer its questions, approve a plan, or send it back with comments on the text. A revised plan shows what changed. Pair the page once with a six-digit code (`/cockpit pair <code>`). The terminal keeps working, and whichever answers first wins. Shell permissions stay in the terminal. Claude Code only.
+- **A new page: the living timeline.** One row per task, with its bar and what happened to it in plain sentences. The full log is one switch away under Details.
+- **Notes.** Send a note to a session or a task, even an idle one. It shows Queued, Sent, then Picked up. Interactive Claude Code sessions only.
+- **Changes by task.** Every file changed since the session started, under the task that changed it, marked shared when several did, or under "Not tied to a task". Comment on a line and send it to Claude. Needs git.
+- **CI and linter findings.** `/cockpit findings <file>` puts each result on the task that last edited that file.
+- **Phone access through Tailscale.** Off until you set `remoteHost` in `config.json`. `/cockpit phone` prints the steps. The server still listens only on your computer.
+- **Recap picture.** Title, tasks, agents, time and forecast accuracy, with no file names, prompts or cost.
+- **Codex support (experimental).** Mission Cockpit runs in OpenAI Codex from the same plugin folder: `codex plugin marketplace add fbrinadze-gti/mission-cockpit`, enable it in `/plugins`, approve its hooks in `/hooks`. Codex sessions show the plan, the agents and the story. They have no answering or notes, task dependencies, cost, red marks for failed tool calls or web search. Not yet checked in a real Codex session.
+
+### Changed
+- The Flight Plan, Crew and Comms panels are replaced by the timeline, an agents line and Details.
+- Loop detection also reads PowerShell commands.
+
+### Fixed
+- **Replay.** It had stopped with an error since 1.7.0.
+- **Empty page on an idle session.** Opening a session where nothing was happening showed a blank page.
+- **Loops.** PowerShell loops were missed, and some false ones were raised.
+- **"Waiting on you".** A sub-agent's work no longer clears the notice while your prompt is still open.
+- **Prices.** Opus 5.6 and Sonnet 5.6 now show a cost.
+- **Saving.** A crash while saving could cut off a session's log, and an update could lose its last second.
+- **Accented and non-Latin text** could be garbled when a message arrived in two pieces.
+
+### Security
+- **The local API is closed by default.** Every `/api/` read needs a key, except the health check.
+- **A second key for anything the page sends.** Question text, plan text, diffs and notes are readable only with it, and it is given only after pairing. It guards against leaked links and other websites, not against your coding agent, which runs as you.
+- **Plan and question text stays out of the event log.** Before, the first 160 characters of a plan were logged. A log saved earlier keeps them until the session is saved again or expires.
+- **Opening the browser on Windows.** The server started `cmd` by its short name, and Windows looks in the current folder first. If you opened a hostile project folder with its own `cmd.exe` in it, that program could have run when the cockpit opened your browser. It now uses the full path. Earlier versions are affected, mostly when the cockpit is started from your own terminal.
+- **More secrets masked**, including quoted `"password": "..."` pairs.
 
 ## [1.11.1] - 2026-12-16
 

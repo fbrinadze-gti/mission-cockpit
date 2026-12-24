@@ -9,13 +9,13 @@
 })(typeof self !== 'undefined' ? self : this, function (Core) {
   'use strict';
 
-  var esc = Core.esc, dur = Core.dur, clockStr = Core.clockStr, hhmmss = Core.hhmmss;
+  var esc = Core.label, dur = Core.dur, clockStr = Core.clockStr, hhmmss = Core.hhmmss;
   // Light theme: the renderer writes colors straight into SVG attributes, so swap them on the way out.
   var LIGHT = { '#3ee08f': '#1a7f37', '#ffb347': '#a35a00', '#ff5d5d': '#cf222e', '#4fd1ff': '#0969da', '#a78bfa': '#8250df',
     '#7b8a99': '#57606a', '#46525e': '#8c959f', '#e6edf3': '#1f2933', '#8fa0b0': '#57606a', '#2b3743': '#c4cdd5',
     '#2c6e4f': '#8fd3a8', '#141c25': '#eef1f4', '#0a0f14': '#f0f3f6', '#1b2530': '#d8dee4', '#03121a': '#ffffff',
     '#fff': '#0d1117', '#ffffff': '#0d1117', '#ff6bd6': '#bf3989', '#b6f35a': '#456f0c', '#ffa94d': '#bc4c00',
-    '#5eead4': '#0f766e', '#f87171': '#b91c1c', '#facc15': '#8a5c00' };
+    '#5eead4': '#0f766e', '#f87171': '#b91c1c', '#facc15': '#8a5c00', '#2a1d05': '#fff4e0' };
   var PALETTE = ['#4fd1ff', '#ff6bd6', '#b6f35a', '#ffa94d', '#a78bfa', '#5eead4', '#f87171', '#facc15'];
   var TICKS = [5e3, 10e3, 15e3, 30e3, 60e3, 120e3, 300e3, 600e3, 900e3, 1800e3, 3600e3, 7200e3, 14400e3];
 
@@ -52,14 +52,15 @@
   }
   // One event mark: a small glyph at (xm, cy); its full-height line [y1, y2] shows on hover or focus (D11).
   // Failures are a red triangle, an agent looping an amber circle, a context compaction a violet diamond.
-  function markGlyph(mk, xm, cy, y1, y2) {
+  // quiet: no keyboard stop. On the page a mark's words are in its row's Details, and a long mission has hundreds.
+  function markGlyph(mk, xm, cy, y1, y2, quiet) {
     var k = mk.kind, c = k === 'err' ? '#ff5d5d' : k === 'compact' ? '#a78bfa' : '#ffb347';
     var sq = '<rect x="' + (xm - 3.5) + '" y="' + (cy - 3.5) + '" width="7" height="7" ';
     var shape = k === 'err' ? '<path d="M' + (xm - 4.5) + ',' + (cy - 3) + ' l4.5,7 l4.5,-7 z" fill="' + c + '"/>'
       : k === 'loop' ? '<circle cx="' + xm + '" cy="' + cy + '" r="4" fill="' + c + '"/>'
       : sq + 'fill="' + c + '" transform="rotate(45 ' + xm + ' ' + cy + ')"/>';
     var label = hhmmss(mk.t) + '  ' + mk.text;
-    return '<g class="mark" tabindex="0" role="img" aria-label="' + esc(label) + '"><title>' + esc(label) + '</title><line class="mline" x1="' + xm + '" y1="' + y1 + '" x2="' + xm + '" y2="' + y2 +
+    return '<g class="mark"' + (quiet ? '' : ' tabindex="0"') + ' role="img" aria-label="' + esc(label) + '"><title>' + esc(label) + '</title><line class="mline" x1="' + xm + '" y1="' + y1 + '" x2="' + xm + '" y2="' + y2 +
       '" stroke="' + c + '" stroke-opacity=".5"' + (k === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' +
       '<rect x="' + (xm - 7) + '" y="' + (cy - 7) + '" width="14" height="14" fill="transparent"/>' + shape + '</g>';
   }
@@ -74,14 +75,18 @@
   }
 
   // TASKS view: one row per task. opts = { now, width (of the chart's box), theme, truth }.
+  // opts.layout (the cockpit page, v1.13.0) draws the chart behind rows the page lays out itself: { left, height,
+  // names, over (nothing is going on any more), rows: { task key: { y, h, cy, tone, color, fill,
+  // folded (it shares a row with others: bar only) } } }. The page writes number, name and state; this draws
+  // the bars at cy, in the row's state colour, from x = left. Without it the chart draws its own rows and labels.
   // Returns null when the mission has no tasks, else { svg, width, height, sch, fc, kinds, pva }.
   function tasks(st, m, opts) {
     var list = Core.missionTasks(st, m);
     if (!list.length) return null;
-    var t = opts.now;
+    var t = opts.now, L = opts.layout || null;
     var fc = Core.forecast(st, m, t), sch = fc.sch, crit = fc.critical;
-    var W = Math.max(640, opts.width - 2);
-    var labelW = Math.min(330, Math.max(230, W * 0.32)), rightPad = 96, top = 30, rowH = 30;
+    var W = L ? opts.width : Math.max(640, opts.width - 2);
+    var labelW = L ? L.left : Math.min(330, Math.max(230, W * 0.32)), rightPad = !L ? 96 : L.names ? 150 : 52, top = 30, rowH = 30;
     var chartW = W - labelW - rightPad;
     var mission = st.missions[m - 1];
     var t0 = Math.min.apply(null, list.map(function (x) { return x.created; }).concat([mission ? mission.started : t]));
@@ -91,9 +96,10 @@
     t1 = Math.max(t1, t, t0 + 30e3);
     var span = (t1 - t0) * 1.03;
     function X(v) { return labelW + (v - t0) / span * chartW; }
-    var H = top + list.length * rowH + 14;
+    var H = L ? L.height : top + list.length * rowH + 14;
     var idx = {}; list.forEach(function (x, i) { idx[x.key] = i; });
-    function Y(i) { return top + i * rowH + rowH / 2; }
+    function row(i) { return L ? L.rows[list[i].key] : { y: top + i * rowH, h: rowH, cy: top + i * rowH + rowH / 2 }; }
+    function Y(i) { return row(i).cy; }
 
     var out = [];
     out.push('<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#7b8a99" stroke-opacity=".35" stroke-width="2"/></pattern>' +
@@ -105,12 +111,13 @@
     var step = tickStep(chartW, span);
     out.push('<rect x="0" y="0" width="' + W + '" height="' + (top - 6) + '" fill="#0a0f14"/>');
     for (var v = 0; v <= span; v += step) {
-      var x = X(t0 + v);
+      var x = X(t0 + v), lbl = clockStr(v).replace(/^T\+/, '+');
       out.push('<line x1="' + x + '" y1="' + (top - 6) + '" x2="' + x + '" y2="' + H + '" stroke="#141c25"/>');
-      out.push('<text x="' + (x + 4) + '" y="16" fill="#7b8a99" font-size="11">' + clockStr(v).replace(/^T\+/, '+') + '</text>');
+      // Not where the NOW flag would cover it.
+      if (!L || L.over || x + 4 > X(t) + 20 || x + 4 + lbl.length * 7 < X(t) - 20) out.push('<text x="' + (x + 4) + '" y="16" fill="#7b8a99" font-size="11">' + lbl + '</text>');
     }
-    out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">TASK</text>');
-    out.push('<line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
+    if (!L) out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">TASK</text>');
+    if (!L) out.push('<line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
 
     // dependency arrows (under bars)
     list.forEach(function (tk) {
@@ -122,54 +129,56 @@
         var d;
         if (x2 - x1 >= 14) d = 'M' + x1 + ',' + y1 + ' H' + (x1 + 7) + ' V' + y2 + ' H' + (x2 - 1);
         else { var ym = y2 + (y2 > y1 ? -rowH / 2 : rowH / 2); d = 'M' + x1 + ',' + y1 + ' h7 V' + ym + ' H' + (x2 - 9) + ' V' + y2 + ' H' + (x2 - 1); }
-        out.push('<path class="dep ' + (ok ? 'ok' : 'wait') + (crit[bk] && crit[tk.key] ? ' crit' : '') + '" data-from="' + esc(bk) + '" data-to="' + esc(tk.key) + '" d="' + d + '" marker-end="url(#' + (ok ? 'arrG' : 'arrA') + ')"/>');
+        out.push('<path class="dep ' + (ok ? 'ok' : 'wait') + (crit[bk] && crit[tk.key] ? ' crit' : '') + '" data-from="' + Core.esc(bk) + '" data-to="' + Core.esc(tk.key) + '" d="' + d + '" marker-end="url(#' + (ok ? 'arrG' : 'arrA') + ')"/>');
       });
     });
 
     // rows
     var maxChars = Math.floor((labelW - 78) / 7);
     list.forEach(function (tk, i) {
-      var y = top + i * rowH, cy = y + rowH / 2, s = sch[tk.key];
+      var at = row(i), y = at.y, cy = at.cy, s = sch[tk.key];
       var blocked = Core.isBlocked(st, tk);
       var own = ownerOf(st, tk), oc = own ? color(st, own.key) : '#7b8a99';
       var word = tk.status === 'completed' ? 'done' : tk.status === 'in_progress' ? 'in flight' : blocked ? 'blocked' : 'ready';
-      var g = ['<g class="row" data-key="' + esc(tk.key) + '" tabindex="0" role="button" aria-label="' + esc('Task #' + tk.id + ': ' + tk.subject + ', ' + word) + '">'];
-      g.push('<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + rowH + '"/>');
+      var g = ['<g class="row" data-key="' + Core.esc(tk.key) + '"' + (at.folded ? '>' : ' tabindex="0" role="button" aria-label="' + esc('Task #' + tk.id + ': ' + tk.subject + ', ' + (L ? 'files and timing' : word)) + '">')];
+      if (at.fill) g.push('<rect x="0" y="' + y + '" width="' + W + '" height="' + at.h + '" fill="' + at.fill + '"/>');
+      g.push('<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + at.h + '"/>');
       // status glyph
       var gc = tk.status === 'completed' ? '#3ee08f' : tk.status === 'in_progress' ? '#ffb347' : blocked ? '#ff5d5d' : '#7b8a99';
-      if (tk.status === 'completed') g.push('<path d="M10,' + cy + ' l3,3 l6,-7" stroke="' + gc + '" stroke-width="2" fill="none"/>');
+      if (L) { /* the page's own row says all this */ }
+      else if (tk.status === 'completed') g.push('<path d="M10,' + cy + ' l3,3 l6,-7" stroke="' + gc + '" stroke-width="2" fill="none"/>');
       else if (tk.status === 'in_progress') g.push('<circle class="pulse" cx="15" cy="' + cy + '" r="4.5" fill="' + gc + '"/>');
       else if (blocked) g.push('<rect x="10.5" y="' + (cy - 4.5) + '" width="9" height="9" fill="none" stroke="' + gc + '" stroke-width="1.5"/><line x1="11" y1="' + (cy + 4) + '" x2="19" y2="' + (cy - 4) + '" stroke="' + gc + '" stroke-width="1.5"/>');
       else g.push('<circle cx="15" cy="' + cy + '" r="4" fill="none" stroke="' + gc + '" stroke-width="1.5"/>');
-      g.push('<text x="28" y="' + (cy + 4) + '" fill="#7b8a99" font-size="11">#' + esc(tk.id) + '</text>');
+      if (!L) g.push('<text x="28" y="' + (cy + 4) + '" fill="#7b8a99" font-size="11">#' + esc(tk.id) + '</text>');
       var label = tk.status === 'in_progress' && tk.activeForm ? tk.activeForm : tk.subject;
-      g.push('<text x="' + (34 + (String(tk.id).length + 1) * 7) + '" y="' + (cy + 4) + '" fill="' + (tk.status === 'completed' ? '#8fa0b0' : '#e6edf3') + '" font-size="12">' + esc(Core.trunc(label, maxChars - String(tk.id).length)) + '</text>');
+      if (!L) g.push('<text x="' + (34 + (String(tk.id).length + 1) * 7) + '" y="' + (cy + 4) + '" fill="' + (tk.status === 'completed' ? '#8fa0b0' : '#e6edf3') + '" font-size="12">' + esc(Core.trunc(label, maxChars - String(tk.id).length)) + '</text>');
 
       // queue wait
-      var xs = X(s.s), xe = Math.max(X(s.e), xs + 3), bh = 14, by = cy - bh / 2;
+      var xs = X(s.s), xe = Math.max(X(s.e), xs + 3), bh = L ? 20 : 14, by = cy - bh / 2;
       var pv = pva && pva.tasks[tk.key], xg = xe;
       if (pv) { xg = X(tk.started + (pv.shown != null ? pv.shown : pv.predicted)); g.push('<rect x="' + xs + '" y="' + (by - 3) + '" width="' + Math.max(3, xg - xs) + '" height="' + (bh + 6) + '" fill="none" stroke="#e6edf3" stroke-opacity=".7" stroke-dasharray="3 2"/>'); }
       if (tk.started && tk.started - tk.created > 1000) g.push('<line x1="' + X(tk.created) + '" y1="' + cy + '" x2="' + X(tk.started) + '" y2="' + cy + '" stroke="#2b3743" stroke-dasharray="1 3"/>');
       if (tk.status === 'completed') {
         g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="#3ee08f" opacity=".78"/>');
       } else if (tk.status === 'in_progress') {
-        var xn = X(t), stalled = Core.isStalled(st, tk, t);
-        g.push('<rect x="' + xs + '" y="' + by + '" width="' + Math.max(3, xn - xs) + '" height="' + bh + '" fill="#ffb347"' + (stalled ? ' stroke="#ff5d5d" stroke-width="2" opacity=".55"' : '') + '/>');
+        var xn = X(t), stalled = Core.isStalled(st, tk, t), run = L ? at.color : '#ffb347';
+        g.push('<rect x="' + xs + '" y="' + by + '" width="' + Math.max(3, xn - xs) + '" height="' + bh + '" fill="' + run + '"' + (stalled ? ' stroke="#ff5d5d" stroke-width="2" opacity=".55"' : '') + '/>');
         var lp = own && own.key ? st.loops[own.key] : null; // STALLED wins: nothing is happening, so nothing is going round
         if (stalled) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ff5d5d" font-size="11" letter-spacing="1">STALLED ' + esc(dur(t - Core.lastActivity(st, tk))) + '</text>');
         else if (lp) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ffb347" font-size="11" font-weight="700" letter-spacing="1"><title>' + esc(lp.text) + '</title>LOOPING</text>');
-        if (xe > xn) g.push('<rect x="' + xn + '" y="' + by + '" width="' + (xe - xn) + '" height="' + bh + '" fill="url(#hatchA)" stroke="#ffb347" stroke-dasharray="3 2" stroke-opacity=".6"/>');
+        if (xe > xn) g.push('<rect x="' + xn + '" y="' + by + '" width="' + (xe - xn) + '" height="' + bh + '" fill="url(#' + (L ? 'hatch' : 'hatchA') + ')" stroke="' + run + '" stroke-dasharray="3 2" stroke-opacity=".6"/>');
         g.push('<circle class="pulse" cx="' + xn + '" cy="' + cy + '" r="3" fill="#fff"/>');
       } else {
-        g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="url(#hatch)" stroke="' + (blocked ? '#ff5d5d' : '#7b8a99') + '" stroke-opacity="' + (blocked ? '.8' : '.5') + '" stroke-dasharray="3 2"/>');
+        g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="url(#hatch)" stroke="' + (blocked && !L ? '#ff5d5d' : '#7b8a99') + '" stroke-opacity="' + (blocked && !L ? '.8' : '.5') + '" stroke-dasharray="3 2"/>');
       }
       if (crit[tk.key]) g.push('<rect class="crit-bar" x="' + xs + '" y="' + (by + bh + 2) + '" width="' + (xe - xs) + '" height="2"/>'); // critical path: an underline (D12)
       if (own) {
-        g.push('<rect x="' + xs + '" y="' + by + '" width="3" height="' + bh + '" fill="' + oc + '"/>');
+        g.push('<rect x="' + xs + '" y="' + by + '" width="3" height="' + bh + '" fill="' + oc + '"' + (L ? ' stroke="#0a0f14"' : '') + '/>');
       }
-      if (own || pv) {
+      if (!at.folded && ((own && (!L || L.names)) || pv)) {
         var diff = pv ? pv.actual - pv.predicted : 0;
-        g.push('<text x="' + (Math.max(xe, xg) + 6) + '" y="' + (cy + 4) + '" font-size="11" letter-spacing="1">' + (own ? '<tspan fill="' + oc + '">' + esc(own.name) + '</tspan>' : '') +
+        g.push('<text x="' + (Math.max(xe, xg) + 6) + '" y="' + (cy + 4) + '" font-size="11" letter-spacing="1">' + (own && (!L || L.names) ? '<tspan fill="' + oc + '">' + esc(L && own.key === 'main' ? 'CLAUDE' : own.name) + '</tspan>' : '') +
           (pv ? '<tspan fill="' + (diff > 0 ? '#ffb347' : '#3ee08f') + '"' + (own ? ' dx="8"' : '') + '>' + esc(sdur(diff)) + '</tspan>' : '') + '</text>');
       }
       g.push('</g>');
@@ -179,19 +188,19 @@
     // event marks: on the row of the task their agent was running, else on the axis strip (S7)
     st.marks.forEach(function (mk) {
       if (mk.t < t0 || mk.t > t1) return;
-      var rk = Core.markRow(st, mk), ym = rk != null && idx[rk] != null ? top + idx[rk] * rowH + 5 : top - 9.5;
-      out.push(markGlyph(mk, X(mk.t), ym, top - 6, H));
+      var rk = Core.markRow(st, mk), ym = rk != null && idx[rk] != null ? (L ? Y(idx[rk]) - 14 : top + idx[rk] * rowH + 5) : top - 9.5;
+      out.push(markGlyph(mk, X(mk.t), ym, top - 6, H, !!L));
     });
 
-    // now line
+    // now line; none once the work is over
     var xn2 = X(t);
-    out.push('<line x1="' + xn2 + '" y1="' + (top - 8) + '" x2="' + xn2 + '" y2="' + H + '" stroke="#4fd1ff" stroke-dasharray="2 3" opacity=".8"/>');
-    out.push('<rect x="' + (xn2 - 18) + '" y="' + (top - 18) + '" width="36" height="14" fill="#4fd1ff"/><text x="' + xn2 + '" y="' + (top - 7) + '" text-anchor="middle" fill="#03121a" font-size="11" font-weight="700" letter-spacing="1">NOW</text>');
+    if (!L || !L.over) out.push('<line x1="' + xn2 + '" y1="' + (top - 8) + '" x2="' + xn2 + '" y2="' + H + '" stroke="#4fd1ff" stroke-dasharray="2 3" opacity=".8"/>');
+    if (!L || !L.over) out.push('<rect x="' + (xn2 - 18) + '" y="' + (top - 18) + '" width="36" height="14" fill="#4fd1ff"/><text x="' + xn2 + '" y="' + (top - 7) + '" text-anchor="middle" fill="#03121a" font-size="11" font-weight="700" letter-spacing="1">NOW</text>');
 
     // Only the kinds this view shows go in the legend (D10).
     var kinds = {};
     list.forEach(function (x) {
-      kinds[x.status === 'completed' ? 'done' : x.status === 'in_progress' ? 'inflight' : Core.isBlocked(st, x) ? 'blocked' : 'forecast'] = 1;
+      kinds[L ? L.rows[x.key].tone : x.status === 'completed' ? 'done' : x.status === 'in_progress' ? 'inflight' : Core.isBlocked(st, x) ? 'blocked' : 'forecast'] = 1;
       if (sch[x.key].proj) kinds.forecast = 1;
       if (crit[x.key]) kinds.critical = 1;
     });
@@ -200,12 +209,12 @@
     return { svg: th(out.join(''), opts.theme), width: W, height: H, sch: sch, fc: fc, kinds: kinds, pva: pva };
   }
 
-  // AGENTS view (#14): one lane per agent. Same opts as tasks().
+  // AGENTS view (#14): one lane per agent. Same opts as tasks(), but layout; opts.running recolours work under way.
   // Returns null before the mission starts, else { svg, width, height, fc, kinds, pva }.
   function lanes(st, m, opts) {
     var ms = st.missions[m - 1];
     if (!ms) return null;
-    var t = opts.now, lns = lanesOf(st, m, t), fc = Core.forecast(st, m, t);
+    var t = opts.now, runC = opts.running || '#ffb347', lns = lanesOf(st, m, t), fc = Core.forecast(st, m, t);
     var W = Math.max(640, opts.width - 2), labelW = Math.min(300, Math.max(210, W * 0.26)), rightPad = 40, strip = 34, top = 30 + strip, rowH = 34;
     var chartW = W - labelW - rightPad, t0 = ms.started, t1 = t0;
     lns.forEach(function (ln) { t1 = Math.max(t1, ln.e); });
@@ -233,7 +242,7 @@
       var y = top + i * rowH, cy = y + rowH / 2, c = color(st, ln.key), a = st.agents[ln.key];
       var run = ln.key === 'main' ? Core.missionState(st, m) === 'live' : a.status === 'running';
       var label = ln.key === 'main' ? 'MAIN' : shortType(a.type), st8 = ln.key === 'main' ? (run ? 'live' : 'idle') : a.status;
-      var g = ['<g class="row lane" data-key="lane:' + esc(ln.key) + '" tabindex="0" role="button" aria-label="' + esc('Agent ' + label + ', ' + st8) + '">'];
+      var g = ['<g class="row lane" data-key="lane:' + Core.esc(ln.key) + '" tabindex="0" role="button" aria-label="' + esc('Agent ' + label + ', ' + st8) + '">'];
       g.push('<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + rowH + '"/>');
       g.push('<circle cx="15" cy="' + cy + '" r="4" fill="' + (run ? c : 'none') + '" stroke="' + c + '" stroke-width="1.5"/>');
       g.push('<text x="28" y="' + (cy + 4) + '" fill="' + c + '" font-size="12" font-weight="700" letter-spacing="1">' + esc(label) + '</text>');
@@ -248,8 +257,8 @@
         if (tk.status === 'completed') { kinds.done = 1; g.push('<rect x="' + sx + '" y="' + (cy - 6) + '" width="' + Math.max(2, ex - sx) + '" height="9" fill="#3ee08f" opacity=".78"><title>' + esc('#' + tk.id + ' ' + tk.subject) + '</title></rect>'); }
         else if (tk.status === 'in_progress') {
           kinds.inflight = 1;
-          g.push('<rect x="' + sx + '" y="' + (cy - 6) + '" width="' + Math.max(2, ex - sx) + '" height="9" fill="#ffb347"><title>' + esc('#' + tk.id + ' ' + tk.subject) + '</title></rect>');
-          var f = fc.sch[tk.key]; if (f && X(f.e) > ex) { kinds.forecast = 1; g.push('<rect x="' + ex + '" y="' + (cy - 6) + '" width="' + (X(f.e) - ex) + '" height="9" fill="none" stroke="#ffb347" stroke-opacity=".6" stroke-dasharray="3 2"/>'); }
+          g.push('<rect x="' + sx + '" y="' + (cy - 6) + '" width="' + Math.max(2, ex - sx) + '" height="9" fill="' + runC + '"><title>' + esc('#' + tk.id + ' ' + tk.subject) + '</title></rect>');
+          var f = fc.sch[tk.key]; if (f && X(f.e) > ex) { kinds.forecast = 1; g.push('<rect x="' + ex + '" y="' + (cy - 6) + '" width="' + (X(f.e) - ex) + '" height="9" fill="none" stroke="' + runC + '" stroke-opacity=".6" stroke-dasharray="3 2"/>'); }
         }
       });
       ((st.busy[ln.key] || {}).iv || []).forEach(function (iv) {

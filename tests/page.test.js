@@ -1,12 +1,12 @@
 'use strict';
-// web/index.html as text: the design pass's colour, size, focus and motion rules (v1.6.0 D1-D6, D16, R2).
+// web/index.html and web/page.js as text: the design pass's colour, size, focus and motion rules (v1.6.0 D1-D6, D16, R2).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
 const WEB = path.join(__dirname, '..', 'mission-cockpit', 'web');
-const html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
+const html = ['index.html', 'page.js'].map(f => fs.readFileSync(path.join(WEB, f), 'utf8')).join('\n'); // markup and its script
 // The Flight Plan renderer moved to gantt.js in v1.7.0; its colours and sizes are part of the page.
 const gantt = fs.readFileSync(path.join(WEB, 'gantt.js'), 'utf8');
 const page = html + '\n' + gantt;
@@ -45,6 +45,9 @@ test('text tokens reach 4.5:1 in both themes', () => {
     for (const b of BACK) { const r = ratio(to, light[b]); if (r < 4.5) bad.push(`light map ${src}->${to} on --${b}: ${r.toFixed(2)}`); }
   }
   assert.deepEqual(bad, []);
+});
+test('text on the needs-you row reaches 4.5:1 in both themes', () => {
+  for (const th of [dark, light]) for (const t of ['ink', 'dim', 'hi', 'tx', 'amber', 'red', 'green']) assert.ok(ratio(th[t], th.warnbg) >= 4.5, `--${t}: ${ratio(th[t], th.warnbg).toFixed(2)}`);
 });
 test('light amber is #a35a00', () => {
   assert.equal(light.amber, '#a35a00');
@@ -137,8 +140,8 @@ test('the page sends the key on every read and shows the notice without one (#50
   assert.match(html, /new EventSource\('\/api\/stream\?k=' \+ key\)/);
   assert.equal((html.match(/fetch\('\/api\/sessions\?k=' \+ key\)/g) || []).length, (html.match(/fetch\('\/api\/sessions/g) || []).length);
   assert.ok(html.includes('This tab has no key for the cockpit. Open it from Claude Code with /cockpit.'));
-  // The Pages demo returns before any of this: no key is read or needed there.
-  assert.match(html, /\|\| !\/\^\(127[^\n]*return startDemo\(\);\r?\n  key = pageKey\(\);/, 'demo path first');
+  // ?demo and file: return before any of this; the Pages demo falls back when /api/health is missing.
+  assert.match(html, /\|\| !\/\^https\?:\$\/\.test\(location\.protocol\)\) return startDemo\(\);\r?\n  key = pageKey\(\);/, 'demo path first');
 });
 
 test('the tab icon is a link with an id and gets a status dot (#62)', () => {
@@ -162,7 +165,7 @@ test('the usage KPI names unpriced models through the title property, not innerH
 
 test('an empty Flight Plan explains what will appear, outside demo and replay (#71)', () => {
   assert.ok(html.includes('NO FLIGHT PLAN FILED'));
-  for (const p of ['Tasks appear here as Claude files them', 'Crew, Comms and the KPIs fill in as it works', 'opens by itself when the first task is filed', 'Try /cockpit demo to see a full mission.']) assert.ok(html.includes(p), p);
+  for (const p of ['Tasks appear here as Claude files them', 'The story, agents and numbers fill in as it works', 'opens by itself when the first task is filed', 'Try /cockpit demo to see a full mission.']) assert.ok(html.includes(p), p);
   assert.match(html, /demo \? '<div class="empty"><b>NO FLIGHT PLAN FILED<\/b>Waiting for Claude/);
 });
 

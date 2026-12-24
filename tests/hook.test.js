@@ -238,17 +238,44 @@ test('#64: the hook starts before a tool call only for tools that can run long',
   assert.equal(start('Read'), null);
 });
 
-test('#67: every hook runs node in exec form', () => {
+test('#67: every hook runs node in exec form, and only ask.js may wait', () => {
   const hooks = require('../mission-cockpit/hooks/hooks.json').hooks;
   let n = 0;
-  for (const groups of Object.values(hooks)) for (const g of groups) for (const h of g.hooks) {
+  for (const [event, groups] of Object.entries(hooks)) for (const g of groups) for (const h of g.hooks) {
     n++;
     assert.equal(h.command, 'node');
+    if (h.args[0] === '${CLAUDE_PLUGIN_ROOT}/scripts/ask.js') {
+      // It waits for the user, so it runs beside Claude Code's own dialog or in the background, never in Claude's way.
+      if (event === 'PermissionRequest') assert.deepEqual([g.matcher, h.args.length], ['AskUserQuestion|ExitPlanMode', 1]);
+      else assert.deepEqual([h.asyncRewake, h.args[1]], [true, '--notes'], event);
+      assert.equal(h.timeout, 86400);
+      continue;
+    }
+    assert.notEqual(event, 'PermissionRequest');
+    assert.equal(h.timeout, 10);
     assert.deepEqual(h.args.length, 2);
     assert.equal(h.args[0], '${CLAUDE_PLUGIN_ROOT}/scripts/hook.js');
     assert.ok(['--tasks', '--activity'].includes(h.args[1]), h.args[1]);
   }
-  assert.equal(n, 13);
+  assert.equal(n, 16);
+});
+
+test('a prompt that carries an accepted plan is logged without the plan (v1.13.0)', () => {
+  const text = prompt => normalize({ ...base, hook_event_name: 'UserPromptSubmit', prompt }, 'tasks').text;
+  for (const p of ['Implement the following plan:\n\n# zebra', '\n implement the following plan: zebra']) assert.equal(text(p), 'Implement the approved plan');
+  assert.equal(text('Please implement the following plan: x'), 'Please implement the following plan: x');
+});
+
+test('question and plan text never leaves the hook (v1.13.0)', () => {
+  for (const [tool_name, tool_input] of [['ExitPlanMode', { plan: 'zebra' }], ['AskUserQuestion', { title: 'zebra', questions: [{ question: 'zebra?' }] }]]) {
+    for (const more of [{ hook_event_name: 'PostToolUse' }, { hook_event_name: 'PostToolUseFailure', error: 'zebra' }]) {
+      const ev = normalize({ ...base, tool_name, tool_input, tool_use_id: 'tu', ...more }, 'activity');
+      assert.equal(ev.kind, 'tool');
+      assert.doesNotMatch(JSON.stringify(ev), /zebra/);
+      // Only an approved plan is named, by its hash, so the server can tell which version it was.
+      assert.equal(/^[0-9a-f]{64}$/.test(ev.planHash), tool_name === 'ExitPlanMode' && !more.error);
+    }
+  }
 });
 
 // ---- incremental transcript reads (#65) ----
@@ -361,4 +388,19 @@ test('review: the loop note is written before the hook ends, not cut off by proc
 test('review: the skill names the note the main agent actually gets (#61)', () => {
   const skill = fs.readFileSync(path.join(__dirname, '../mission-cockpit/skills/cockpit/SKILL.md'), 'utf8');
   assert.match(skill, /Cockpit: you are looping/);
+});
+
+test('Opus 5.6 and Sonnet 5.6 are priced', () => {
+  assert.deepEqual(priceFor('claude-opus-5-6'), [4, 20, 0.20]);
+  assert.deepEqual(priceFor('claude-sonnet-5-6'), [2, 10, 0.10]);
+});
+test('PowerShell commands carry the same fingerprint rule as Bash', () => {
+  const e = normalize({ hook_event_name: 'PostToolUse', tool_name: 'PowerShell', tool_input: { command: 'npm  test' }, tool_use_id: 'x' }, 'activity');
+  assert.match(e.fp, /^[0-9a-f]{8}$/);
+});
+
+test('a permission prompt keeps the asking agent when the Notification names one', () => {
+  const n = { hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'May I?' };
+  assert.equal(normalize({ ...n, agent_id: 'a1' }, 'tasks').agent, 'a1');
+  assert.equal(normalize(n, 'tasks').agent, undefined);
 });

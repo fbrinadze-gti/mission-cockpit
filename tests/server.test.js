@@ -7,9 +7,10 @@ const http = require('http');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
+const freePort = require('./fixtures/port.js');
 const { spawn } = require('child_process');
 
-const PORT = 47000 + Math.floor(Math.random() * 900);
+const PORT = freePort();
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-test-'));
 const env = { ...process.env, COCKPIT_PORT: String(PORT), COCKPIT_DIR: DIR, COCKPIT_NO_BROWSER: '1' };
 const SERVER = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'server.js');
@@ -19,7 +20,7 @@ function req(method, p, body, headers = {}, port = PORT) {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : '';
     const r = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), ...headers } }, res => {
-      let d = ''; res.on('data', c => (d += c)); res.on('end', () => resolve({ status: res.statusCode, body: d }));
+      let d = ''; res.on('data', c => (d += c)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: d }));
     });
     r.on('error', reject); r.end(data);
   });
@@ -44,7 +45,7 @@ test.before(async () => {
     try { await req('GET', '/api/health'); TOKEN = fs.readFileSync(path.join(DIR, 'token'), 'utf8'); return; }
     catch (_) { await sleep(100); }
   }
-  throw new Error('server did not start');
+  throw new Error('server did not start on port ' + PORT + ', exit code ' + server.exitCode);
 });
 
 // A stand-in for whatever else might hold the port. Records every request it gets.
@@ -59,7 +60,12 @@ function hookAt(port, payload) {
   return new Promise(r => { c.on('close', r); c.stdin.end(JSON.stringify(payload)); });
 }
 const PROMPT = { session_id: 's', hook_event_name: 'UserPromptSubmit', prompt: 'secret plan' };
-test.after(() => { server && server.kill(); fs.rmSync(DIR, { recursive: true, force: true }); });
+// A server saves on its way out: wait for it to exit before deleting its folder.
+async function end(child, dir) {
+  if (child.exitCode === null && child.signalCode === null) { const gone = new Promise(r => child.once('exit', r)); child.kill(); await gone; }
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+test.after(() => server && end(server, DIR));
 
 // The server saves a session up to a second after its last change; under a loaded test run that
 // second can stretch, so wait for the file (up to 5 s) instead of sleeping a fixed time.
@@ -87,6 +93,16 @@ test('health and page are served', async () => {
   assert.doesNotMatch(page, /k-budget/, 'no budget meter (#72)');
 });
 
+test('the page carries a content policy that allows only its own scripts', async () => {
+  for (const p of ['/', '/s/abc']) {
+    const r = await req('GET', p);
+    assert.equal(r.headers['content-security-policy'], "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'", p);
+    // the policy blocks inline script, so the page must have none
+    assert.doesNotMatch(r.body, /<script(?![^>]*\bsrc=)|<[^>]*\son[a-z]+=/i, p);
+  }
+  assert.match((await req('GET', '/s/page.js')).body, /CockpitCore/);
+});
+
 test('events without the x-cockpit header are refused', async () => {
   const r = await req('POST', '/api/event', { sid: 'x', kind: 'prompt', text: 'hi' });
   assert.equal(r.status, 403);
@@ -112,15 +128,19 @@ function statusOf(p, headers = {}, port = PORT) {
   });
 }
 // Starts a server on dir, waits for its token file, and returns { port, token, stop }.
-async function serverOn(dir) {
-  const port = 48900 + Math.floor(Math.random() * 90);
-  const srv = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(port), COCKPIT_DIR: dir }, stdio: 'ignore' });
-  for (let i = 0; i < 60; i++) {
-    try { await req('GET', '/api/health', null, {}, port); break; } catch (_) { await sleep(100); }
-  }
-  return { port, token: fs.readFileSync(path.join(dir, 'token'), 'utf8'), async stop() {
-    srv.kill(); await new Promise(r => srv.exitCode !== null ? r() : srv.on('exit', r));
-  } };
+async function serverOn(dir, { args = [], stdio = 'ignore' } = {}) {
+  // Only our own process counts as up: another cockpit on the port would answer with its own token.
+  const port = freePort();
+  const srv = spawn(process.execPath, [...args, SERVER], { env: { ...env, COCKPIT_PORT: String(port), COCKPIT_DIR: dir }, stdio });
+  const stop = async () => { srv.kill(); await new Promise(r => srv.exitCode !== null ? r() : srv.on('exit', r)); };
+  try {
+    let pid;
+    for (let i = 0; i < 60 && !pid; i++) {
+      try { pid = JSON.parse((await req('GET', '/api/health', null, {}, port)).body).pid; } catch (_) { await sleep(100); }
+    }
+    assert.equal(pid, srv.pid, 'the server on port ' + port + ' is the one started here');
+    return { port, srv, stop, token: fs.readFileSync(path.join(dir, 'token'), 'utf8') };
+  } catch (e) { await stop(); throw e; } // never leave one behind
 }
 
 test('the read routes refuse a request without the token (#50)', async () => {
@@ -169,6 +189,32 @@ test('a restarted server keeps its token, so an open page reconnects (#50)', asy
       assert.equal(await statusOf('/api/sessions?k=short', {}, c.port), 403);
     } finally { await c.stop(); }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the browser is opened by the full path of cmd.exe, so one lying in the project folder never runs', () => {
+  const { opener } = require('../mission-cockpit/scripts/config');
+  const url = 'http://127.0.0.1:1/', win = ['/c', 'start', '""', url];
+  assert.deepEqual(opener(url, 'win32', '10', { SystemRoot: 'D:\\Win' }), ['D:\\Win\\System32\\cmd.exe', win]);
+  assert.deepEqual(opener(url, 'win32', '10', {}), ['C:\\Windows\\System32\\cmd.exe', win]);
+  // Elsewhere a bare name is looked up in PATH only, never in the current folder.
+  assert.deepEqual(opener(url, 'darwin', '24', {}), ['open', [url]]);
+  assert.deepEqual(opener(url, 'linux', '5.15-Microsoft-standard', {}), ['cmd.exe', win]);
+  assert.deepEqual(opener(url, 'linux', '6.1', {}), ['xdg-open', [url]]);
+  if (process.platform === 'win32') assert.ok(fs.existsSync(opener(url)[0]));
+  assert.doesNotMatch(fs.readFileSync(SERVER, 'utf8'), /'cmd(\.exe)?'/, 'server.js asks opener()');
+});
+
+test('a session that never had an event is dropped when its last page closes', async () => {
+  const count = async () => JSON.parse((await req('GET', '/api/health')).body).sessions, before = await count();
+  const open = p => new Promise(r => { const c = http.get({ host: '127.0.0.1', port: PORT, path: p + '?k=' + PK(), agent: false }, res => { res.on('error', () => {}); res.resume(); r(c); }); c.on('error', () => {}); });
+  const [a, b] = [await open('/api/s/ghost/stream'), await open('/api/s/ghost/stream')];
+  assert.equal(await count(), before + 1);
+  a.destroy(); await sleep(200);
+  assert.equal(await count(), before + 1, 'one page is still open');
+  await req('POST', '/api/event', { sid: 'real-one', kind: 'prompt', text: 'hi' }, { 'x-cockpit': TOKEN });
+  const c = await open('/api/s/real-one/stream');
+  b.destroy(); c.destroy(); await sleep(200);
+  assert.equal(await count(), before + 1, 'only the one with an event stays');
 });
 
 test('port 80 accepts a Host without a port', () => {
@@ -383,9 +429,9 @@ test('open reports whether the session exists', async () => {
 
 // ---- cli.js against this server ----
 const CLI = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'cli.js');
-function cliAsync(args) {
+function cliAsync(args, extraEnv) {
   return new Promise(resolve => {
-    const c = spawn(process.execPath, [CLI, ...args], { env });
+    const c = spawn(process.execPath, [CLI, ...args], { env: { ...env, ...extraEnv } });
     let out = ''; c.stdout.on('data', d => (out += d)); c.stderr.on('data', d => (out += d));
     c.on('close', code => resolve({ code, out }));
   });
@@ -459,7 +505,7 @@ test('#72: a turn with usage prints nothing in Claude Code', async () => {
 test('#72: old budget settings are ignored: the server starts and stamps no budget', async () => {
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-test-'));
   fs.writeFileSync(path.join(dir2, 'config.json'), JSON.stringify({ budget: { missionCost: 5, missionTokens: 1000, warnAt: 0.5 } }));
-  const port2 = PORT + 1000;
+  const port2 = freePort();
   const s2 = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(port2), COCKPIT_DIR: dir2, COCKPIT_BUDGET_COST: '5', COCKPIT_BUDGET_TOKENS: '1000' }, stdio: 'ignore' });
   try {
     let token2;
@@ -471,12 +517,12 @@ test('#72: old budget settings are ignored: the server starts and stamps no budg
     await req('POST', '/api/event', { sid: 'd1', kind: 'task_create', id: '1', subject: 'a' }, { 'x-cockpit': token2 }, port2);
     const saved = await until(() => JSON.parse(fs.readFileSync(path.join(dir2, 'sessions', 'd1.json'), 'utf8')));
     assert.equal(saved.events.filter(e => e.kind === 'budget').length, 0);
-  } finally { s2.kill(); fs.rmSync(dir2, { recursive: true, force: true }); }
+  } finally { await end(s2, dir2); }
 });
 
 // ---- restart with saved history (#35, #36) ----
 test('the server listens before it loads history; an early event keeps its saved session in order; a stale turn lists idle', async () => {
-  const port = 48000 + Math.floor(Math.random() * 900), N = 30;
+  const port = freePort(), N = 30;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-load-'));
   fs.mkdirSync(path.join(dir, 'sessions'));
   for (let i = 0; i < N; i++) {
@@ -582,7 +628,7 @@ test('the hook cannot post a prior', async () => {
 test('history: false writes no file', async () => {
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-nohist-'));
   fs.writeFileSync(path.join(dir2, 'config.json'), '{"history": false}');
-  const port2 = PORT + 1000;
+  const port2 = freePort();
   const s2 = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(port2), COCKPIT_DIR: dir2 }, stdio: 'ignore' });
   try {
     let tok;
@@ -590,14 +636,14 @@ test('history: false writes no file', async () => {
     await finishOne('nh', '/work/nohist', port2, tok);
     await sleep(100);
     assert.equal(fs.existsSync(path.join(dir2, 'history.json')), false);
-  } finally { s2.kill(); await sleep(100); fs.rmSync(dir2, { recursive: true, force: true }); }
+  } finally { await end(s2, dir2); }
 });
 
 test('a server whose web files are deleted exits cleanly (#11)', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-gone-'));
   const home = path.join(root, 'home'); fs.mkdirSync(home);
   fs.cpSync(path.join(__dirname, '..', 'mission-cockpit'), path.join(root, 'mission-cockpit'), { recursive: true });
-  const port = 47900 + Math.floor(Math.random() * 90);
+  const port = freePort();
   const child = spawn(process.execPath, [path.join(root, 'mission-cockpit', 'scripts', 'server.js')], {
     env: { ...process.env, HOME: home, USERPROFILE: home, COCKPIT_DIR: path.join(home, 'c'), COCKPIT_PORT: String(port), COCKPIT_NO_BROWSER: '1' }, stdio: 'ignore' });
   try {
@@ -609,7 +655,7 @@ test('a server whose web files are deleted exits cleanly (#11)', async () => {
     req('GET', '/', null, {}, port).catch(() => {});
     const code = await Promise.race([exited, sleep(5000).then(() => 'timeout')]);
     assert.equal(code, 0);
-  } finally { child.kill(); fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { await end(child, root); }
 });
 
 // #61: the event that starts a loop gets the note; the page's LOOPING badge stays, Claude is told once.
@@ -684,4 +730,210 @@ test('#87: the v1 read routes need the key, list sessions and serve one state', 
   assert.equal(await statusOf('/api/v1/s/' + sid + '/state?mission=99', { 'x-cockpit': PK() }), 404);
   assert.equal(await statusOf('/api/v1/s/' + sid + '/state?mission=abc', { 'x-cockpit': PK() }), 404);
   assert.equal((await req('GET', '/api/v1/sessions', null, { 'x-cockpit': PK(), host: 'evil.example:' + PORT })).status, 421);
+});
+
+// ---- the API is closed by default, and the sending key (v1.13.0) ----
+const cfg = require('../mission-cockpit/scripts/config');
+const SEND = () => cfg.proof(TOKEN, 'send');
+
+test('an unknown /api GET is refused without a key', async () => {
+  for (const p of ['/api/not-a-route', '/api/', '/api/health/x', '/api/x/core.js']) assert.equal((await req('GET', p)).status, 403, p);
+  assert.equal((await req('GET', '/api/health')).status, 200);
+  assert.equal((await req('GET', '/api/not-a-route', null, { 'x-cockpit': PK() })).status, 404);
+});
+
+test('the page key and a foreign Origin cannot use a sending route', async () => {
+  const send = SEND();
+  assert.equal((await req('POST', '/api/reply', {}, { 'x-cockpit-send': PK() })).status, 403);
+  assert.equal((await req('POST', '/api/reply', {}, { 'x-cockpit-send': send, origin: 'https://evil.example' })).status, 403);
+  assert.equal((await req('GET', '/api/replies?k=' + send)).status, 403); // never accepted in a URL
+  for (const [method, p] of [['POST', '/api/reply'], ['POST', '/api/note'], ['GET', '/api/replies'],
+    ['GET', '/api/replies/1'], ['GET', '/api/s/nobody/plans'], ['GET', '/api/s/none/changes'], ['HEAD', '/api/replies'], ['OPTIONS', '/api/reply']]) {
+    const status = async h => (await req(method, p, method === 'POST' ? {} : null, h)).status;
+    const what = method + ' ' + p;
+    // Neither of the other keys, in either header, sends.
+    for (const h of [{}, { 'x-cockpit': PK() }, { 'x-cockpit': TOKEN }, { 'x-cockpit': send }, { 'x-cockpit-send': PK() },
+      { 'x-cockpit-send': TOKEN }, { 'x-cockpit-send': 'f'.repeat(64) }]) assert.equal(await status(h), 403, what + ' ' + Object.keys(h));
+    for (const origin of ['https://evil.example', 'null', '', 'not a url', 'http://127.0.0.1:1', 'http://127.0.0.1.evil.example:' + PORT]) {
+      assert.equal(await status({ 'x-cockpit-send': send, origin }), 403, what + ' from ' + origin);
+    }
+    // The right key, from no Origin or our own: past the guard. These bodies name no card and no session.
+    const past = { 'POST /api/reply': 410, 'POST /api/note': 404, 'GET /api/replies': 200 }[what] || 404;
+    assert.equal(await status({ 'x-cockpit-send': send }), past, what);
+    for (const host of ['127.0.0.1', 'localhost', '[::1]']) assert.equal(await status({ 'x-cockpit-send': send, origin: `http://${host}:${PORT}` }), past, what + ' from ' + host);
+  }
+});
+
+test('the sending key also reads, but only as a header from an allowed origin, and posts no events', async () => {
+  const send = SEND();
+  for (const p of ['/api/sessions', '/api/stream', '/api/s/k/stream', '/api/v1/sessions']) {
+    assert.equal(await statusOf(p, { 'x-cockpit-send': send }), 200, p);
+    assert.equal(await statusOf(p, { 'x-cockpit-send': send, origin: 'https://evil.example' }), 403, p);
+    assert.equal(await statusOf(p, { 'x-cockpit': send }), 403, p);
+    assert.equal(await statusOf(p + '?k=' + send), 403, p);
+  }
+  assert.equal((await req('POST', '/api/event', { sid: 'x', kind: 'prompt', text: 'hi' }, { 'x-cockpit-send': send })).status, 403);
+  // health proves only hex nonces, so it can't hand out HMAC(token, 'send') either.
+  assert.equal(JSON.parse((await req('GET', '/api/health?nonce=send')).body).proof, undefined);
+});
+
+test('allowedHosts adds one remote host, lowercased, only when given', () => {
+  assert.equal(cfg.allowedHosts(5000).size, 3);
+  const set = cfg.allowedHosts(5000, 'Box.Tail1.ts.net');
+  assert.ok(set.has('box.tail1.ts.net') && set.has('localhost:5000') && set.size === 4);
+});
+
+// A second server with its own config.json, for phone access.
+async function withServer(config, extraEnv, fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-remote-'));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+  const port = freePort();
+  const child = spawn(process.execPath, [SERVER], { env: { ...env, ...extraEnv, COCKPIT_DIR: dir, COCKPIT_PORT: String(port) }, stdio: 'ignore' });
+  try {
+    const token = await until(() => fs.readFileSync(path.join(dir, 'token'), 'utf8'));
+    await fn({ port, dir, token, get: (p, headers, method = 'GET') => req(method, p, null, headers, port) });
+  } finally {
+    const gone = new Promise(r => child.once('close', r));
+    child.kill(); await gone;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+const REMOTE = 'box.tail1.ts.net';
+
+test('a remote Host is refused unless config.json names it', async () => {
+  assert.equal((await req('GET', '/api/health', null, { host: REMOTE })).status, 421);
+  const origin = async (get, token, o) => (await get('/api/reply', { host: REMOTE, origin: o, 'x-cockpit-send': cfg.proof(token, 'send') }, 'POST')).status;
+  await withServer({ remoteHost: 'Box.Tail1.ts.net' }, {}, async ({ get, token }) => {
+    assert.equal((await get('/api/health', { host: REMOTE })).status, 200);
+    assert.equal((await get('/api/sessions', { host: REMOTE })).status, 403, 'no key, no sessions');
+    for (const host of [REMOTE + '.evil.example', 'evil' + REMOTE, REMOTE + ':8443']) assert.equal((await get('/api/health', { host })).status, 421, host);
+    assert.equal(await origin(get, token, 'https://' + REMOTE), 400, 'past the guard: the route refuses the empty body');
+    for (const o of ['http://' + REMOTE, 'https://' + REMOTE + ':8443', 'https://' + REMOTE + '.evil.example', 'https://evil' + REMOTE, 'ftp://' + REMOTE]) {
+      assert.equal(await origin(get, token, o), 403, o);
+    }
+  });
+  assert.equal((await req('POST', '/api/reply', {}, { 'x-cockpit-send': SEND(), origin: 'https://' + REMOTE })).status, 403);
+});
+
+test('remoteHost is read only from the user\'s config.json, not the environment', async () => {
+  await withServer({}, { COCKPIT_REMOTE_HOST: REMOTE, COCKPIT_REMOTEHOST: REMOTE, REMOTE_HOST: REMOTE }, async ({ get }) => {
+    assert.equal((await get('/api/health', { host: REMOTE })).status, 421);
+  });
+});
+
+test('a value with a port, a path, a wildcard or spaces is ignored and doctor reports it', async () => {
+  assert.equal(cfg.hostName('Box.Tail1.ts.net'), REMOTE);
+  const bad = [REMOTE + ':443', 'https://' + REMOTE, REMOTE + '/x', '*.ts.net', '*', ' ' + REMOTE, REMOTE + ' ', 'a b', REMOTE + '.', '', 5, [REMOTE], null,
+    'localhost', 'LocalHost', 'app.localhost', 'a.b.localhost', '127.0.0.1', '192.168.1.10', '100.64.0.1', '127.1', '2130706433', '0x7f.0.0.1'];
+  for (const v of bad) assert.equal(cfg.hostName(v), '', JSON.stringify(v));
+  await withServer({ remoteHost: REMOTE + ':443' }, {}, async ({ get, dir, port }) => {
+    assert.equal((await get('/api/health', { host: REMOTE })).status, 421);
+    assert.equal((await get('/api/health', { host: REMOTE + ':443' })).status, 421);
+    const out = (await cliAsync(['doctor'], { COCKPIT_DIR: dir, COCKPIT_PORT: String(port) })).out;
+    assert.match(out, /"remoteHost" is ignored/);
+    assert.doesNotMatch(out, /unknown key/);
+  });
+});
+
+test('doctor reports localhost and IP addresses as remoteHost', async () => {
+  for (const remoteHost of ['localhost', 'box.localhost', '192.168.1.10']) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-doctor-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ remoteHost }));
+      assert.match((await cliAsync(['doctor'], { COCKPIT_DIR: dir })).out, /"remoteHost" is ignored/, remoteHost);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+test('cli phone prints the steps and the page-key link, and changes nothing', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-phone-'));
+  const at = { COCKPIT_DIR: dir };
+  try {
+    assert.match((await cliAsync(['phone'], at)).out, /Phone access is off[\s\S]*"remoteHost"/);
+    assert.deepEqual(fs.readdirSync(dir), []);
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ remoteHost: REMOTE }));
+    fs.writeFileSync(path.join(dir, 'token'), TOKEN);
+    const out = (await cliAsync(['phone'], at)).out;
+    assert.ok(out.includes('tailscale serve --bg http://127.0.0.1:' + PORT));
+    assert.ok(out.includes('https://' + REMOTE + '/#k=' + PK()));
+    assert.ok(!out.includes(TOKEN) && !out.includes(SEND()));
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['config.json', 'token']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the server still listens only on 127.0.0.1', async () => {
+  assert.equal(cfg.host, '127.0.0.1');
+  const others = Object.values(os.networkInterfaces()).flat().filter(a => !a.internal && a.family === 'IPv4').map(a => a.address);
+  await withServer({ remoteHost: REMOTE }, {}, async ({ port }) => {
+    for (const address of others) {
+      const reached = await new Promise(resolve => {
+        const s = require('net').connect({ host: address, port, timeout: 500 });
+        const end = v => { s.destroy(); resolve(v); };
+        s.on('connect', () => end(true)); s.on('error', () => end(false)); s.on('timeout', () => end(false));
+      });
+      assert.equal(reached, false, address);
+    }
+  });
+});
+
+// An é is two bytes; a chunk boundary between them must not turn it into two replacement characters.
+const E_ACUTE = '\u00e9';
+function splitInside(json) {
+  const buf = Buffer.from(json), at = buf.indexOf(Buffer.from(E_ACUTE)) + 1;
+  return [buf.subarray(0, at), buf.subarray(at)];
+}
+
+test('a posted prompt split inside a multi-byte character arrives whole', async () => {
+  const [a, b] = splitInside(JSON.stringify({ sid: 'utf8', kind: 'prompt', text: 'caf' + E_ACUTE }));
+  await new Promise((resolve, reject) => {
+    const r = http.request({ host: '127.0.0.1', port: PORT, path: '/api/event', method: 'POST',
+      headers: { 'x-cockpit': TOKEN, 'content-type': 'application/json', 'content-length': a.length + b.length } }, res => { res.resume(); res.on('end', resolve); });
+    r.on('error', reject);
+    r.write(a); setTimeout(() => r.end(b), 100);
+  });
+  const init = await new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port: PORT, path: '/api/s/utf8/stream?k=' + PK() }, res => {
+      let d = ''; res.setEncoding('utf8');
+      res.on('data', c => { d += c; const m = /event: init\ndata: (.*)\n\n/.exec(d); if (m) { resolve(JSON.parse(m[1])); res.destroy(); } });
+    }).on('error', reject);
+  });
+  assert.equal(init.events.find(e => e.kind === 'prompt').text, 'caf' + E_ACUTE);
+});
+
+test('a reply split inside a multi-byte character is read whole by cfg.call', async () => {
+  const [a, b] = splitInside(JSON.stringify({ text: 'caf' + E_ACUTE }));
+  const s = http.createServer((q, r) => { r.write(a); setTimeout(() => r.end(b), 100); });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  // A child, because config.js takes the port from the environment when it loads.
+  const c = spawn(process.execPath, ['-e', 'require(process.argv[1]).call("GET", "/").then(r => process.stdout.write(r.text))',
+    path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'config.js')], { env: { ...env, COCKPIT_PORT: String(s.address().port) } });
+  let out = ''; c.stdout.setEncoding('utf8'); c.stdout.on('data', d => (out += d));
+  await new Promise(r => c.on('close', r));
+  s.close();
+  assert.equal(out, 'caf' + E_ACUTE);
+});
+
+// A save waits up to a second; every way out of the server writes it first.
+async function savedAfter(leave, opts) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-flush-'));
+  try {
+    const s = await serverOn(dir, opts);
+    try {
+      await req('POST', '/api/event', { sid: 'last', kind: 'prompt', text: 'bye' }, { 'x-cockpit': s.token }, s.port);
+      await leave(s);
+      await until(() => s.srv.exitCode !== null);
+      return JSON.parse(fs.readFileSync(path.join(dir, 'sessions', 'last.json'), 'utf8')).events.map(e => e.text);
+    } finally { await s.stop(); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('an event posted just before /api/shutdown is in the saved file', async () => {
+  assert.deepEqual(await savedAfter(s => req('POST', '/api/shutdown', null, { 'x-cockpit': s.token }, s.port)), ['bye']);
+});
+
+test('a signal saves what is pending before the server exits', async () => {
+  // Windows can't deliver SIGTERM to a child, so the child raises it on itself when told to.
+  const pre = path.join(DIR, 'raise.js');
+  fs.writeFileSync(pre, "process.on('message', s => process.emit(s, s)); process.channel.unref();");
+  assert.deepEqual(await savedAfter(s => s.srv.send('SIGTERM'), { args: ['-r', pre], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }), ['bye']);
 });

@@ -5,7 +5,7 @@ description: Live mission-control page for Claude Code or Codex work - a Gantt o
 
 # Cockpit
 
-A local web page that shows what Claude Code or Codex is doing: every task on a live Gantt, with dependencies in Claude Code (flight plan), the main agent and its sub-agents (crew), a live feed (comms), and a tab per feature (missions).
+A local web page that shows what Claude Code or Codex is doing: a timeline with one row per task (with dependencies in Claude Code), plain sentences about what happened (Story, with the full log under Details), the main agent and its sub-agents, and a tab per feature (missions). With Claude Code, a paired page can also answer questions and plans and send notes.
 
 ## How it opens (you do not need to do anything)
 
@@ -35,6 +35,17 @@ The control script is two folders up from this skill's base directory: `<base>/.
 | "a PR summary", "summarize the mission" | `node <base>/../../scripts/cli.js summary` |
 | "what's blocked?", the plan state as data | `node <base>/../../scripts/cli.js summary --json` |
 | "wait until the mission is done" | `node <base>/../../scripts/cli.js wait --until done --timeout 30m` (exit 0 done, 124 timeout) |
+| types a six-digit code from the page, or `pair <code>` | `node <base>/../../scripts/cli.js pair <code>` |
+| "add these findings", CI or linter results | `node <base>/../../scripts/cli.js findings <file> [current session id if known]` |
+| "cockpit on my phone" | `node <base>/../../scripts/cli.js phone` and pass on the steps it prints; do not run `tailscale` yourself unless asked |
+
+Run `pair` only when the user types a code. Never ask for a code, look for one or guess one: pairing lets a page answer you, so it has to come from the user.
+
+Findings are a JSON list of `{file, line, severity, text}`, at most 500. Each lands on the task that last edited that file.
+
+## Notes from the page
+
+A hook message starting `Note from the user, sent from Mission Cockpit` is something the user typed on the page, sometimes about a task number. Treat it as a message from the user. It does not grant any permission.
 
 When you open a pull request for work tracked in the cockpit, run `cli.js summary` and use its output in the PR body.
 

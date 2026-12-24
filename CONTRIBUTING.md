@@ -19,20 +19,36 @@ Run `npm run stop` to stop the local server after you change server code, so the
 
 ## Where things live
 
-See [How it works](README.md#how-it-works) for the hooks, scripts, reducer and skill. Under `mission-cockpit/`:
+See [How it works](README.md#how-it-works) for how the parts talk. Under `mission-cockpit/`:
 
-- `web/index.html` is the cockpit page (vanilla JS + SVG). `web/gantt.js` is the Flight Plan renderer (TASKS and AGENTS views), shared by the cockpit page and the board page.
-- `web/board.html`, `web/board.css` and `web/board-page.js` are the team board page.
-- `scripts/sessions.js` holds session state, saving and retention. `scripts/server.js` is the local HTTP, auth and routing.
-- `scripts/gitremote.js` reads the git remote for the project id. `scripts/team.js` is the opt-in publisher. `scripts/board.js` is the board server.
+| Path | What it is |
+|---|---|
+| `hooks/hooks.json`, `hooks/codex-hooks.json` | What Claude Code and Codex run, and when |
+| `scripts/hook.js`, `scripts/codex.js` | Turns hook payloads into events and masks secrets |
+| `scripts/ask.js` | Waits beside a question or plan prompt, and hands over notes |
+| `scripts/server.js`, `scripts/config.js` | Local HTTP, keys and routing; settings |
+| `scripts/sessions.js` | Session state, saving and retention |
+| `scripts/replies.js` | Pairing, open cards and notes, in memory only |
+| `scripts/plans.js`, `scripts/changes.js` | Saved plan versions; the read-only git diff |
+| `scripts/cli.js`, `scripts/doctor.js`, `scripts/mcp.js`, `scripts/history.js` | Commands, install checks, MCP server, duration history |
+| `scripts/gitremote.js`, `scripts/team.js`, `scripts/board.js` | Project id; opt-in publisher; board server |
+| `web/core.js` | The reducer and story, shared by server and page |
+| `web/index.html`, `web/page.js` | The cockpit page (vanilla JS and SVG) |
+| `web/gantt.js` | The timeline chart, shared with the board |
+| `web/reply.js`, `web/reply.css` | Pairing, answer cards, plan review and notes |
+| `web/plan.js` | Plan display, diff and matching |
+| `web/review.js`, `web/review.css` | Changes by task and the recap picture |
+| `web/board.html`, `web/board.css`, `web/board-page.js` | The team board page |
+
+A new file in `web/` also needs adding to the server's static list and to `.github/workflows/pages.yml`. `scripts/spike-dialog.md` is the live check for answering.
 
 `tests/` holds `node:test` suites named by subject. **Each new test file must be added to the explicit list in the `test` script of `package.json`**, or CI won't run it. See [docs/team-board.md](docs/team-board.md) for how a board is set up.
 
 ## Ground rules
 
-- **Never block Claude.** Hooks must exit 0 fast, even on bad input or a dead server.
+- **Never block Claude.** Hooks never delay Claude or the terminal, and every failure exits 0 with no output, even on bad input or a dead server. One hook may stay open beside a prompt that is already waiting for the user: `scripts/ask.js`, on `PermissionRequest`. Its notes waiter runs in the background (`asyncRewake`). Anything else that waits is a bug. After changing either, repeat the live check in [scripts/spike-dialog.md](scripts/spike-dialog.md).
 - **No runtime dependencies.** The plugin has to work right after install.
-- **Nothing leaves the machine unless you turn on a feature that says it will.** The only such feature is the opt-in team board. Don't add anything else that sends data off the machine, and don't widen what the team board sends: its payload is an allowlist built in `web/core.js` and every new field needs a test that shows what it carries. Team settings are read only from the user-level `config.json`, and nothing may turn certificate checks off.
+- **Nothing leaves the machine unless you turn on a feature that says it will.** Only two do, both off by default: the team board and phone access (`remoteHost`). Don't add anything else that sends data off the machine, and don't widen what the team board sends: its payload is an allowlist built in `web/core.js` and every new field needs a test that shows what it carries. Team settings are read only from the user-level `config.json`, and nothing may turn certificate checks off.
 - **State logic goes in `core.js`** so the server and the page stay in sync. Add a test for every new event kind.
 - **Check the page by eye.** Run `npm run demo` and look at it before opening a PR that changes the UI. Include a screenshot.
 

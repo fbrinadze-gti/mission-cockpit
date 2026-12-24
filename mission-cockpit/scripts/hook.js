@@ -11,7 +11,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { setTimeout: sleep } = require('timers/promises');
 const cfg = require('./config');
-const { trunc } = require('../web/core.js');
+const { trunc, SHELLS } = require('../web/core.js');
 
 const MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
 const ai = process.argv.indexOf('--agent');
@@ -39,13 +39,13 @@ function capture(raw, agent) {
 function redact(s) {
   return String(s || '')
     .replace(/(authorization:\s*basic\s+)\S+/gi, '$1***')
-    .replace(/(\s(?:-u|--user)[\s=]+[^\s:]+:)\S+/g, '$1***')
+    .replace(/(\s(?:-u|--user)[\s=]+(?:[^\s:=][^\s:]*)?:)\S+/g, '$1***')
     .replace(/(\b[a-z][\w+.-]{0,15}:\/\/[^\s:/@]+:)[^\s@/]+@/gi, '$1***@')
     .replace(/(--password\s+)\S+/gi, '$1***')
     .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '***')
     .replace(/(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '***')
     .replace(/(bearer\s+)[\w.\-~+/]+=*/gi, '$1***')
-    .replace(/((?:api[_-]?key|token|secret|password|passwd|pwd|auth)[\w-]{0,64}\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1***')
+    .replace(/((?:api[_-]?key|token|secret|password|passwd|pwd|auth)[\w-]{0,64}(?:\\?["'])?\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1***')
     .replace(/\b(sk|pk|ghp|gho|xox[abp])[-_][\w-]{12,}/g, '***');
 }
 
@@ -57,7 +57,8 @@ function rel(file, cwd) {
   } catch (_) { return String(file); }
 }
 
-function gitBranch(cwd) {
+// The git folder of cwd's checkout and what its HEAD says, read from the files: a hook never runs git.
+function gitHeadFile(cwd) {
   try {
     let d = cwd;
     for (let i = 0; i < 25 && d; i++) {
@@ -68,9 +69,7 @@ function gitBranch(cwd) {
           const m = /gitdir:\s*(.+)/.exec(fs.readFileSync(g, 'utf8'));
           if (m) gitDir = path.resolve(d, m[1].trim());
         }
-        const head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim();
-        const m2 = /ref:\s*refs\/heads\/(.+)/.exec(head);
-        return m2 ? m2[1] : head.slice(0, 8);
+        return { top: d, gitDir, head: fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim() };
       }
       const up = path.dirname(d);
       if (up === d) break;
@@ -78,6 +77,37 @@ function gitBranch(cwd) {
     }
   } catch (_) {}
   return null;
+}
+
+function gitBranch(cwd) {
+  const g = gitHeadFile(cwd);
+  if (!g) return null;
+  const m = /ref:\s*refs\/heads\/(.+)/.exec(g.head);
+  return m ? m[1] : g.head.slice(0, 8);
+}
+
+// The folder a session's review compares: the project folder, unless cwd is in another checkout (a desktop-app
+// worktree session names the main checkout as the project), then the top of cwd's.
+function reviewRoot(cwd, root) {
+  const a = gitHeadFile(cwd), b = gitHeadFile(root);
+  return a && (!b || path.relative(a.top, b.top) !== '') ? a.top : root;
+}
+
+const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+// The commit checked out in cwd, or null. A branch's ref is a file (in a linked worktree, under the
+// main repository's git folder) or a line of packed-refs.
+function gitCommit(cwd) {
+  const g = gitHeadFile(cwd);
+  if (!g) return null;
+  if (SHA.test(g.head)) return g.head;
+  const ref = (/^ref:\s*(refs\/\S+)$/.exec(g.head) || [])[1];
+  if (!ref || ref.includes('..')) return null;
+  const read = f => { try { return fs.readFileSync(f, 'utf8').trim(); } catch (_) { return null; } };
+  const c = read(path.join(g.gitDir, 'commondir'));
+  const common = c ? path.resolve(g.gitDir, c) : g.gitDir;
+  let sha = read(path.join(g.gitDir, ref)) || read(path.join(common, ref));
+  if (!sha) sha = (String(read(path.join(common, 'packed-refs')) || '').split('\n').find(l => l.trim().endsWith(' ' + ref)) || '').split(' ')[0];
+  return SHA.test(sha) ? sha : null;
 }
 
 function extractId(resp) {
@@ -91,6 +121,11 @@ function extractId(resp) {
   return m ? m[1] : null;
 }
 
+// The same for a plan as shown and as approved: line ends and outer blank space don't count.
+function planHash(text) {
+  return typeof text === 'string' ? crypto.createHash('sha256').update(text.replace(/\r\n/g, '\n').trim()).digest('hex') : null;
+}
+
 function summarize(name, ti, cwd) {
   ti = ti || {};
   switch (name) {
@@ -101,6 +136,7 @@ function summarize(name, ti, cwd) {
     case 'Glob': return ti.pattern;
     case 'WebFetch': try { return new URL(ti.url).host; } catch (_) { return ti.url; }
     case 'WebSearch': return ti.query;
+    case 'AskUserQuestion': case 'ExitPlanMode': return ''; // question and plan text stays out of events
     default: {
       const first = Object.values(ti).find(v => typeof v === 'string');
       return redact(first || '');
@@ -123,7 +159,7 @@ function normalize(input, mode) {
     const failed = ev === 'PostToolUseFailure';
     if ((ev !== 'PostToolUse' && !failed) || !name) return null;
     if (failed && input.is_interrupt) return null; // the operator pressed Esc: not an error
-    const error = failed ? trunc(redact(input.error), 200) : undefined;
+    const error = failed && !/^(AskUserQuestion|ExitPlanMode)$/.test(name) ? trunc(redact(input.error), 200) : undefined;
     if (failed && AGENT_TOOLS.has(name)) return { kind: 'agent_result', desc: trunc(ti.description || ti.name, 120), ok: false, error, agent };
     if (TASK_TOOLS.has(name)) return null;
     const file = ti.file_path || ti.notebook_path;
@@ -131,14 +167,22 @@ function normalize(input, mode) {
       summary: trunc(summarize(name, ti, root), 160), file: /Write|Edit/.test(name) ? rel(file, root) : null,
       path: /^(Read|NotebookRead)$/.test(name) && file ? rel(file, root) : undefined, id, agent };
     if (failed) { e.ok = false; e.error = error; }
+    // Which plan was approved: the server knows its versions by the same hash. The text itself stays here.
+    else if (name === 'ExitPlanMode') e.planHash = planHash((input.tool_response || {}).plan || ti.plan);
     // Same command, same fp: lets the cockpit spot a command failing over and over (#13). The command itself stays here.
-    if (name === 'Bash') e.fp = crypto.createHash('sha1').update(String(redact(ti.command || '')).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 8);
+    if (SHELLS[name]) e.fp = crypto.createHash('sha1').update(String(redact(ti.command || '')).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 8);
     return e;
   }
 
   switch (ev) {
-    case 'SessionStart': return { kind: 'session_start', cwd, branch: gitBranch(cwd), source: input.source };
-    case 'UserPromptSubmit': return { kind: 'prompt', text: trunc(redact(input.prompt), 300) };
+    case 'SessionStart': {
+      const top = reviewRoot(cwd, root);
+      return { kind: 'session_start', cwd, root: top, branch: gitBranch(cwd), head: gitCommit(top), source: input.source, app: AGENT === 'codex' ? 'codex' : 'claude' };
+    }
+    case 'UserPromptSubmit':
+      // A plan accepted into a fresh context comes back as a prompt. The first prompt also names the session.
+      if (/^\s*Implement the following plan:/i.test(input.prompt)) return { kind: 'prompt', text: 'Implement the approved plan' };
+      return { kind: 'prompt', text: trunc(redact(input.prompt), 300) };
     case 'PreToolUse':
       if (AGENT_TOOLS.has(name)) return { kind: 'agent_launch', type: ti.subagent_type || 'general-purpose', desc: trunc(ti.description || ti.name, 120), prompt: trunc(redact(ti.prompt), 600), bg: !!ti.run_in_background, agent };
       return null;
@@ -166,7 +210,7 @@ function normalize(input, mode) {
       // Only prompts that block Claude until the operator acts. idle_prompt fires after Stop
       // ("waiting for your next message"), which the cockpit already shows as STANDING BY.
       if (!WAITING_TYPES.has(input.notification_type)) return null;
-      return { kind: 'waiting', text: trunc(redact(input.message), 200) };
+      return { kind: 'waiting', text: trunc(redact(input.message), 200), ...(agent && { agent }) };
   }
   return null;
 }
@@ -178,9 +222,9 @@ const WAITING_TYPES = new Set(['permission_prompt', 'elicitation_dialog', 'elici
 // ponytail: a snapshot (2026-12); update when prices change or a model ships.
 const PRICES = {
   'claude-fable-5-2': [8, 40, 0.20], 'claude-fable-5-1': [10, 50, 0.25], 'claude-fable-5': [10, 50, 1],
-  'claude-opus-5-5': [4, 20, 0.20], 'claude-opus-5': [5, 25, 0.5], 'claude-opus-4-8': [5, 25, 0.5],
+  'claude-opus-5-6': [4, 20, 0.20], 'claude-opus-5-5': [4, 20, 0.20], 'claude-opus-5': [5, 25, 0.5], 'claude-opus-4-8': [5, 25, 0.5],
   'claude-opus-4-7': [5, 25, 0.5], 'claude-opus-4-6': [5, 25, 0.5],
-  'claude-sonnet-5-5': [2, 10, 0.10], 'claude-sonnet-5': [2, 10, 0.2], 'claude-sonnet-4-6': [3, 15, 0.3],
+  'claude-sonnet-5-6': [2, 10, 0.10], 'claude-sonnet-5-5': [2, 10, 0.10], 'claude-sonnet-5': [2, 10, 0.2], 'claude-sonnet-4-6': [3, 15, 0.3],
   'claude-haiku-5-5': [0.1, 0.5, 0.01], 'claude-haiku-4-5': [1, 5, 0.1]
 };
 function priceFor(model) {
@@ -383,5 +427,5 @@ function run() {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 }
-module.exports = { run, capture, normalize, redact, extractId, readUsage, priceFor, notice, loopNote, output, LONG_TOOLS };
+module.exports = { run, capture, normalize, redact, planHash, extractId, readUsage, priceFor, notice, loopNote, output, LONG_TOOLS };
 if (require.main === module) run();

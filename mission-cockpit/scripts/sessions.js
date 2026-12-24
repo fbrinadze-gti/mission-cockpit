@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { TOOLS } = require('./replies');
 
 function create({ cfg, Core, History }) {
   const sessions = new Map(); // id -> {id, events, state, clients:Set, openedAt}
@@ -19,6 +20,8 @@ function create({ cfg, Core, History }) {
   // first. Otherwise a new event would start an empty log that replaces the saved one on the next save.
   function find(id) { return sessions.get(id) || loadFile(cfg.sessionFile(id)); }
   function get(id) { return find(id) || newSession(id); }
+  // A page can open a session before its first event, or one that never existed: don't keep those once nobody watches.
+  function dropEmpty(s) { if (!s.events.length && !s.clients.size && sessions.get(s.id) === s) sessions.delete(s.id); }
 
   function info(s) {
     const st = s.state;
@@ -39,12 +42,24 @@ function create({ cfg, Core, History }) {
 
   // Written at most a second after a change, so a session that never goes quiet is still saved.
   function save(s) {
-    if (s.saveTimer) return;
-    s.saveTimer = setTimeout(() => {
-      s.saveTimer = null;
-      fs.writeFile(cfg.sessionFile(s.id), JSON.stringify({ id: s.id, events: s.events }), () => {});
-    }, 1000);
+    if (!s.saveTimer) s.saveTimer = setTimeout(write, 1000, s);
   }
+  // Temp file and rename (history.js's save), so a crash leaves the old log whole. Synchronous, so a
+  // flush on exit can't race a half-done write. A failed save is logged once and tried again.
+  function write(s) {
+    clearTimeout(s.saveTimer);
+    s.saveTimer = null;
+    try {
+      History.save(cfg.sessionFile(s.id), { id: s.id, events: s.events });
+      s.saveFailed = false;
+    } catch (e) {
+      if (!s.saveFailed) console.error(new Date().toISOString(), 'session not saved, will retry', e.message);
+      s.saveFailed = true;
+      save(s);
+    }
+  }
+  // Write every pending save now: the server is about to exit.
+  function flush() { for (const s of sessions.values()) if (s.saveTimer) write(s); }
 
   // The server's own 'prior' event (#15) is not in clean()'s allowlist, so a hook can't post one; a saved one
   // is kept on reload with only its finite-number durations, or the history forecast is lost on restart.
@@ -65,6 +80,7 @@ function create({ cfg, Core, History }) {
       if (fs.statSync(p).mtimeMs < cutoff) {
         fs.unlinkSync(p);
         try { fs.unlinkSync(cfg.usageFile(id)); } catch (e) { /* no cache */ }
+        try { fs.rmSync(cfg.plansDir(id), { recursive: true, force: true }); } catch (e) { console.error(new Date().toISOString(), 'plans not deleted', e.message); }
         return;
       }
       const data = JSON.parse(fs.readFileSync(p, 'utf8'));
@@ -93,12 +109,19 @@ function create({ cfg, Core, History }) {
   }
 
   const KINDS = new Set(Core.KINDS);
-  const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks', 'agents', 'unpriced']);
+  const LISTS = new Set(['todos', 'addBlockedBy', 'addBlocks', 'agents', 'unpriced', 'items']);
 
   // Keep scalar fields; keep arrays only where an event carries a list (items are flat objects of strings/numbers).
   function clean(ev) {
     if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return null;
     if (typeof ev.sid !== 'string' || !KINDS.has(ev.kind)) return null;
+    // A plan event is version, decision and time, nothing else: plan text never reaches the event log.
+    if (ev.kind === 'plan') {
+      if (!Number.isInteger(ev.version) || ev.version < 1 || !Core.PLAN_DECISIONS.hasOwnProperty(ev.decision)) return null;
+      return { sid: ev.sid, kind: 'plan', version: ev.version, decision: ev.decision, ...(typeof ev.t === 'number' && { t: ev.t }) };
+    }
+    // Both can hold a question's or a plan's text, live and in a log an older version saved.
+    if (ev.kind === 'tool' && TOOLS.has(ev.name)) ev = { ...ev, summary: null, error: null };
     const out = {};
     for (const [k, v] of Object.entries(ev)) {
       if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) out[k] = v;
@@ -165,7 +188,7 @@ function create({ cfg, Core, History }) {
     return { s, before, planned };
   }
 
-  return { get, find, info, list, all, record, handle, loadAll, size: () => sessions.size, values: () => sessions.values(),
+  return { get, find, dropEmpty, info, list, all, record, handle, loadAll, flush, size: () => sessions.size, values: () => sessions.values(),
     onChange: fn => { listeners.push(fn); } };
 }
 

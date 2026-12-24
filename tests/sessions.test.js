@@ -27,6 +27,30 @@ test('onChange fires once per recorded event, with the session', () => {
   assert.equal(S.get('a').events.length, 2);
 });
 
+test('question and plan text in a log saved by an older version is dropped on reload, as it is live', () => {
+  const S = store(), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-old-'));
+  const tool = (name, o) => ({ sid: 'old', kind: 'tool', name, id: name, agent: null, t: Date.now(), summary: 'zebra text', ...o });
+  const events = [tool('ExitPlanMode'), tool('AskUserQuestion', { ok: false, error: 'zebra error' }), tool('Bash', { summary: 'npm test' })];
+  const f = path.join(dir, 'old.json');
+  fs.writeFileSync(f, JSON.stringify({ id: 'old', events }));
+  const cfg = { sessionsDir: dir, sessionFile: () => f, coreOpts: {}, retentionDays: 14, history: false };
+  const old = Sessions.create({ cfg, Core, History }).find('old');
+  for (const ev of events) S.handle(ev);
+  for (const s of [old, S.get('old')]) {
+    assert.equal(s.events.length, 3);
+    assert.doesNotMatch(JSON.stringify([s.events, s.state]), /zebra/);
+    assert.equal(s.events[2].summary, 'npm test');
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('which app a session runs in survives intake and the saved log', () => {
+  const S = store();
+  S.handle({ sid: 'c', kind: 'session_start', app: 'codex', t: B });
+  assert.equal(S.get('c').events[0].app, 'codex');
+  assert.equal(S.get('c').state.meta.app, 'codex');
+});
+
 test('planned is set only by the event that files a mission\'s first task (#57)', () => {
   const S = store(), h = ev => S.handle(Object.assign({ sid: 'p', t: B }, ev)).planned;
   assert.equal(h({ kind: 'session_start' }), false);
@@ -107,8 +131,40 @@ test('list() entries carry lane, laneSince and waiting (#75)', () => {
   const by = Object.fromEntries(S.list().map(e => [e.id, e]));
   assert.equal(by.a.lane, 'needs');
   assert.equal(by.a.laneSince, B + 5);
-  assert.deepEqual(by.a.waiting, { t: B + 5, text: 'ok?' });
+  assert.deepEqual(by.a.waiting, { t: B + 5, text: 'ok?', agent: null });
   assert.equal(by.b.lane, 'idle');
   assert.equal(by.b.waiting, null);
   assert.equal(typeof by.b.laneSince, 'number');
+});
+
+test('a failed rename keeps the old file and saves again on the next event', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-sess-'));
+  const file = path.join(dir, 'a.json');
+  const cfg = { sessionsDir: dir, sessionFile: id => path.join(dir, id + '.json'), coreOpts: {}, retentionDays: 14,
+    history: false, historyFile: path.join(dir, 'history.json'), historyDays: 90 };
+  const S = Sessions.create({ cfg, Core, History });
+  const saved = () => JSON.parse(fs.readFileSync(file, 'utf8')).events.length;
+  S.handle({ sid: 'a', kind: 'session_start', t: B });
+  S.flush();
+  assert.equal(saved(), 1);
+
+  const log = t.mock.method(console, 'error', () => {});
+  const rename = t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('EPERM: locked'), { code: 'EPERM' }); });
+  S.handle({ sid: 'a', kind: 'prompt', text: 'one', t: B + 1 });
+  S.flush();
+  assert.equal(saved(), 1, 'the old file is whole');
+  S.flush();
+  assert.equal(rename.mock.callCount(), 2, 'the save stays pending');
+  assert.equal(log.mock.callCount(), 1, 'logged once, not on every retry');
+  rename.mock.restore();
+
+  S.handle({ sid: 'a', kind: 'prompt', text: 'two', t: B + 2 });
+  S.flush();
+  assert.equal(saved(), 3);
+  S.flush(); // nothing pending: nothing written
+  // A temp file left by a crash is never loaded.
+  fs.writeFileSync(path.join(dir, 'b.json.tmp'), '{"events":[');
+  const R = Sessions.create({ cfg, Core, History });
+  await new Promise(r => R.loadAll(r));
+  assert.equal(R.size(), 1);
 });

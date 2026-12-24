@@ -21,6 +21,10 @@ function sessionFile(id) { return path.join(sessionsDir, String(id).replace(/[^\
 // Per-session token-count cache (the hook reads transcripts from where the last Stop left off, #65).
 function usageFile(id) { return path.join(dir, 'usage', String(id).replace(/[^\w.-]/g, '_') + '.json'); }
 
+// One folder per session holds its plan versions (plans.js). The .d suffix does what .json does for the
+// session file: "." and ".." can't climb out, Windows can't drop a trailing dot, and ids stay apart.
+function plansDir(id) { return path.join(dir, 'plans', String(id).replace(/[^\w.-]/g, '_') + '.d'); }
+
 // Shared secret: the running server writes its token here (readable by this user only), and a
 // restarted server reuses it (#50).
 // The hook and CLI check the server knows it before sending anything, then use it to post.
@@ -36,10 +40,17 @@ function sameSecret(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-// Host headers the server answers. Clients omit the port when it's 80.
-function allowedHosts(p) {
+// Host headers the server answers. Clients omit the port when it's 80. remoteHost is one extra name, as sent.
+function allowedHosts(p, remoteHost) {
   const names = ['127.0.0.1', 'localhost', '[::1]'];
-  return new Set(names.map(n => `${n}:${p}`).concat(p === 80 ? names : []));
+  return new Set(names.map(n => `${n}:${p}`).concat(p === 80 ? names : [], remoteHost ? remoteHost.toLowerCase() : []));
+}
+
+// remoteHost in config.json (phone access): a bare DNS name, lowercased; '' for anything else (a port, a path, a wildcard, spaces,
+// localhost, or a name ending in a number, which URLs read as an IPv4 address).
+function hostName(v) {
+  const h = typeof v === 'string' ? v.toLowerCase() : '';
+  return h.length <= 253 && /^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*$/.test(h) && !/(^|\.)(localhost|\d+|0x[0-9a-f]*)$/.test(h) ? h : '';
 }
 
 // This plugin's version, from its manifest (always shipped with the plugin). A running server
@@ -62,7 +73,7 @@ function call(method, p, body, key = '', timeout = 2000) {
     const data = body ? JSON.stringify(body) : '';
     const req = http.request({ host, port, path: p, method, timeout,
       headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'x-cockpit': key } }, res => {
-      let d = ''; res.on('data', c => (d += c)); res.on('end', () => { try { resolve(JSON.parse(d) || {}); } catch (_) { resolve({}); } });
+      let d = ''; res.setEncoding('utf8'); res.on('data', c => (d += c)); res.on('end', () => { try { resolve(JSON.parse(d) || {}); } catch (_) { resolve({}); } });
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', reject);
@@ -76,6 +87,14 @@ async function identify(timeout) {
   const h = await call('GET', '/api/health?nonce=' + nonce, null, '', timeout);
   const token = readToken(), ours = h.app === 'mission-cockpit';
   return { h, token: ours && token && sameSecret(h.proof, proof(token, nonce)) ? token : null, legacy: ours && !h.proof };
+}
+// The program that opens a link, and its arguments. Windows looks for a bare name in the current folder first, and that is the
+// project's, so cmd.exe goes by its full path. The others look only in PATH.
+function opener(url, platform = process.platform, release = os.release(), env = process.env) {
+  const start = ['/c', 'start', '""', url];
+  if (platform === 'win32') return [path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe'), start];
+  if (platform === 'darwin') return ['open', [url]];
+  return /microsoft/i.test(release) ? ['cmd.exe', start] : ['xdg-open', [url]]; // WSL opens the Windows browser
 }
 // Start the server detached, logging to server.log (or nowhere if that can't be opened).
 function startServer() {
@@ -103,13 +122,15 @@ function teamSettings(f, env) {
 }
 
 module.exports = {
-  dir, sessionsDir, sessionFile, usageFile,
+  dir, sessionsDir, sessionFile, usageFile, plansDir,
   loopSettings, teamSettings, team: teamSettings(file, process.env),
   // core.js options from the settings: the server's sessions, the page (sent in init) and cli summary.
   coreOpts: { loop: loopSettings(file) },
   version, isOlder,
-  host, port, portSetting, pageUrl, call, identify, startServer,
+  host, port, portSetting, pageUrl, call, identify, opener, startServer,
   tokenFile, readToken, proof, sameSecret, allowedHosts,
+  // Off by default, and from config.json only: no environment variable can add a host.
+  hostName, remoteHost: hostName(file.remoteHost),
   // first-task: open when Claude starts building (first task or agent of a feature)
   // session:    open as soon as a Claude Code session starts
   // never:      don't open; visit the URL yourself or run /cockpit

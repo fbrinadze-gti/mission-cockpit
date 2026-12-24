@@ -5,12 +5,13 @@ const assert = require('node:assert/strict');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
+const freePort = require('./fixtures/port.js');
 const { execFile } = require('child_process');
 const CLI = path.join(__dirname, '..', 'mission-cockpit', 'scripts', 'cli.js');
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-doctor-'));
 const PROJ = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-doctor-proj-'));
-const PORT = String(45000 + Math.floor(Math.random() * 900));
+const PORT = String(freePort());
 let n = 0;
 // A fresh, not-yet-created cockpit folder per test, so tests never see each other's files.
 const freshDir = () => path.join(ROOT, 'd' + ++n);

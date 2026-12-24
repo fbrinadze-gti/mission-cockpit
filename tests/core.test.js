@@ -167,6 +167,17 @@ test('waiting on the operator is set by a blocking prompt and cleared by the nex
   assert.equal(st.waiting, null);
 });
 
+test('the bare notice Claude Code sends after a question keeps the question and its wait time', () => {
+  const st = Core.createState();
+  apply(st, 1000, { kind: 'waiting', agent: null, text: 'Claude asked you a question' });
+  apply(st, 7000, { kind: 'waiting', text: 'Claude needs your permission' }); // as seen live on 2.1.357
+  assert.equal(st.waiting.text, 'Claude asked you a question');
+  assert.equal(st.waiting.t, 1000);
+  assert.equal(st.log.filter(l => /WAITING ON YOU/.test(l.text || l.msg || '')).length, 1);
+  apply(st, 9000, { kind: 'waiting', text: 'Claude needs your permission to use Bash' });
+  assert.equal(st.waiting.text, 'Claude needs your permission to use Bash', 'a notice that names something new still shows');
+});
+
 test('Stop clears waiting, and usage arriving after Stop leaves the session idle', () => {
   const st = Core.createState();
   apply(st, 1000, { kind: 'waiting', text: 'x' });
@@ -1092,4 +1103,113 @@ test('#87 review: the schema lists every status statusAt can return, waiting inc
   const st = run([task('1', 'a'), status('1', 'in_progress'), { kind: 'waiting', text: 'ok?' }]);
   assert.ok(schema.properties.status.enum.includes(Core.stateView(st, Date.now()).status));
   assert.ok(schema.properties.status.enum.includes('waiting'));
+});
+
+test('three PowerShell failures with edits between them are a loop', () => {
+  const st = Core.createState(); let t = 1000;
+  for (let i = 0; i < 3; i++) {
+    Core.apply(st, { kind: 'tool', t: t += 1000, name: 'PowerShell', fp: 'aa', summary: 'npm test', ok: false });
+    Core.apply(st, { kind: 'tool', t: t += 1000, name: 'Edit', file: 'f' + i, summary: 'f' + i });
+  }
+  assert.equal(st.loops.main.kind, 'fails');
+});
+test('edits with a passing PowerShell run between them are not a loop', () => {
+  const st = Core.createState(); let t = 1000;
+  for (let i = 0; i < 6; i++) {
+    Core.apply(st, { kind: 'tool', t: t += 1000, name: 'Edit', file: 'a.js', summary: 'a.js' });
+    Core.apply(st, { kind: 'tool', t: t += 1000, name: 'PowerShell', fp: 'p' + i, summary: 'npm test' });
+  }
+  assert.equal(st.loops.main, undefined);
+});
+test('a sub-agent tool call leaves the main prompt waiting; main moving on clears it', () => {
+  const st = Core.createState();
+  Core.apply(st, { kind: 'agent_launch', t: 1, type: 'Explore', desc: 'x' });
+  Core.apply(st, { kind: 'agent_start', t: 2, agent_id: 'a1', agent_type: 'Explore' });
+  Core.apply(st, { kind: 'waiting', t: 3, text: 'q' });
+  assert.equal(st.waiting.agent, null);
+  Core.apply(st, { kind: 'tool', t: 4, name: 'Read', path: 'x', agent: 'a1' });
+  assert.ok(st.waiting);
+  assert.equal(st.meta.status, 'waiting');
+  Core.apply(st, { kind: 'tool', t: 5, name: 'Bash', summary: 'ls' });
+  assert.equal(st.waiting, null);
+  assert.equal(st.meta.status, 'active');
+});
+for (const kind of ['agent_start', 'agent_stop']) {
+  test('a sub-agent\'s ' + kind + ' leaves the main prompt waiting', () => {
+    const st = run([{ kind: 'waiting', text: 'q' }, { kind, agent_id: 'a1', agent_type: 'Explore' }]);
+    assert.ok(st.waiting);
+    assert.equal(st.meta.status, 'waiting');
+  });
+}
+test('a waiting agent\'s own stop clears its waiting', () => {
+  const st = run([{ kind: 'agent_start', agent_id: 'a1', agent_type: 'Explore' }, { kind: 'waiting', text: 'q', agent: 'a1' },
+    { kind: 'agent_stop', agent_id: 'a1', agent_type: 'Explore' }]);
+  assert.equal(st.waiting, null);
+  assert.equal(st.meta.status, 'active');
+});
+
+test('the recap holds only title, tasks, agents, minutes and accuracy', () => {
+  const st = run([
+    { kind: 'prompt', text: 'Fix the bug in src/secret.js' }, task('1', 'Edit src/secret.js'),
+    status('1', 'in_progress'),
+    { kind: 'agent_launch', type: 'Explore', desc: 'Scan (task #1)' },
+    { kind: 'tool', name: 'Edit', file: 'src/secret.js' },
+    { kind: 'usage', input: 10, output: 5, cacheRead: 0, cacheWrite: 0, cost: 1.5 },
+    status('1', 'completed')
+  ]);
+  // Forecast 2 minutes, took 4: accuracy is the shorter over the longer.
+  const ms = st.missions[0], tk = st.tasks['1:1'];
+  ms.started = 0; ms.firstStart = 0; ms.etaAtStart = 120000; tk.started = 0; tk.done = 240000;
+  assert.deepStrictEqual(Core.recap(st, 1), { title: 'Mission 1', tasks: 1, agents: 1, minutes: 4, accuracy: 50 });
+  assert.equal(Core.recap(st).title, 'Mission 1', 'defaults to the current mission');
+  assert.equal(Core.recap(st, 2), null);
+  Core.apply(st, Object.assign({ t: 300000 }, status('1', 'in_progress')));
+  assert.equal(Core.recap(st, 1).accuracy, null, 'no verdict until every task is done');
+});
+
+// ---- who a permission prompt belongs to: the Notification names no agent ----
+const launch = id => [{ kind: 'agent_launch', type: 'Explore', desc: id }, { kind: 'agent_start', agent_id: id, agent_type: 'Explore' }];
+const begin = (id, agent) => ({ kind: 'tool_start', id, agent });
+const done = (id, agent) => ({ kind: 'tool', name: 'Bash', summary: 'ls', id, agent });
+const ask = { kind: 'waiting', text: 'q' };
+
+test('main getting an agent result back clears its waiting', () => {
+  const st = run([...launch('a1'), ask, { kind: 'agent_result', desc: 'a1', agent_id: 'a1' }]);
+  assert.equal(st.waiting, null);
+});
+test('a sub-agent\'s Bash prompt is owned by it and clears on its next tool event', () => {
+  const st = run([...launch('a1'), begin('s1', 'a1'), ask]);
+  assert.equal(st.waiting.agent, 'a1');
+  Core.apply(st, Object.assign({ t: 9000 }, done('s1', 'a1')));
+  assert.equal(st.waiting, null);
+});
+test('main\'s Bash prompt with a background agent working stays until main moves', () => {
+  const st = run([...launch('a1'), begin('s1', 'a1'), begin('m1'), ask, done('s1', 'a1')]);
+  assert.equal(st.waiting.agent, null);
+  Core.apply(st, Object.assign({ t: 9000 }, done('m1')));
+  assert.equal(st.waiting, null);
+});
+test('a new user prompt clears a sub-agent\'s waiting too', () => {
+  const st = run([...launch('a1'), begin('s1', 'a1'), ask, { kind: 'prompt', text: 'go on' }]);
+  assert.equal(st.waiting, null);
+});
+test('with two agents, the one that asked clears the prompt', () => {
+  const st = run([...launch('a1'), ...launch('a2'), begin('s1', 'a1'), begin('s2', 'a2'), ask, done('s1', 'a1')]);
+  assert.equal(st.waiting.agent, 'a2');
+  Core.apply(st, Object.assign({ t: 9000 }, done('s2', 'a2')));
+  assert.equal(st.waiting, null);
+});
+test('a stopped agent\'s unfinished call does not claim a later prompt', () => {
+  const st = run([begin('s1', 'unpaired'), { kind: 'agent_stop', agent_id: 'unpaired' }, ask]);
+  assert.equal(st.waiting.agent, null);
+});
+
+test('the recap of an earlier unfinished mission ends at its own last task event', () => {
+  const st = Core.createState(), at = (min, ev) => Core.apply(st, Object.assign({ t: 1000 + min * 60000 }, ev));
+  at(0, task('1', 'One')); at(0, task('2', 'Two'));
+  at(1, status('1', 'completed')); at(2, status('2', 'completed'));
+  at(60, task('3', 'Next'));
+  at(61, status('2', 'pending'));
+  assert.equal(st.mission, 2);
+  assert.equal(Core.recap(st, 1).minutes, 2, 'not the hour until the next mission began');
 });

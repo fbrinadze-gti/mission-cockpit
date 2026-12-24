@@ -5,13 +5,14 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const freePort = require('./fixtures/port.js');
 const { execFileSync, spawnSync } = require('child_process');
 
 const codexHooks = require('../mission-cockpit/hooks/codex-hooks.json').hooks;
 test('codex manifest carries the Claude manifest version and points at codex-hooks.json', () => {
   const codex = require('../mission-cockpit/plugin.json');
   assert.equal(codex.version, require('../mission-cockpit/.claude-plugin/plugin.json').version);
-  assert.equal(codex.version, '1.12.0');
+  assert.equal(codex.version, '1.13.0');
   assert.equal(codex.name, 'mission-cockpit');
   assert.equal(codex.extensions['com.openai'].hooks, './hooks/codex-hooks.json');
   assert.equal(codex.extensions['com.openai.hooks'], undefined);
@@ -169,9 +170,16 @@ test('nothing to say gives no output', () => {
     assert.deepEqual(output(res, mode, agent), { stdout: null, stderr: null, exitCode: 0 });
 });
 
+test('patch paths are read in linear time and trimmed', () => {
+  const { patchPaths } = require('../mission-cockpit/scripts/codex.js');
+  const t = Date.now();
+  assert.deepEqual(patchPaths('*** Update File: a' + ' '.repeat(40000) + 'b\n*** Add File: my file.js  \r\n*** Move to:    \n'), ['a' + ' '.repeat(40000) + 'b', 'my file.js']);
+  assert.ok(Date.now() - t < 100, 'took ' + (Date.now() - t) + ' ms');
+});
+
 test('the real hook script translates a Codex payload end to end, and Stop writes no usage file', async () => {
   const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-codex-'));
-  const env = { ...process.env, COCKPIT_DIR: DIR, COCKPIT_PORT: String(47000 + Math.floor(Math.random() * 900)), COCKPIT_NO_BROWSER: '1' };
+  const env = { ...process.env, COCKPIT_DIR: DIR, COCKPIT_PORT: String(freePort()), COCKPIT_NO_BROWSER: '1' };
   const run = (args, input) => spawnSync(process.execPath, [HOOK, '--agent', 'codex', ...args], { env, input: JSON.stringify(input), encoding: 'utf8', timeout: 10000 });
   try {
     const cwd = path.join(DIR, 'proj');

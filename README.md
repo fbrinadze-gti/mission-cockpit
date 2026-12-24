@@ -201,7 +201,7 @@ Settings are read when the cockpit server starts. After changing them, run `/coc
 - Notes reach interactive terminal sessions only. They do not reach `claude -p`, the Agent SDK or Codex.
 - The changes view needs git. Submodule changes are not listed, and files that use a git filter (such as Git LFS) may show no contents.
 - Answering, plan review and notes were checked in real sessions on Claude Code 2.1.357 on Windows.
-- Not tested on macOS or Linux with the real Claude Code dialog. The page has been opened on a real iPhone, but answering from a phone has not been checked.
+- Not tested on macOS or Linux with the real Claude Code dialog. Phone access was checked on an iPhone, not on Android.
 
 ## Compared with Plannotator
 

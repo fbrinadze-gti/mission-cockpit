@@ -89,7 +89,7 @@ const settle = () => new Promise(r => setImmediate(() => setImmediate(r)));
 
 // server: what each path answers, as [status, body]; 'down' is no answer at all.
 async function open({ key = 'k'.repeat(64), st = state(task('1'), go('1')), sid = 's', cards = [], server = {} } = {}) {
-  const doc = { addEventListener() {}, hidden: false };
+  const docOn = {}, doc = { addEventListener(t, f) { docOn[t] = f; }, hidden: false };
   doc.createElement = t => new El(t, doc);
   doc.activeElement = doc.body = new El('body', doc);
   const top = doc.body.appendChild(new El('div', doc)), row = doc.body.appendChild(new El('div', doc));
@@ -117,6 +117,7 @@ async function open({ key = 'k'.repeat(64), st = state(task('1'), go('1')), sid 
   const p = { R, doc, store, calls, live, answers, top, row, slots,
     all: () => doc.body.all.filter(e => e.shown),
     text: () => doc.body.all.filter(e => e.shown).map(e => e.own).join('\n'),
+    select(s) { ctx.getSelection = () => s; docOn.selectionchange(); },
     status: () => doc.body.all.find(e => e.attrs.role === 'status').textContent,
     button: t => p.all().find(e => e.tag === 'button' && e.own === t),
     inputs: () => p.all().filter(e => e.tag === 'input'), area: () => p.all().find(e => e.tag === 'textarea'),
@@ -259,6 +260,32 @@ test('a plan is rendered escaped, shows its changes, and comments go back in one
   await p.click('Keep reviewing');
   await p.click('Send back');
   assert.deepEqual(p.sent(), [{ kind: 'sendback', text: 'Use B' }]);
+});
+test('cards spell out hidden characters; the answer and the quote carry the original', async () => {
+  const X = '\u202e', M = /<span class="rv-hidden" data-raw="202E">U\+202E<\/span>/;
+  const p = await open({ cards: [Q({ questions: [{ question: 'q' + X, header: 'h' + X, multiSelect: false, options: [{ label: 'l' + X, description: 'd' + X, preview: 'line\r\np' + X }, { label: 'B' }] }] })] });
+  const htmls = () => p.doc.body.all.map(e => e.html).filter(Boolean);
+  for (const s of ['q', 'h', 'l', 'd', 'Preview of l', 'line\np']) assert.ok(htmls().some(x => x.startsWith(s + '<span') && M.test(x)), s);
+  assert.ok(!p.text().includes(X)); assert.ok(!htmls().some(x => x.includes(X)));
+
+  const plan = await open({ cards: [PLAN({ plan: 'new' + X, version: 2 })], server: { '/api/s/s/plans': () => [200, [{ version: 1, text: 'old' + X }, { version: 2, text: 'new' + X }]] } });
+  const shown = plan.doc.body.all.map(e => e.html).filter(Boolean);
+  assert.ok(shown.some(x => x.startsWith('- old<span'))); assert.ok(shown.some(x => x.startsWith('+ new<span')));
+  assert.ok(!shown.some(x => x.includes(X)));
+});
+test('a selection with marks in it is quoted in the original characters, without the printed address', async () => {
+  const T = data => ({ nodeType: 3, nodeName: '#text', data });
+  const N = (name, kids, attrs = {}) => ({ nodeType: 1, nodeName: name, childNodes: kids, getAttribute: k => attrs[k] || null });
+  const mark = N('SPAN', [T('U+202E')], { 'data-raw': '202E', class: 'rv-hidden' }), addr = N('SPAN', [T(' (https://e.example)')], { class: 'rp-addr' });
+  const part = N('#fragment', [N('P', [T('one '), mark, T('two '), N('A', [T('docs')]), addr]), N('UL', [N('LI', [T('three')]), N('LI', [T('U+202E')])])]);
+  assert.equal(Reply.quoteOf(Reply.original(part)), 'one \u202etwo docs\nthree\nU+202E');
+
+  const p = await open({ cards: [PLAN({ plan: 'x' })] }), at = p.doc.body.all.find(e => e.className === 'rp-plan');
+  p.R; p.select({ anchorNode: at, focusNode: at, isCollapsed: false, rangeCount: 1, toString: () => 'one U+202Etwo', getRangeAt: () => ({ cloneContents: () => ({ ...part, querySelector: () => mark }) }) });
+  await p.click('Comment on selection');
+  assert.ok(p.doc.body.all.find(e => e.tag === 'blockquote').html.startsWith('one <span class="rv-hidden"'));
+  p.type('no'); await p.click('Send back');
+  assert.equal(p.sent()[0].text, '> one \u202etwo docs\n> three\n> U+202E\n\nno');
 });
 test('a plan with no comments is approved in one click', async () => {
   const p = await open({ cards: [PLAN()] });

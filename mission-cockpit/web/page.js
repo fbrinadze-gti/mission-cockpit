@@ -17,7 +17,7 @@ var summaryFooter = true;    // server setting: end COPY SUMMARY with the "Track
 var coreOpts = {};           // server settings: loop thresholds (from init)
 
 function now() { return Date.now(); }
-var pad = Core.pad, dur = Core.dur, compact = Core.compact, money = Core.fmtCost, esc = Core.esc, clockStr = Core.clockStr, hhmmss = Core.hhmmss;
+var pad = Core.pad, dur = Core.dur, compact = Core.compact, money = Core.fmtCost, esc = Core.label, clockStr = Core.clockStr, hhmmss = Core.hhmmss;
 // Rewrite an element only when its HTML changes, so a hover or a click on it isn't lost mid-render.
 function put(el, html) { if (el._html !== html) { el._html = html; el.innerHTML = html; } }
 var clockFmt = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
@@ -55,10 +55,10 @@ function askerName(c) {
 var STATUS = { active: 'Active', idle: 'Idle', ended: 'Ended', waiting: 'Waiting on you' };
 function renderTop() {
   var m = st.missions[curMission() - 1];
-  $('mission-name').textContent = m ? m.label : (st.meta.label || 'Awaiting flight plan…');
-  $('mission-name').title = m ? m.label : '';
-  $('project').textContent = st.meta.project || '—';
-  $('branch').textContent = st.meta.branch || '—';
+  $('mission-name').textContent = m ? Core.visible(m.label) : Core.visible(st.meta.label) || 'Awaiting flight plan…';
+  $('mission-name').title = m ? Core.visible(m.label) : '';
+  $('project').textContent = Core.visible(st.meta.project) || '—';
+  $('branch').textContent = Core.visible(st.meta.branch) || '—';
   var status = shownStatus = Core.statusAt(st, now()), s = $('status');
   s.className = 'num ' + status;
   s.textContent = demo && status === 'active' ? (demo === 'replay' ? 'Replay' : 'Demo') : STATUS[status] || '—';
@@ -70,7 +70,8 @@ function renderTop() {
     w.style.display = 'flex';
     put($('waiting-text'), '<b>Waiting on you</b>' + esc(ask ? askerName(ask) + (ask.tool === 'ExitPlanMode' ? ' wants you to review a plan' : ' has a question') : st.waiting.text));
     // Only a question or a plan can be answered here: a permission stays in the terminal.
-    var how = demoUntil ? '. The demo carries on by itself in ' + dur(Math.max(0, demoUntil - now())) : ask ? '' : !paired ? '. Answer in Claude Code'
+    var left = demoUntil && demoLeft();
+    var how = demoUntil ? CockpitReply.hasDraft() ? '. The demo waits for you to send it' : '. The demo carries on by itself in ' + dur(Math.max(0, left)) : ask ? '' : !paired ? '. Answer in Claude Code'
       : CockpitReply.asks(st) ? '' : '. This one is answered in the terminal';
     $('waiting-age').textContent = 'For ' + dur(now() - (ask || st.waiting).t) + how;
   }
@@ -332,16 +333,19 @@ function drawRow(key, tone, name, line, open, body) {
 function typedIn(el) {
   return !!el && [].some.call(el.querySelectorAll('input,textarea'), function (i) { return i.type === 'radio' || i.type === 'checkbox' ? i.checked : i.value.trim(); });
 }
+// Open or closed by hand, else by its state; a note being typed keeps its row open.
+function openRow(k, dflt) { return k in userOpen ? userOpen[k] : dflt || !!rowEls[k] && typedIn(rowEls[k].note); }
 // The order of the rows: what needs you, what is stuck, the Mission row, then the plan. Once more than five tasks are
 // done and something is still open, all but the last finished one share one row. Nothing moves by itself while
 // somebody points at the list, touches it or is inside it.
-var order = { m: 0, keys: [], folded: {} }, atRows = false, rowsBox = $('gantt-wrap');
+var order = { m: 0, keys: [], folded: {} }, homed = null, atRows = false, rowsBox = $('gantt-wrap');
 rowsBox.addEventListener('pointerenter', function () { atRows = true; });
 rowsBox.addEventListener('pointerleave', function () { atRows = false; dirty = true; });
+rowsBox.addEventListener('keydown', function () { homed = null; });
 rowsBox.addEventListener('focusout', function () { dirty = true; });
 function arrange(m, plan, hasMission, tones) {
   var all = (hasMission ? ['mission'] : []).concat(plan), keys, folded = {};
-  if (order.m === m && (atRows || rowsBox.contains(document.activeElement))) {
+  if (order.m === m && (atRows || (rowsBox.contains(document.activeElement) && document.activeElement !== homed))) {
     keys = order.keys.filter(function (k) { return k === 'fold' || all.indexOf(k) >= 0; });
     folded = order.folded;
     all.forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); });
@@ -360,7 +364,7 @@ function arrange(m, plan, hasMission, tones) {
 function renderRows(m, t) {
   var box = $('rows'), groups = Core.storyGroups(st, m || 1), rest = groups.length && !groups[groups.length - 1].task ? groups.pop() : null, seen = {}, words = {}, said = [];
   var ask = rest && st.waiting && rest.items.indexOf(openItem('waiting', null)) >= 0;
-  var plan = groups.map(function (g) { return g.task; }), tones = { mission: ask ? 'needs' : 'none' };
+  var plan = groups.map(function (g) { return g.task; }), tones = { mission: ask ? 'needs' : 'none' }, held = homed && document.activeElement === homed;
   plan.forEach(function (k) { tones[k] = toneOf(st.tasks[k], t); });
   arrange(m, plan, !!rest, tones);
   var inFold = order.keys.filter(function (k) { return order.folded[k]; });
@@ -384,8 +388,12 @@ function renderRows(m, t) {
     drawRow('fold', 'none', inFold.length + ' done', inFold.map(function (k) { return '#' + st.tasks[k].id; }).join(', '), !!userOpen.fold, function () { return ''; });
     rowEls.fold.body.hidden = true; // it opens to the rows below it
   }
+  if (held) { // moving or folding its row took the focus out of the button
+    if (!box.contains(homed) && rowEls.fold) homed = rowEls.fold.btn;
+    if (document.activeElement !== homed) homed.focus({ preventScroll: true });
+  }
   if (rest) {
-    var tone = tones.mission, isOpen = 'mission' in userOpen ? userOpen.mission : ask;
+    var tone = tones.mission, isOpen = openRow('mission', ask);
     drawRow('mission', tone, 'Mission', sentence(ask ? openItem('waiting', null) : rest.items.filter(function (x) { return x.kind !== 'mission' && !(x.task && st.tasks[x.task] && st.tasks[x.task].deleted); }).pop() || rest.items[0], null, t), !!isOpen, function () {
       return feedView === 'details' ? taskLog(null) : storyHtml(rest.items, null, t);
     });
@@ -394,11 +402,11 @@ function renderRows(m, t) {
     var tk = st.tasks[g.task], tone = tones[g.task], dflt = tone === 'work' || tone === 'stuck' || tone === 'needs';
     words[g.task] = tone;
     if (saidWords && saidWords[g.task] && saidWords[g.task] !== tone) said.push('Task ' + tk.id + ' ' + Core.trunc(tk.subject, 60) + ': ' + TONES[tone][0]);
-    if (rowEls[g.task]) drawRow(g.task, tone, '<i>#' + esc(tk.id) + '</i>' + esc(tk.subject), lineOf(tk, tone, g.items, t), g.task in userOpen ? userOpen[g.task] : dflt, function () {
+    if (rowEls[g.task]) drawRow(g.task, tone, '<i>#' + esc(tk.id) + '</i>' + esc(tk.subject), lineOf(tk, tone, g.items, t), openRow(g.task, dflt), function () {
       return (tk.description ? '<p class="ds">' + esc(tk.description) + '</p>' : '') + (feedView === 'details' ? taskLog(g.task) : storyHtml(g.items, tk, t));
     });
   });
-  if (said.length) $('live').textContent = said.join('. ');
+  if (said.length) $('live').textContent = Core.visible(said.join('. '));
   saidWords = words;
   placeSlot();
   return plan;
@@ -430,6 +438,15 @@ function placeSlot() {
   if (!had) return;
   a.focus({ preventScroll: true });
   if (from != null && a.setSelectionRange) a.setSelectionRange(from, upto);
+}
+// What was said under a row has been read: the focus goes from it to the row's own button. homed is a button the page
+// put the focus on by itself: until a key is pressed there, that does not hold the rows in place.
+function moveOn() {
+  var row = slotEl.parentNode !== slotHome && rowEls[slotKey];
+  if (!row) return true;
+  if (typedIn(row.note)) return false;
+  homed = row.btn; homed.focus({ preventScroll: true }); dirty = true;
+  return true;
 }
 window.CockpitPage = { replySlot: replySlot };
 
@@ -641,7 +658,7 @@ function renderAgents() {
   keys.forEach(function (k) {
     var a = st.agents[k], c = color(k), run = a.status === 'running';
     var el = (a.stopped || now()) - a.started;
-    html.push('<div class="agent' + (run ? '' : ' done') + '" style="--c:' + c + '" data-agent="' + esc(k) + '"><div class="hd"><span class="lamp' + (run ? ' ok pulse' : '') + '" style="' + (run ? 'background:' + c + ';box-shadow:0 0 10px ' + c : '') + '"></span><span class="ty">' + esc(shortType(a.type)) + '</span>' + loopBadge(k) +
+    html.push('<div class="agent' + (run ? '' : ' done') + '" style="--c:' + c + '" data-agent="' + Core.esc(k) + '"><div class="hd"><span class="lamp' + (run ? ' ok pulse' : '') + '" style="' + (run ? 'background:' + c + ';box-shadow:0 0 10px ' + c : '') + '"></span><span class="ty">' + esc(shortType(a.type)) + '</span>' + loopBadge(k) +
       (a.bg ? '<span class="lbl">bg</span>' : '') + '<span class="st ' + (run ? 'run' : a.status === 'failed' ? 'fail' : '') + '">' + (run ? 'ON TASK · ' : a.status === 'failed' ? 'FAILED · ' : 'RETURNED · ') + dur(el) + '</span></div>' +
       '<div class="ds" title="' + esc(a.desc) + '">' + esc(a.desc) + '</div>' + loopLine(k) +
       (a.lastTool ? '<div class="ln" title="' + esc(a.lastTool) + '">↳ ' + esc(a.lastTool) + '</div>' : '') +
@@ -788,9 +805,24 @@ var Launch = (function () {
 // The server sends 'next' instead of opening another window. Only a page left on an ended
 // session gets auto: true and moves; the others (and the hangar) are offered a link.
 var openMode = 'first-task', offer = null, noKeyShown = false, unreachable = false;
+// Leaving with something unsent: the page asks first, in the notice. The demo sends nothing, so it never asks.
+var leaveTo = null, leaveFrom = null, leaving = false;
+function holds() { return demo !== true && !leaving && unsent(); }
+function leave(go) {
+  if (!holds()) return go();
+  leaveTo = go; leaveFrom = document.activeElement; renderNotice(); $('notice').querySelector('#leave-no').focus();
+}
+function visit(url) { leave(function () { leaving = true; location.href = url; }); }
+window.addEventListener('beforeunload', function (e) { if (holds()) { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('click', function (e) {
+  var a = e.target.closest && e.target.closest('a'), to = a && a.getAttribute('href') || '';
+  if (to.charAt(0) !== '/' || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !holds()) return;
+  e.preventDefault(); visit(to);
+});
 function renderNotice() {
   var html = '';
-  if (noKeyShown) html = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit.';
+  if (leaveTo) html = 'You have an unsent answer. Leave anyway? <button class="btn" id="leave-no">Stay here</button><button class="btn" id="leave-yes">Leave</button>';
+  else if (noKeyShown) html = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit.';
   else if (demoSaid) html = esc(demoSaid);
   else if (unreachable) html = 'Can\'t reach the cockpit. Trying again.';
   else if (offer) html = 'NEW SESSION · ' + esc((offer.project || 'SESSION').toUpperCase() + ' — ' + Core.trunc(offer.label || offer.id, 50)) +
@@ -798,7 +830,15 @@ function renderNotice() {
   else if (!demo && !hangarMode && st.meta.status === 'ended') html = 'SESSION ENDED · ' + (openMode === 'never' ? 'You can close this window.' : unsent() ? 'This window stays here while it holds text you have not sent.' : 'This window switches to your next session.');
   var n = $('notice'); put(n, html); n.style.display = html ? 'flex' : 'none';
 }
-$('notice').addEventListener('click', function (e) { if (e.target.id === 'notice-x') { offer = null; renderNotice(); } });
+$('notice').addEventListener('click', function (e) {
+  var id = e.target.id, go = leaveTo;
+  if (id === 'notice-x') offer = null;
+  else if (id === 'leave-yes' || id === 'leave-no') leaveTo = null;
+  else return;
+  renderNotice();
+  if (id === 'leave-yes') go();
+  if (id === 'leave-no') { $('picker').value = sessionId; if (leaveFrom && leaveFrom.focus) leaveFrom.focus(); }
+});
 function onNext(m, mayFollow) {
   var d = JSON.parse(m.data);
   if (mayFollow && d.auto && !unsent()) { location.href = '/s/' + encodeURIComponent(d.id); return; }
@@ -809,7 +849,12 @@ function onNext(m, mayFollow) {
 // the way out; reload if the page is ever restored, so it reconnects cleanly.
 var hangarSrc = null;
 window.addEventListener('pagehide', function () { if (es) es.close(); if (hangarSrc) hangarSrc.close(); });
-window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+window.addEventListener('pageshow', function (e) {
+  if (!e.persisted) return;
+  leaving = false;
+  if (demo || !unsent()) return location.reload();
+  if (hangarMode) hangar(); else connectSession(sessionId); // a reload would lose the text
+});
 
 /* ---------- live mode ---------- */
 /* page-key:start */
@@ -863,11 +908,11 @@ function connectSession(id) {
 function fillPicker(list) {
   var p = $('picker');
   p.innerHTML = list.map(function (s) {
-    return '<option value="' + esc(s.id) + '"' + (s.id === sessionId ? ' selected' : '') + '>' + (s.status === 'active' ? '● ' : '○ ') + esc((s.project || '?') + ' — ' + Core.trunc(s.label || s.id, 40)) + '</option>';
+    return '<option value="' + Core.esc(s.id) + '"' + (s.id === sessionId ? ' selected' : '') + '>' + (s.status === 'active' ? '● ' : '○ ') + esc((s.project || '?') + ' — ' + Core.trunc(s.label || s.id, 40)) + '</option>';
   }).join('');
 }
-$('picker').addEventListener('change', function () { location.href = '/s/' + encodeURIComponent(this.value); });
-$('replay-btn').addEventListener('click', function () { if (recorded.length) startReplay(); });
+$('picker').addEventListener('change', function () { visit('/s/' + encodeURIComponent(this.value)); });
+$('replay-btn').addEventListener('click', function () { if (recorded.length) leave(startReplay); });
 // Clipboard API where allowed, else a hidden textarea + execCommand (older browsers, denied permission).
 function copyText(text, done) {
   function legacy() {
@@ -957,6 +1002,8 @@ function playOn(script, then) {
 // The demo asks one question. The answer decides what Claude builds, after a look at the changed plan. A visitor
 // who does nothing sees Claude carry on with its own recommendation. Nothing leaves the page.
 var DEMO_WAIT_MS = 20e3, demoUntil = 0, demoSaid = '';
+// The time left to answer. It starts over while an answer or a comment is not sent.
+function demoLeft() { if (CockpitReply.hasDraft()) demoUntil = now() + DEMO_WAIT_MS; return demoUntil - now(); }
 function runDemo() {
   demoUntil = 0; demoSaid = '';
   if (feedView === 'changes') setFeed(lastFeed);
@@ -993,15 +1040,16 @@ function demoAsk(card, text, then) {
     then(reply && reply.kind !== 'released' ? reply : null);
   }
   function wait() {
-    demoUntil = now() + DEMO_WAIT_MS;
     demoTimers.push(setTimeout(function () {
       if (over) return;
-      if (el.contains(document.activeElement) || typedIn(el)) return wait();
+      if (demoLeft() <= 0 && el.contains(document.activeElement)) demoUntil = now() + DEMO_WAIT_MS;
+      if (demoLeft() > 0) return wait();
       CockpitReply.demo(null); end(null);
-    }, DEMO_WAIT_MS));
+    }, demoLeft()));
   }
   CockpitReply.demo(card, end);
   el = CockpitReply.showing().el;
+  demoUntil = now() + DEMO_WAIT_MS;
   wait();
 }
 function demoSay(text) {
@@ -1030,7 +1078,7 @@ function startReplay() {
   truth = Core.replay(recorded, coreOpts);
   if (es) { es.close(); es = null; }
   demo = 'replay'; setLink('demo', 'Replaying a recorded session');
-  $('demo').innerHTML = 'Replay of a recorded session <button class="btn" id="replay">Restart</button><a class="btn" href="' + esc(location.pathname) + '">Back to live</a>';
+  $('demo').innerHTML = 'Replay of a recorded session <button class="btn" id="replay">Restart</button><a class="btn" href="' + Core.esc(location.pathname) + '">Back to live</a>';
   $('demo').style.display = 'flex';
   $('replay').onclick = function () { play(replayScript(recorded)); };
   play(replayScript(recorded));
@@ -1039,7 +1087,7 @@ function startReplay() {
 /* ---------- answering Claude (reply.js) ---------- */
 function shownSid() { return hangarMode ? null : demo === true ? 'demo' : sessionId; }
 CockpitReply.init({
-  slotFor: replySlot,
+  slotFor: replySlot, moveOn: moveOn,
   state: function () { return st; },
   states: function () { // ALL SESSIONS: the list's items say who is waiting, for what and in which project
     var all = {}, sid = shownSid();

@@ -1,7 +1,7 @@
 /*
  * Mission Cockpit — plans (v1.13.0): render the markdown, diff two versions, match steps to tasks.
  * Pure, like gantt.js: no DOM. render() is security code: every character of the plan goes through
- * Core.esc, and the only markup in its output is the tags written here. No regex here may backtrack
+ * Core.marked (escaped, hidden characters spelled out), and the only markup in its output is the tags written here. No regex here may backtrack
  * over a long run: a plan is up to 256 KB of hostile text.
  */
 (function (root, factory) {
@@ -10,7 +10,7 @@
 })(typeof self !== 'undefined' ? self : this, function (Core) {
   'use strict';
 
-  var esc = Core.esc;
+  var esc = Core.marked;
   function lines(s) { return String(s == null ? '' : s).split(/\r\n?|\n/); }
 
   // ---- render ----
@@ -25,7 +25,8 @@
       else if (m[3] != null) {
         // Only http and https links; images and every other scheme stay text.
         out += !m[2] && /^https?:\/\//i.test(m[4])
-          ? '<a href="' + esc(m[4]) + '" target="_blank" rel="noopener noreferrer">' + inline(m[3]) + '</a>' : esc(m[0]);
+          ? '<a href="' + Core.esc(m[4]) + '" target="_blank" rel="noopener noreferrer">' + inline(m[3]) + '</a>' +
+            (m[3] === m[4] ? '' : '<span class="rp-addr"> (' + esc(m[4]) + ')</span>') : esc(m[0]); // where it really goes
       } else if (m[5] != null) out += '<strong>' + inline(m[5]) + '</strong>';
       else out += '<em>' + inline(m[6]) + '</em>';
     }

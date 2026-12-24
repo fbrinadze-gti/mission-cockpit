@@ -9,7 +9,7 @@
 })(typeof self !== 'undefined' ? self : this, function (Core) {
   'use strict';
 
-  var esc = Core.esc, dur = Core.dur, clockStr = Core.clockStr, hhmmss = Core.hhmmss;
+  var esc = Core.label, dur = Core.dur, clockStr = Core.clockStr, hhmmss = Core.hhmmss;
   // Light theme: the renderer writes colors straight into SVG attributes, so swap them on the way out.
   var LIGHT = { '#3ee08f': '#1a7f37', '#ffb347': '#a35a00', '#ff5d5d': '#cf222e', '#4fd1ff': '#0969da', '#a78bfa': '#8250df',
     '#7b8a99': '#57606a', '#46525e': '#8c959f', '#e6edf3': '#1f2933', '#8fa0b0': '#57606a', '#2b3743': '#c4cdd5',
@@ -129,7 +129,7 @@
         var d;
         if (x2 - x1 >= 14) d = 'M' + x1 + ',' + y1 + ' H' + (x1 + 7) + ' V' + y2 + ' H' + (x2 - 1);
         else { var ym = y2 + (y2 > y1 ? -rowH / 2 : rowH / 2); d = 'M' + x1 + ',' + y1 + ' h7 V' + ym + ' H' + (x2 - 9) + ' V' + y2 + ' H' + (x2 - 1); }
-        out.push('<path class="dep ' + (ok ? 'ok' : 'wait') + (crit[bk] && crit[tk.key] ? ' crit' : '') + '" data-from="' + esc(bk) + '" data-to="' + esc(tk.key) + '" d="' + d + '" marker-end="url(#' + (ok ? 'arrG' : 'arrA') + ')"/>');
+        out.push('<path class="dep ' + (ok ? 'ok' : 'wait') + (crit[bk] && crit[tk.key] ? ' crit' : '') + '" data-from="' + Core.esc(bk) + '" data-to="' + Core.esc(tk.key) + '" d="' + d + '" marker-end="url(#' + (ok ? 'arrG' : 'arrA') + ')"/>');
       });
     });
 
@@ -140,7 +140,7 @@
       var blocked = Core.isBlocked(st, tk);
       var own = ownerOf(st, tk), oc = own ? color(st, own.key) : '#7b8a99';
       var word = tk.status === 'completed' ? 'done' : tk.status === 'in_progress' ? 'in flight' : blocked ? 'blocked' : 'ready';
-      var g = ['<g class="row" data-key="' + esc(tk.key) + '"' + (at.folded ? '>' : ' tabindex="0" role="button" aria-label="' + esc('Task #' + tk.id + ': ' + tk.subject + ', ' + (L ? 'files and timing' : word)) + '">')];
+      var g = ['<g class="row" data-key="' + Core.esc(tk.key) + '"' + (at.folded ? '>' : ' tabindex="0" role="button" aria-label="' + esc('Task #' + tk.id + ': ' + tk.subject + ', ' + (L ? 'files and timing' : word)) + '">')];
       if (at.fill) g.push('<rect x="0" y="' + y + '" width="' + W + '" height="' + at.h + '" fill="' + at.fill + '"/>');
       g.push('<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + at.h + '"/>');
       // status glyph
@@ -242,7 +242,7 @@
       var y = top + i * rowH, cy = y + rowH / 2, c = color(st, ln.key), a = st.agents[ln.key];
       var run = ln.key === 'main' ? Core.missionState(st, m) === 'live' : a.status === 'running';
       var label = ln.key === 'main' ? 'MAIN' : shortType(a.type), st8 = ln.key === 'main' ? (run ? 'live' : 'idle') : a.status;
-      var g = ['<g class="row lane" data-key="lane:' + esc(ln.key) + '" tabindex="0" role="button" aria-label="' + esc('Agent ' + label + ', ' + st8) + '">'];
+      var g = ['<g class="row lane" data-key="lane:' + Core.esc(ln.key) + '" tabindex="0" role="button" aria-label="' + esc('Agent ' + label + ', ' + st8) + '">'];
       g.push('<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + rowH + '"/>');
       g.push('<circle cx="15" cy="' + cy + '" r="4" fill="' + (run ? c : 'none') + '" stroke="' + c + '" stroke-width="1.5"/>');
       g.push('<text x="28" y="' + (cy + 4) + '" fill="' + c + '" font-size="12" font-weight="700" letter-spacing="1">' + esc(label) + '</text>');

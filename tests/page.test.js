@@ -276,7 +276,7 @@ test('#96: finished missions collapse into one native menu; a tab click ignores 
     p.win.fetch = () => ({ then: fn => { fn({ status: 403 }); return { catch() {} }; } });
     p.stream.readyState = 2; p.stream.onerror();
     const said = p.$('notice').innerHTML;
-    assert.match(said, /The cockpit did not accept that link\. Get a new one with \/cockpit phone\./);
+    assert.match(said, /The cockpit no longer accepts this page's key\. Open it again from Claude Code with \/cockpit\. For a phone, get a new link with \/cockpit phone\./);
     assert.doesNotMatch(said, /has no key/);
     assert.ok(p.$('paste'), 'the field is still there');
   });

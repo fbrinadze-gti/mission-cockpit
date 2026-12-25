@@ -136,14 +136,14 @@ function qrText(text) {
 }
 
 // What to do on an iPhone, where a Home Screen app starts without the key. The iPhone test may change these words.
-const HOME_SCREEN = 'For a Home Screen app, copy the whole link above and paste it into the app: the page removes #k= from its address.';
+const HOME_SCREEN = 'If you add the page to the Home Screen, the app asks for the link once. Copy the whole link above to your phone and paste it there. Keep it private.';
 
 // The link as a code to scan, or what to do where one can't be read.
 function showCode(link) {
   // Past 213 bytes (a host name of about 140) a link does not fit; the printed link still has it all.
   if (Buffer.byteLength(link) > 213) return;
   const qr = qrText(link);
-  if (process.stdout.isTTY && process.stdout.columns < qr.width) return console.log('Widen the window to ' + qr.width + ' columns to see the code.');
+  if (process.stdout.columns && process.stdout.columns < qr.width) return console.log('Widen the window to ' + qr.width + ' columns to see the code, then run this again.');
   console.log('Or point the phone\'s camera at this code. It is that link, so show it to nobody else.');
   console.log(qr.text);
   // No colour: most likely Claude ran this, where the code may come out inverted or be retyped wrongly.
@@ -157,7 +157,7 @@ function phone() {
     console.log('Phone access is off. To turn it on, add this computer\'s Tailscale name to ' + file + ':');
     console.log('  { "remoteHost": "mybox.tail1234.ts.net" }');
     console.log('A bare host name only (no https://, port or path). `tailscale status --json` shows it as Self.DNSName, without the final dot.');
-    console.log('Then run `node ' + __filename + ' stop` and `node ' + __filename + ' phone` again.');
+    console.log('Then run `node "' + __filename + '" stop` and `node "' + __filename + '" phone` again.');
     return;
   }
   console.log('Phone access through your own tailnet (' + cfg.remoteHost + '):');
@@ -168,11 +168,11 @@ function phone() {
   const link = 'https://' + cfg.remoteHost + '/#k=' + k;
   if (k) {
     console.log('Then open on the phone: ' + link);
-    console.log(HOME_SCREEN);
     showCode(link);
+    console.log(HOME_SCREEN);
   }
   else console.log('No key yet: start the cockpit (/cockpit), then run this again for the link.');
-  console.log('If the cockpit was already running when you set remoteHost, stop it first: node ' + __filename + ' stop');
+  console.log('If the cockpit was already running when you set remoteHost, stop it first: node "' + __filename + '" stop');
   console.log('To turn it off: tailscale serve --https=443 off, remove "remoteHost" from ' + file + ', and stop the cockpit.');
 }
 

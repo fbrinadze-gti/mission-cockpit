@@ -821,7 +821,7 @@ document.addEventListener('click', function (e) {
 });
 // A page without a key (a new browser, a phone's Home Screen app) can be given the link. Not a <form>: nothing may send it.
 var NO_KEY = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit. On a phone, get the link with /cockpit phone.';
-var REFUSED = 'The cockpit did not accept that link. Get a new one with /cockpit phone.';
+var REFUSED = 'The cockpit no longer accepts this page\'s key. Open it again from Claude Code with /cockpit. For a phone, get a new link with /cockpit phone.';
 var PASTE = '<span class="paste">Or paste the link here:<input id="paste" type="text" aria-label="Cockpit link" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
   '<button class="btn" id="paste-go">Connect</button></span><span id="paste-say" role="alert"></span>';
 // Keeps the key and drops the rest of the text. The reload reads it as a saved key.

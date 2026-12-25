@@ -199,8 +199,8 @@ function intake(raw) {
   // The notification for an open card that the session already shows as waiting. Anything else is recorded: a second entry is
   // harmless, a lost one is not.
   if (raw && raw.kind === 'waiting') {
-    const card = replies.pending().find(c => c.sid === raw.sid && names(raw.text, c.tool)), w = card && getSession(card.sid).state.waiting;
-    if (w && w.text === ASK_TEXT[card.tool]) return { ok: true };
+    const card = replies.pending().find(c => c.sid === raw.sid && names(raw.text, c.tool));
+    if (card && Core.openWaits(getSession(card.sid).state).some(w => w.text === ASK_TEXT[card.tool])) return { ok: true };
   }
   const hash = raw && raw.planHash;
   if (raw) delete raw.planHash; // not for the log
@@ -223,10 +223,11 @@ async function askRoute(req, res) {
   const b = JSON.parse(await readBody(req));
   const { id, card, done } = replies.ask(b);
   res.on('close', () => replies.reply(id, { kind: 'released' })); // the hook is gone; does nothing once answered
-  const agent = b.agent || null, w = getSession(b.sid).state.waiting;
+  const agent = b.agent || null;
   // Skipped only when this prompt's own notification got here a moment before.
-  if (id && !(w && (w.agent || null) === agent && names(w.text, b.tool) && Date.now() - w.t < 5000)) handleEvent({ kind: 'waiting', sid: b.sid, agent, text: ASK_TEXT[b.tool], t: Date.now() });
-  const wait = id && getSession(b.sid).state.waiting;
+  const early = id && Core.openWaits(getSession(b.sid).state).find(w => (w.agent || null) === agent && names(w.text, b.tool) && Date.now() - w.t < 5000);
+  if (id && !early) handleEvent({ kind: 'waiting', sid: b.sid, agent, text: ASK_TEXT[b.tool], t: Date.now() });
+  const wait = early || (id && getSession(b.sid).state.waiting);
   if (wait) { waits.set(card, wait); over.delete(wait); }
   if (id && card.tool === 'ExitPlanMode') showPlan(card);
   return json(res, 200, await done);

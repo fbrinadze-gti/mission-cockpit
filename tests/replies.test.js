@@ -400,9 +400,9 @@ test('only the notification for an open card is dropped: every other prompt show
   assert.equal(await waiting(), 'Claude asked you a question', 'the same prompt');
   await notice(MCP, 'a1');
   assert.equal(await waiting(), MCP, 'another agent, with the card open');
-  await event({ sid, kind: 'tool', name: 'Read', agent: 'a1' }); // clears that notice, and with it the only entry
+  await event({ sid, kind: 'tool', name: 'Read', agent: 'a1' }); // clears that notice: the question under it shows again
   await notice('Claude needs your permission to use AskUserQuestion');
-  assert.match(await waiting(), /AskUserQuestion/, 'the card is open but nothing says so any more');
+  assert.equal(await waiting(), 'Claude asked you a question', 'the question under it is back, and this is its own notification');
   q.a.drop();
   await until(async () => !(await list()).cards.some(c => c.sid === sid));
   await event({ sid, kind: 'tool', name: 'Read' });

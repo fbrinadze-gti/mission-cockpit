@@ -45,7 +45,7 @@
 
   // The shared clock: a lane for every session that needs you or did something in the last 6 hours, the rest under
   // earlier. A lane: the session's bar from start to end, cut when it began before the axis does, and its forecast finish
-  // or null. Times in ms, so a day on which the clocks change is no special case.
+  // or null, past when that is beyond the axis: like the start, at most 6 hours from now. Times in ms, so a day on which the clocks change is no special case.
   function clock(list, now, later) {
     var g = group(list, later), back = now - LANE_MS, from = now, to = now + AHEAD_MS;
     var rest = g.working.concat(g.earlier).sort(latest), recent = rest.filter(function (s) { return (s.last || 0) >= back; });
@@ -53,10 +53,10 @@
       var v = viewOf(s), end = Math.min(s.last || now, now), start = Math.min(v.start || end, end);
       // Nobody works on a session while it is your turn: its forecast only moves along with the clock.
       var finish = v.state !== 'turn' && v.finish > now ? v.finish : null;
-      from = Math.min(from, Math.max(start, back)); to = Math.max(to, finish || 0);
+      from = Math.min(from, Math.max(start, back)); to = Math.max(to, Math.min(finish || 0, now + LANE_MS));
       return { id: s.id, s: s, start: start, end: end, finish: finish };
     });
-    lanes.forEach(function (l) { l.cut = l.start < from; l.start = Math.max(l.start, from); l.end = Math.max(l.end, from); });
+    lanes.forEach(function (l) { l.past = l.finish > to; l.cut = l.start < from; l.start = Math.max(l.start, from); l.end = Math.max(l.end, from); });
     return { from: from, to: to, lanes: lanes, earlier: rest.filter(function (s) { return recent.indexOf(s) < 0; }) };
   }
   // "2:50 PM", with the day in front when it is not today.
@@ -217,12 +217,12 @@
     return r;
   }
   // lane: its place on the axis, or null for a plain row under Earlier.
-  function drawLane(r, s, lane, pct, now) {
+  function drawLane(r, s, lane, pct, now, to) {
     var v = viewOf(s), word = needsYou(s) ? 'Needs you' : WORD[v.state] || 'Working', line = lineOf(s), end = Math.min(s.last || now, now), said = [nameOf(s) + ', ' + word];
     if (line === word) line = '';
     if (line) said.push(line);
     said.push('From ' + clockTime(Math.min(v.start || end, end), now) + ' to ' + clockTime(end, now) + (lane && lane.finish ? ', expected finish about ' + clockTime(lane.finish, now) : ''));
-    setAttr(r.el, 'class', 'clk is-' + v.state + (lane && lane.cut ? ' cut' : ''));
+    setAttr(r.el, 'class', 'clk is-' + v.state + (lane && lane.cut ? ' cut' : '') + (lane && lane.past ? ' past' : ''));
     setAttr(r.el, 'aria-label', said.join('. ')); setAttr(r.el, 'title', said.join('. '));
     setText(r.name, nameOf(s)); setText(r.word, word); setText(r.line, line && '. ' + line);
     r.track.hidden = !lane; r.time.hidden = !!lane;
@@ -230,7 +230,7 @@
     function place(e, a, b) { setStyle(e, 'left', pct(a) + '%'); if (b) setStyle(e, 'width', Math.round((pct(b) - pct(a)) * 100) / 100 + '%'); }
     place(r.bar, lane.start, lane.end); place(r.now, now);
     r.plan.hidden = !lane.finish;
-    if (lane.finish) place(r.plan, lane.end, lane.finish);
+    if (lane.finish) place(r.plan, lane.end, Math.min(lane.finish, to));
   }
   function setStyle(e, k, v) { if (e.style[k] !== v) e.style[k] = v; }
   // Draws All sessions. opts as for renderList. Returns how many sessions need you and how many are at work.
@@ -245,7 +245,7 @@
       items.forEach(function (x) {
         var r = ui.rows[x.id] || (ui.rows[x.id] = newLane(x.id, opts.demo));
         seen[x.id] = 1;
-        drawLane(r, x.s || x, x.s ? x : null, pct, now);
+        drawLane(r, x.s || x, x.s ? x : null, pct, now, c.to);
         if (r.el === at) at = at.nextSibling; else box.insertBefore(r.el, at);
       });
     }

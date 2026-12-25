@@ -197,7 +197,7 @@ document.querySelectorAll('[data-range]').forEach(function (b) {
 });
 showRange();
 // Silence alone is never "stuck": five quiet minutes with nothing running is your turn, as in the session list.
-function quiet(t) { return Core.statusAt(st, t) === 'active' && Core.sessionView(st, t, null).state === 'turn'; }
+function quiet(t) { return st.meta.status === 'active' && Core.sessionView(st, t, null).state === 'turn'; }
 function lanesOf(m, t) { return Gantt.lanesOf(st, m, t); }
 function laneTip(key, full) {
   var m = curMission(), t = now(), ln = lanesOf(m, t).filter(function (x) { return x.key === key; })[0];
@@ -1097,9 +1097,10 @@ function connectSession(id) {
 /* ---------- the session list (sessions.js) ---------- */
 function onList(list) {
   hangarList = list; drawList();
-  // The list knows of a question that closed with no event, as after Esc. A list from before the question says nothing about it.
-  var s = !demo && st.waiting && list.filter(function (x) { return x.id === sessionId; })[0];
-  if (s && s.view && !CockpitSessions.needsYou(s) && s.last >= st.waiting.t) { Core.dropWait(st, now()); dirty = true; }
+  // The list knows of a question that closed with no event, as after Esc: every wait newer than the one it shows is over.
+  // A list from before the question says nothing about it.
+  var s = !demo && list.filter(function (x) { return x.id === sessionId; })[0];
+  while (s && s.view && st.waiting && s.last >= st.waiting.t && (!CockpitSessions.needsYou(s) || (s.waiting && s.waiting.t < st.waiting.t))) { Core.dropWait(st, now()); dirty = true; }
   if (hangarMode) renderHangar();
 }
 function drawList() {

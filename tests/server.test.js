@@ -1105,3 +1105,44 @@ test('a question closed with Esc, or answered on the page, stops needing you at 
   await req('POST', '/api/event', { sid: 'perm', kind: 'waiting', text: 'Claude needs your permission to use Bash' }, key);
   await p.esc(); assert.equal(await state('perm'), 'permission', 'a permission that came after it stays');
 });
+
+test("a sub-agent's permission comes back when the question over it is closed, answered or sent back; so does its own question", async () => {
+  const send = { 'x-cockpit-send': require('../mission-cockpit/scripts/config').proof(TOKEN, 'send') }, key = { 'x-cockpit': TOKEN };
+  const cards = async sid => JSON.parse((await req('GET', '/api/replies', null, send)).body).cards.filter(c => c.sid === sid);
+  const seen = async sid => { const s = JSON.parse((await req('GET', '/api/sessions', null, key)).body).find(x => x.id === sid); return [s.view.state, s.waiting && s.waiting.agent]; };
+  const reply = (c, r) => req('POST', '/api/reply', { id: c.id, reply: r }, send), event = e => req('POST', '/api/event', e, key);
+  const ask = async (sid, agent = null, tool = 'AskUserQuestion') => {
+    const input = tool === 'ExitPlanMode' ? { plan: '# Plan\n\nDo it' } : { questions: [{ question: 'Which?', options: [{ label: 'yes' }] }] };
+    const body = JSON.stringify({ sid, agent, tool, input });
+    const hook = http.request({ host: '127.0.0.1', port: PORT, path: '/api/ask', method: 'POST', headers: { ...key, 'content-length': Buffer.byteLength(body) } }, r => r.resume().on('error', () => {}));
+    hook.on('error', () => {}); hook.end(body); // dropped on purpose
+    for (let i = 0; i < 40; i++, await sleep(50)) {
+      const c = (await cards(sid)).find(x => x.agent === agent);
+      if (c) return { ...c, esc: async () => { hook.destroy(); while ((await cards(sid)).some(x => x.id === c.id)) await sleep(20); } };
+    }
+    throw new Error('no card for ' + sid);
+  };
+  const begin = async (sid, perm = true) => {
+    for (const e of [{ kind: 'prompt', text: 'hi' }, { kind: 'agent_launch', type: 'Explore', desc: 'look', bg: true }, { kind: 'agent_start', agent_id: 'a1', agent_type: 'Explore' },
+      { kind: 'tool_start', id: 's1', agent: 'a1' }, ...(perm ? [{ kind: 'waiting', text: 'Claude needs your permission to use Bash' }] : [])]) await event({ sid, ...e });
+  };
+  const HELD = ['permission', 'a1'];
+
+  await begin('under-esc'); const q = await ask('under-esc');
+  assert.deepEqual(await seen('under-esc'), ['question', null]);
+  await event({ sid: 'under-esc', kind: 'waiting', text: 'Claude needs your permission to use AskUserQuestion' }); // the question's own notification
+  await q.esc(); assert.deepEqual(await seen('under-esc'), HELD);
+  await event({ sid: 'under-esc', kind: 'tool', name: 'Bash', id: 's1', agent: 'a1' });
+  assert.deepEqual(await seen('under-esc'), ['working', null], 'nothing is left');
+
+  await begin('under-answer'); await reply(await ask('under-answer'), { kind: 'answer', picks: [{ options: [0] }] });
+  assert.deepEqual(await seen('under-answer'), HELD);
+
+  await begin('under-plan'); const plan = await ask('under-plan', null, 'ExitPlanMode');
+  assert.equal((await reply(plan, { kind: 'sendback', text: 'No' })).status, 200);
+  assert.deepEqual(await seen('under-plan'), HELD);
+
+  await begin('under-term', false); await reply(await ask('under-term', 'a1'), { kind: 'released' });
+  await (await ask('under-term')).esc();
+  assert.deepEqual(await seen('under-term'), ['question', 'a1'], 'handed to the terminal, so still open there');
+});

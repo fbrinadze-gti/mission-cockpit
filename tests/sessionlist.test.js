@@ -430,6 +430,15 @@ test('clock: the axis runs from the earliest start, at most 6 hours ago, to the 
   assert.deepEqual([NOW - c.from, c.to - NOW], [6 * HOUR, 3 * HOUR]);
   c = clk([]); assert.deepEqual([c.lanes, c.earlier], [[], []]); assert.ok(c.from <= NOW && c.to > NOW);
 });
+test('clock: a forecast more than 6 hours ahead is cut at the right edge, and the name still says when', async () => {
+  const c = clk([C('far', 'working', HOUR, 0, 50 * HOUR), C('near', 'working', HOUR, 0, 2 * HOUR)]);
+  assert.equal(c.to - NOW, 6 * HOUR); assert.deepEqual(c.lanes.map(l => [l.id, l.past, l.finish - NOW]), [['far', true, 50 * HOUR], ['near', false, 2 * HOUR]]);
+  const far = Date.now() + 50 * HOUR, p = await open({ path: '/', list: [L('w', 'working', MIN, { view: { finish: far } }), L('n', 'working', MIN, { view: { finish: Date.now() + HOUR } })] });
+  const u = lane(p, 'w').querySelector('u').style, name = lane(p, 'w').getAttribute('aria-label');
+  assert.ok(Math.abs(parseFloat(u.left) + parseFloat(u.width) - 100) < 0.05, JSON.stringify(u));
+  assert.ok(lane(p, 'w').classList.contains('past')); assert.ok(!lane(p, 'n').classList.contains('past'));
+  assert.ok(name.includes('expected finish about ' + Sessions.clockTime(far, Date.now())), name);
+});
 test('clock: a session that began yesterday is cut at the left edge', () => {
   const [a, b] = clk([C('a', 'working', 26 * HOUR, 0), C('b', 'working', HOUR, MIN)]).lanes;
   assert.deepEqual([a.cut, NOW - a.start, NOW - a.end], [true, 6 * HOUR, 0]);
@@ -567,4 +576,16 @@ test('the demo question can be answered from the clock, and Later there leaves y
   assert.ok(p.$('slot-home').contains(p.$('reply-slot'))); assert.ok(p.$('reply-slot').querySelector('textarea'));
   p.$('session-list').querySelector('[data-id="demo"] .ses-later').click(); p.tick();
   assert.deepEqual(inGroup(p, 'later'), ['demo']); assert.equal(p.store['cockpit-later'], '{"mine":5}');
+});
+
+/* ---------- a wait under a newer one ---------- */
+test("the open session goes back to a sub-agent's permission when the list says the question over it is closed", async () => {
+  const perm = { kind: 'waiting', agent: 'a1', text: 'Claude needs your permission to use Bash' };
+  const ev = { a: events('a', [{ kind: 'agent_launch', type: 'Explore', desc: 'look', bg: true }, { kind: 'agent_start', agent_id: 'a1', agent_type: 'Explore' }, perm, { kind: 'waiting', agent: null, text: 'Claude asked you a question' }]) };
+  const wait = i => ({ ...ev.a[ev.a.length - i], agent: i === 2 ? 'a1' : null }), list = (state, w, last = Date.now()) => [S('a', state, { waiting: w, last })];
+  const p = await open({ ev, list: list('question', wait(1)) }), text = () => p.$('waiting-text').textContent;
+  assert.match(text(), /asked you a question/);
+  now(p).emit('sessions', list('permission', wait(2), wait(2).t)); await settle(p); assert.match(text(), /asked you a question/, 'a list from before the question');
+  now(p).emit('sessions', list('permission', wait(2))); await settle(p); assert.match(text(), /permission to use Bash/);
+  now(p).emit('sessions', list('turn', null)); await settle(p); assert.equal(text(), '');
 });

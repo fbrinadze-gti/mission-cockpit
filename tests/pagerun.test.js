@@ -138,9 +138,9 @@ test('each task says its state in a word and what is happening in a sentence', (
 });
 
 // Task 1 is under way and the last event was 6 minutes ago. agent: a sub-agent has it, and is still running.
-const hush = agent => [{ kind: 'session_start', cwd: '/code/acme', source: 'startup' }, { kind: 'prompt', text: 'Go' }, { kind: 'task_create', id: '1', subject: 'Build it' },
+const hush = (agent, ago = 6) => [{ kind: 'session_start', cwd: '/code/acme', source: 'startup' }, { kind: 'prompt', text: 'Go' }, { kind: 'task_create', id: '1', subject: 'Build it' },
   ...(agent ? [{ kind: 'agent_launch', type: 'coder', desc: 'Build it (task #1)', bg: true }, { kind: 'agent_start', agent_id: 'a1', agent_type: 'coder' }] : []),
-  { kind: 'task_update', id: '1', status: 'in_progress', ...(agent && { agent: 'a1' }) }].map((e, i) => ({ t: Date.now() - 6 * 60e3 + i, ...e }));
+  { kind: 'task_update', id: '1', status: 'in_progress', ...(agent && { agent: 'a1' }) }].map((e, i) => ({ t: Date.now() - ago * 60e3 + i, ...e }));
 test('silence alone is never stuck: five quiet minutes with nothing running is your turn, and the recovery prompt stays', () => {
   const p = open(hush()), copy = q => row(q, 1).querySelectorAll('button').find(b => b.textContent === 'Copy recovery prompt');
   assert.match(head(p, 1).textContent, /Your turn.*Nothing has happened for 5 minutes/); assert.equal(p.$('status').textContent, 'Your turn');
@@ -149,6 +149,12 @@ test('silence alone is never stuck: five quiet minutes with nothing running is y
   assert.equal(copy(p).hidden, false); assert.equal(copy(p).parentNode.hidden, false);
   const on = open(hush(true)); // an agent is still running, so it is not your turn either
   assert.match(head(on, 1).textContent, /Working.*Nothing has happened for 5 minutes/); assert.notEqual(on.$('status').textContent, 'Your turn'); assert.equal(copy(on).hidden, false);
+});
+
+test('an agent silent for 40 minutes: its task says your turn, as the list does', () => {
+  const p = open(hush(true, 40));
+  assert.equal(p.$('status').textContent, 'Your turn');
+  assert.match(head(p, 1).textContent, /Your turn.*Nothing has happened for 5 minutes/); assert.ok(row(p, 1).classList.contains('s-quiet'));
 });
 
 test('a task still open when the session ends is paused, not working', () => {

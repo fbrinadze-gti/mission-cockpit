@@ -167,8 +167,8 @@
     r.later.hidden = groupName !== 'needs';
     setAttr(r.later, 'aria-label', 'Later: ' + name);
     if (r.later.hidden) r.face.removeAttribute('data-swipe'); else setAttr(r.face, 'data-swipe', s.id);
-    r.ask.hidden = r.later.hidden || (v.state === 'permission' && !asked); // a permission is answered in the terminal, a question under it here
-    setText(r.ask, v.state === 'plan' ? 'Review' : 'Answer'); setAttr(r.ask, 'aria-label', r.ask.textContent + ': ' + name);
+    r.ask.hidden = r.later.hidden || (v.state === 'permission' && asked === undefined); // a permission is answered in the terminal, a question under it here
+    setText(r.ask, v.state === 'plan' || (v.state === 'permission' && !asked) ? 'Review' : 'Answer'); setAttr(r.ask, 'aria-label', r.ask.textContent + ': ' + name);
   }
   // opts: { current: the open session's id, asks: session id -> its question, on a page that may show it, demo }.
   function renderList(el, list, opts) {
@@ -185,7 +185,7 @@
       var to = ui.groups[x[0]], at = to.rows.firstChild;
       g[x[0]].forEach(function (s) {
         var r = ui.rows[s.id] || (ui.rows[s.id] = newRow(s.id, opts.demo));
-        drawRow(r, s, x[0], s.id === opts.current, now, !!opts.asks && !!opts.asks[s.id]);
+        drawRow(r, s, x[0], s.id === opts.current, now, opts.asks && opts.asks[s.id]);
         if (r.el === at) at = at.nextSibling; else to.rows.insertBefore(r.el, at);
       });
       setText(to.n, String(g[x[0]].length + (x[0] === 'earlier' ? cut : 0)));

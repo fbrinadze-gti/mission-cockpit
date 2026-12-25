@@ -444,6 +444,50 @@ test('/ on the Clock tab goes to the Sessions tab first', async () => {
   assert.equal(p.doc.body.classList.contains('clock'), false); assert.ok(p.doc.activeElement === p.$('session-list').querySelector('input'));
 });
 
+/* ---------- the clock first on All sessions ---------- */
+const css = () => ['index.html', 'reply.css'].map(f => require('fs').readFileSync(require('path').join(__dirname, '..', 'mission-cockpit', 'web', f), 'utf8')).join('\n');
+const onClock = async (o = {}) => { const p = await open({ path: '/', phone: true, cards: [Q('a'), Q('b')], ...o }); p.doc.querySelector('[data-tab="clock"]').click(); p.tick(); return p; };
+const send = p => { p.advance(1100); const pick = shownCard(p).querySelectorAll('input')[0]; pick.checked = true; pick.emit('change'); button(shownCard(p), 'Send answer').click(); };
+test('All sessions: a long plan or question scrolls inside its card, and only there', async () => {
+  assert.match(css(), /\.hangar #slot-home \.rp-scroll,\.hangar #slot-home \.rp-title\{max-height:min\(30vh,240px\)/);
+  assert.match(css(), /\.listed\.hangar #slot-home\{display:none\}/, 'below 1050 px the clock is alone');
+  const p = await open({ path: '/', cards: [Q('a')] }), title = shownCard(p).querySelector('.rp-title');
+  assert.notEqual(title.tabIndex, 0);
+  title.scrollHeight = 900; title.clientHeight = 240; p.advance(1000); assert.equal(title.tabIndex, 0, 'the keyboard can scroll it');
+});
+test('a question that arrives on the Clock tab shows on its lane, which leads to the card; N does too', async () => {
+  for (const go of [p => click(p, p.$('shared-clock').querySelector('[data-id="c"]')), p => press(p, 'n')]) {
+    const p = await onClock({ cards: [], list: [S('c', 'working')] }); assert.equal(p.$('status').textContent, '1 working');
+    p.server.cards = [Q('c')]; now(p).emit('sessions', [S('c', 'question')]); now(p).emit('replies', {}); await settle(p);
+    assert.equal(p.$('status').textContent, '1 needs you'); assert.equal(p.$('waiting').style.display, 'none');
+    go(p); await arrive(p); assert.equal(where(p), '/s/c'); assert.match(shownCard(p).textContent, /Where in c/); assert.ok(p.$('slot-home').contains(shownCard(p)));
+  }
+});
+test('an answer that fails after its sheet was closed is told on both tabs until it is seen to', async () => {
+  const p = await inSheet(), out = holdBack(p, '/api/reply'); p.win.confirm = () => true; type(shownCard(p).querySelector('textarea'), 'mine'); send(p); escape(p);
+  out[0](500); await settle(p); assert.match(p.$('notice').textContent, /Session b.*Not sent/); assert.equal(p.$('notice').style.display, 'flex');
+  p.doc.querySelector('[data-tab="clock"]').click(); p.tick(); assert.match(p.$('notice').textContent, /Not sent/);
+  button(p.$('notice'), 'Show it').click(); p.tick(); assert.ok(sheet(p)); assert.equal(shownCard(p).querySelector('textarea').value, 'mine'); assert.doesNotMatch(p.$('notice').textContent, /Not sent/);
+  send(p); assert.equal(out.length, 2); escape(p); p.server.cards = [Q('a')]; out[1](200, { ok: true }); await settle(p);
+  assert.equal(p.$('toast').textContent, 'Answer sent'); assert.equal(p.$('live').textContent, 'Answer sent'); assert.doesNotMatch(p.$('notice').textContent, /Not sent/);
+});
+test('text typed for a question that was answered elsewhere can still be reached from the list', async () => {
+  const p = await inSheet(); p.win.confirm = () => true; type(shownCard(p).querySelector('textarea'), 'mine'); escape(p);
+  p.server.cards = [Q('a')]; now(p).emit('replies', {}); await settle(p); assert.match(p.$('notice').textContent, /Already answered\. What you typed is still here/);
+  button(p.$('notice'), 'Show it').click(); assert.ok(sheet(p)); assert.equal(shownCard(p).querySelector('textarea').value, 'mine');
+  p.advance(1100); button(shownCard(p), 'Dismiss').click(); p.tick(); assert.doesNotMatch(p.$('notice').textContent, /What you typed/);
+});
+test('a plan under a permission keeps its Review button', async () => {
+  const p = await open({ path: '/', phone: true, list: [S('b', 'permission')], cards: [{ id: 'p1', sid: 'b', agent: null, tool: 'ExitPlanMode', t: T, plan: '# Plan' }] });
+  assert.equal(pill(p, 'b').hidden, false); assert.equal(pill(p, 'b').textContent, 'Review'); assert.match(link(p, 'b').textContent, /Line b/);
+  pill(p, 'b').click(); assert.ok(sheet(p)); assert.equal(where(p), '/');
+});
+test('a sheet that another part of the page opened is left alone', async () => {
+  const p = await open({ path: '/s/c', phone: true }); p.$('back-btn').click(); await arrive(p);
+  p.win.CockpitMotion.sheet(p.doc.createElement('div'), null); p.tick(); assert.ok(sheet(p));
+  p.win.history.back(); assert.equal(where(p), '/s/c');
+});
+
 /* ---------- with motion on ---------- */
 const drag = (el, x0, x1) => [['pointerdown', x0, 0], ['pointermove', x1, 50], ['pointerup', x1, 100]].forEach(([k, x, t]) => el.emit(k, { type: k, clientX: x, isPrimary: true, button: 0, pointerId: 1, timeStamp: t }));
 test('a swipe from the edge goes back once the page is out of sight; opening another session first calls that off', async () => {

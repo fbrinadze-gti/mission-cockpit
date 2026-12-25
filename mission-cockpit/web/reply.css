@@ -103,6 +103,11 @@
   .rp-frees{order:-1;flex:1 1 100%;margin:0!important}
   .rp-actions:has(.rp-frees)>.rp-hint{display:none} /* the greyed button says it */
 }
+/* On All sessions the clock is the point: a long plan or question scrolls inside its card. */
+@media (min-width:1050px){
+  .hangar #slot-home .rp-scroll,.hangar #slot-home .rp-title{max-height:min(30vh,240px);overflow:auto}
+  .hangar #slot-home legend .rp-title{display:block}
+}
 /* In a sheet the card is the sheet. */
 .sheet .rp-card{padding:0;background:none} .sheet .rp-where:not(.rp-other),.sheet .rp-nav{display:none} .sheet .rp-where{padding-left:0}
 .sheet .rp-opt,.sheet .rp-own,.sheet .rp-scroll,.sheet .rp-optbox{background:var(--panel)} .sheet .rp-own .rp-opt{background:none}

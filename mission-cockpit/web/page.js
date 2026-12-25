@@ -17,7 +17,7 @@ var summaryFooter = true;    // server setting: end COPY SUMMARY with the "Track
 var coreOpts = {};           // server settings: loop thresholds (from init)
 
 function now() { return Date.now(); }
-var pad = Core.pad, dur = Core.dur, compact = Core.compact, money = Core.fmtCost, esc = Core.label, clockStr = Core.clockStr, hhmmss = Core.hhmmss;
+var pad = Core.pad, dur = Core.dur, compact = Core.compact, money = Core.fmtCost, esc = Core.label, hhmmss = Core.hhmmss;
 // Rewrite an element only when its HTML changes, so a hover or a click on it isn't lost mid-render.
 function put(el, html) { if (el._html !== html) { el._html = html; el.innerHTML = html; } }
 var clockFmt = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
@@ -52,17 +52,24 @@ function askerName(c) {
 
 /* ---------- header, missions, kpis ---------- */
 // The words of the session list. "Your turn" is not "finished": Claude has only stopped talking.
-var STATUS = { active: 'Working', idle: 'Your turn', ended: 'Ended', waiting: 'Needs you' };
-var STATE = { working: ['Working', 'working'], stuck: ['Stuck', 'stuck'], turn: ['Your turn', 'turn'], done: ['Done', 'done'] }; // else: needs you
+var STATE = { working: ['Working', 'working'], stuck: ['Stuck', 'stuck'], turn: ['Your turn', 'turn'], done: ['Done', 'done'] };
+// [word, class, line] of this session now, the same everywhere on the page as in the list.
+function stateNow() {
+  var v = Core.sessionView(st, now(), CockpitReply.showing());
+  return (STATE[v.state] || ['Needs you', 'needs']).concat(v.line);
+}
 function renderTop() {
   var m = st.missions[curMission() - 1];
-  $('mission-name').textContent = m ? Core.visible(m.label) : Core.visible(st.meta.label) || 'Awaiting flight plan…';
+  $('mission-name').textContent = m ? Core.visible(m.label) : Core.visible(st.meta.label) || 'Untitled session';
   $('mission-name').title = m ? Core.visible(m.label) : '';
   $('bar-name').textContent = $('mission-name').textContent;
-  $('project').textContent = Core.visible(st.meta.project) || '—';
-  $('branch').textContent = Core.visible(st.meta.branch) || '—';
+  var project = Core.visible(st.meta.project || ''), branch = Core.visible(st.meta.branch || '');
+  $('project').textContent = project; $('branch').textContent = branch;
+  $('branch-at').textContent = !branch ? '' : project ? ', branch ' : 'Branch ';
+  $('project').parentNode.hidden = !project && !branch;
   var status = shownStatus = Core.statusAt(st, now()), s = $('status');
-  var said = status === 'ended' ? ['Ended', 'done'] : !st.waiting && STATE[Core.sessionView(st, now()).state] || ['Needs you', 'needs'];
+  var said = stateNow();
+  $('status-why').hidden = said[1] !== 'stuck'; $('status-why').textContent = said[1] === 'stuck' ? said[2] : '';
   s.className = 'stat s-status ' + said[1];
   s.textContent = demo && status === 'active' ? (demo === 'replay' ? 'Replay' : 'Demo') : said[0];
   renderNotice();
@@ -127,11 +134,15 @@ function bannerAsk() {
   var ask = CockpitReply.showing();
   return ask && st.waiting && st.waiting.t > ask.t && !CockpitReply.asks(st) ? null : ask;
 }
+// The shown mission's time. Once finished, a replay tells the recording's: its own times are squeezed.
+function tookNow() {
+  var m = curMission(), own = m ? Core.missionTime(st, m) : null;
+  return own && own.end && demo === 'replay' ? Core.missionTime(truth, m) : own;
+}
 function renderClock() {
-  var m = st.missions[curMission() - 1];
-  var start = m ? m.started : st.meta.started;
-  var end = Core.statusAt(st, now()) === 'active' ? now() : (st.meta.last || now());
-  $('clock').textContent = start ? clockStr(end - start) : 'T+00:00';
+  var time = tookNow(), start = time ? time.start : st.meta.started;
+  var end = time && time.end || (Core.statusAt(st, now()) === 'active' ? now() : st.meta.last || now());
+  $('clock').textContent = start ? Core.took(Math.max(0, end - start)) : '—';
 }
 $('missions').addEventListener('click', function (e) {
   var b = e.target.closest('button.tab'); if (!b) return;
@@ -211,7 +222,7 @@ function laneTip(key, full) {
   if (!ln) return '';
   var a = st.agents[key], b = Core.busyStats(st, key, ln.s, ln.e), idleMs = b.idle.reduce(function (n, g) { return n + g[1] - g[0]; }, 0);
   var u = key === 'main' ? st.mainUsage : a && a.usage, marks = st.marks.filter(function (mk) { return mk.agent === key && mk.t >= ln.s && mk.t <= ln.e; });
-  var rows = [['STATUS', key === 'main' ? STATUS[quiet(t) ? 'idle' : shownStatus || st.meta.status] : a.status], ['LAUNCHED', hhmmss(ln.s)],
+  var rows = [['STATUS', key === 'main' ? stateNow()[0] : a.status], ['LAUNCHED', hhmmss(ln.s)],
     ['BUSY', b.pct + '%  (' + dur(b.busyMs) + ' of ' + dur(ln.e - ln.s) + ')'], ['IDLE GAPS', b.idle.length ? b.idle.length + '  (' + dur(idleMs) + ')' : 'none'],
     ['TOOL CALLS', String(key === 'main' ? Core.summary(st, m).tools - st.agentOrder.reduce(function (n, k) { return n + st.agents[k].tools; }, 0) : a.tools)],
     ['LAST TOOL', (key === 'main' ? st.mainLast : a.lastTool) || '—'], ['TOKENS', u ? compact(u.tokens) : '—'], ['COST', u && u.cost != null ? money(u.cost) : '—'],
@@ -239,13 +250,14 @@ function renderLanes() {
   keepFocus(svg, r.svg);
   renderLegend(r.kinds);
   if (pinned) { var ph = tipFor(pinned, true); if (ph) put(tip, ph); }
-  renderEta(r.fc, r.pva, t);
+  renderEta(r.fc, t);
 }
-// The header's ETA, or once the mission is done its verdict against the ETA at start (P2); both views.
-function renderEta(fc, pva, t) {
-  if (pva) {
+// The header's ETA, or once the mission is done how long it took; both views.
+function renderEta(fc, t) {
+  var time = tookNow();
+  if (time && time.end) {
     $('eta-lbl').textContent = 'Took';
-    put($('eta'), esc(dur(pva.actual)) + ', ' + esc(dur(pva.planned)) + ' planned (' + (pva.pct > 0 ? '+' : pva.pct < 0 ? '−' : '') + Math.abs(pva.pct) + '%)');
+    put($('eta'), esc(Core.took(time.ms) + (time.planned != null ? ', planned ' + Core.took(time.planned) : ''))); $('eta').title = '';
   } else {
     $('eta-lbl').textContent = 'Finish';
     put($('eta'), fc.eta == null || st.meta.status === 'ended' ? '—' : esc('about ' + clockTime(fc.eta)));
@@ -561,7 +573,7 @@ function renderTurns(m, t) {
 function renderGantt() {
   if (feedView === 'changes' || view === 'agents') $('range-seg').hidden = true;
   if (feedView === 'changes') { // the chart is out of sight: only the header needs its forecast
-    if (Core.missionTasks(st, curMission()).length) renderEta(Core.forecast(st, curMission(), now()), pvaFor(curMission()), now());
+    if (Core.missionTasks(st, curMission()).length) renderEta(Core.forecast(st, curMission(), now()), now());
     saidWords = null;
     return renderChanges();
   }
@@ -593,7 +605,7 @@ function renderGantt() {
   lastSch = r.sch;
   renderLegend(r.kinds);
   if (pinned && st.tasks[pinned]) put(tip, taskTip(st.tasks[pinned], true)); // live while open
-  renderEta(r.fc, r.pva, t);
+  renderEta(r.fc, t);
   applyHighlight();
 }
 
@@ -715,22 +727,22 @@ $('gantt').addEventListener('keydown', function (e) {
 /* ---------- agents: a line saying who is on it, and a card each behind it ---------- */
 $('crew-btn').addEventListener('click', function () { setOpen(this, $('agents'), $('agents').hidden); dirty = true; });
 function renderCrew() {
-  var ms = quiet(now()) ? 'idle' : Core.statusAt(st, now()), run = st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; });
+  var said = stateNow(), run = st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; });
   function who(key, name, live, what) {
     var lp = live && loopOf(key);
     return '<span class="who' + (lp ? ' stuck' : '') + '" style="--c:' + color(key) + '"><i class="lamp' + (live ? ' pulse' : '') + '"></i><b>' + esc(name) + '</b> ' + (lp ? 'stuck' : what) + '</span>';
   }
   var back = st.agentOrder.length - run.length;
-  put($('crew-btn'), th('<span>Agents</span>' + who('main', st.meta.app === 'codex' ? 'Codex' : 'Claude', ms === 'active', esc((STATUS[ms] || '').toLowerCase())) +
+  put($('crew-btn'), th('<span>Agents</span>' + who('main', st.meta.app === 'codex' ? 'Codex' : 'Claude', said[1] === 'working' || said[1] === 'stuck', esc((said[1] === 'stuck' ? 'Working' : said[0]).toLowerCase())) + // stuck itself comes from the loop: it may be another agent's
     run.slice(0, 6).map(function (k) { var a = st.agents[k]; return who(k, String(a.type || 'agent').split(':').pop(), true, 'working, ' + dur(now() - a.started)); }).join('') +
     (run.length > 6 ? '<span class="who">' + (run.length - 6) + ' more working</span>' : '') + (back ? '<span class="who">' + back + ' finished</span>' : '')));
 }
 function renderAgents() {
   renderCrew();
   if ($('agents').hidden) return;
-  var html = [], ms = quiet(now()) ? 'idle' : Core.statusAt(st, now());
+  var html = [], said = stateNow(), busy = said[1] === 'working' || said[1] === 'stuck';
   var mainTasks = Core.missionTasks(st, curMission()).filter(function (t) { var o = ownerOf(t); return o && o.key === 'main' && t.status === 'in_progress'; });
-  html.push('<div class="agent" style="--c:var(--ink)" data-agent="main"><div class="hd"><span class="lamp ' + (ms === 'active' ? 'ok pulse' : ms === 'idle' ? 'warn' : '') + '"></span><span class="ty">' + (st.meta.app === 'codex' ? 'Codex' : 'Claude') + '</span>' + loopBadge('main') + '<span class="st ' + (ms === 'active' ? 'run' : '') + '">' + esc(STATUS[ms] || '') + '</span></div>' +
+  html.push('<div class="agent" style="--c:var(--ink)" data-agent="main"><div class="hd"><span class="lamp ' + (busy ? 'ok pulse' : said[1] === 'done' ? '' : 'warn') + '"></span><span class="ty">' + (st.meta.app === 'codex' ? 'Codex' : 'Claude') + '</span>' + loopBadge('main') + '<span class="st ' + (busy ? 'run' : '') + '">' + esc(said[1] === 'stuck' && !loopOf('main') ? 'Working' : said[0]) + '</span></div>' +
     '<div class="ds">Orchestrator · ' + st.tools + ' tool calls' + usageTxt(st.mainUsage) + '</div>' + loopLine('main') +
     (st.mainLast ? '<div class="ln">↳ ' + esc(st.mainLast) + '</div>' : '') +
     (mainTasks.length ? '<div>' + mainTasks.map(function (t) { return '<span class="chip run">#' + esc(t.id) + ' ' + esc(Core.trunc(t.subject, 26)) + '</span>'; }).join('') + '</div>' : '') + '</div>');

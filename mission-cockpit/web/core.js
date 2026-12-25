@@ -184,8 +184,10 @@
   }
 
   function startMission(st, t) {
+    // asked: when the request behind it was sent. One sent before the last mission was over began that one, or came mid-work.
+    var over = missionTasks(st, st.mission).reduce(function (a, tk) { return Math.max(a, tk.done || 0); }, 0), sent = st.meta.promptAt;
     st.mission += 1;
-    st.missions.push({ n: st.mission, started: t, label: st.lastPrompt || st.meta.label || ('Mission ' + st.mission), usageAtStart: st.usage });
+    st.missions.push({ n: st.mission, started: t, asked: sent > over && sent <= t ? sent : t, label: st.lastPrompt || st.meta.label || ('Mission ' + st.mission), usageAtStart: st.usage });
     pushLog(st, t, 'main', 'mission', 'MISSION ' + st.mission + ' START — ' + trunc(st.missions[st.missions.length - 1].label, 90));
   }
 
@@ -231,9 +233,10 @@
   // ---- one state per session (v1.14.0): the session list, the shared clock and phone alerts read this ----
   var WAIT_GONE_MS = 2 * 3600e3, LINE_MAX = 140;
   var ASK_LINE = { question: ' asked you a question', plan: ' wants you to review a plan', permission: ' asked for your permission' };
+  var LOOP_LINE = { fails: 'The same command has failed # times', edits: 'The same file was edited # times in @ minutes', repeats: 'The same call was made # times in a row' };
 
   // {state: question|plan|permission|stuck|working|turn|done, line, since, holds, start, finish}. card: the open
-  // question or plan card, or null. line is the task's subject or a fixed sentence, never a prompt (so no
+  // question or plan card, or null. line is a task's subject or a fixed sentence, never a prompt (so no
   // session or mission label), question, path or command: /api/v1 returns it. A false "needs you" or "stuck"
   // is the worst failure, so whatever is in doubt reads "turn". "turn" therefore does not mean Claude finished.
   function sessionView(st, now, card) {
@@ -269,8 +272,8 @@
         return k === 'main' || (a.status === 'running' && now - (a.lastAt || a.started) <= HUNG_MS);
       })[0];
       if (who) {
-        var looping = open.filter(function (tk) { return ownerKey(st, tk) === who; })[0] || open[0];
-        return view('stuck', st.loops[who].since, (looping && looping.subject) || storyWho(st, 'main') + ' is stuck');
+        var loop = st.loops[who], n = / (\d+) times in [^/]*$/.exec(loop.text); // the count is all of the text that may be told
+        return view('stuck', loop.since, LOOP_LINE[loop.kind].replace('#', n ? n[1] : 'several').replace('@', st.opts.loop.editMinutes));
       }
       // Silence alone proves nothing: a task left running with no call open and no agent running, in front of
       // Claude or behind it, is your turn.
@@ -1437,6 +1440,22 @@
   function marked(s) {
     return segments(s, true).map(function (x) { return x.hidden ? '<span class="rv-hidden" data-raw="' + x.text.slice(2) + '">' + x.text + '</span>' : esc(x.text); }).join('');
   }
+  // How long mission m took, the one answer for the header, the pictures and the summary: from the request that began it
+  // to its last finished task. end and ms are null until every task is done. planned: the forecast it began with, from
+  // the same start, or null when most tasks were filed later or the forecast was only a guess from the time gone by.
+  function missionTime(st, m) {
+    var ms = st.missions[m - 1], ts = missionTasks(st, m), start = ms.asked || ms.started, p = planVsActual(st, m), end = null;
+    if (missionState(st, m) === 'done') end = ts.reduce(function (a, tk) { return Math.max(a, tk.done || 0); }, start);
+    var filed = ts.filter(function (tk) { return tk.created <= ms.firstStart; }), first = filed.filter(function (tk) { return tk.started === ms.firstStart; })[0];
+    var real = p && first && first.basis !== 'elapsed' && filed.length * 2 >= ts.length;
+    return { start: start, end: end, ms: end && end - start, planned: real ? ms.etaAtStart - start : null };
+  }
+  // A length of time in words, to the minute.
+  function took(ms) {
+    var m = Math.round(ms / 60e3), h = Math.floor(m / 60);
+    return ms < 59500 ? Math.round(ms / 1000) + ' sec' : h ? h + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : m + ' min';
+  }
+
   // Escaped and spelled out without the box: for a title, an <option> or SVG text as well.
   function label(s) { return esc(visible(s, true)); }
   function clockStr(ms) { var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600); return 'T+' + (h ? pad(h) + ':' : '') + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); }
@@ -1479,17 +1498,17 @@
     var ms = st.missions[m - 1];
     if (!ms) return null;
     var now = opts.now || Date.now(), end = missionEnd(st, m);
-    var ts = missionTasks(st, m), done = 0, last = ms.started, files = {}, outside = {};
+    var ts = missionTasks(st, m), done = 0, time = missionTime(st, m), files = {}, outside = {};
     var rows = ts.map(function (tk) {
-      if (tk.status === 'completed') { done++; if (tk.done > last) last = tk.done; }
+      if (tk.status === 'completed') done++;
       Object.keys(tk.touched || {}).forEach(function (f) { if (tk.touched[f].edits > 0) { var p = repoPath(f); if (p) files[p] = 1; else outside[f] = 1; } });
-      var time = tk.started ? dur((tk.done || now) - tk.started) : '—';
-      return '| ' + mdCell(tk.id, 40) + ' | ' + mdCell(tk.subject, 80) + ' | ' + statusWord(st, tk) + ' | ' + mdCell(agentName(st, tk), 24) + ' | ' + time + ' |';
+      var spent = tk.started ? dur((tk.done || now) - tk.started) : '—';
+      return '| ' + mdCell(tk.id, 40) + ' | ' + mdCell(tk.subject, 80) + ' | ' + statusWord(st, tk) + ' | ' + mdCell(agentName(st, tk), 24) + ' | ' + spent + ' |';
     });
     var complete = ts.length > 0 && done === ts.length;
     var out = [
       '## Mission ' + m + ': ' + trunc(ms.label, 100), '',
-      '**Started** ' + utcMinute(ms.started) + ' · **Duration** ' + dur((complete ? last : now) - ms.started) +
+      '**Started** ' + utcMinute(time.start) + ' · **Duration** ' + took((time.end || now) - time.start) +
         ' · **Status** ' + (complete ? 'complete' : 'in progress') + ' (' + done + '/' + ts.length + ' tasks)', '',
       '### Tasks', '', '| # | Task | Status | Agent | Time |', '|---|---|---|---|---|'
     ].concat(rows);
@@ -1512,24 +1531,24 @@
   }
 
   // What the shareable recap image shows, and nothing else: no prompts, file names or cost. The title is
-  // only a placeholder for the user to edit (a mission label is the prompt's own words). minutes runs
-  // from the mission's start to its last finished task. Unfinished: to the last event for the current
+  // only a placeholder for the user to edit (a mission label is the prompt's own words). minutes is
+  // missionTime. Unfinished: to the last event for the current
   // mission, to its own last task event for an earlier one. accuracy is
-  // the shorter of forecast and actual over the longer, in percent; null until every task is done.
+  // the shorter of forecast and actual over the longer, in percent; null without a real plan (missionTime).
   function recap(st, m) {
     m = m == null ? st.mission : m;
     var ms = st.missions[m - 1];
     if (!ms) return null;
-    var ts = missionTasks(st, m), p = planVsActual(st, m);
+    var ts = missionTasks(st, m), p = planVsActual(st, m), time = missionTime(st, m);
     var last = ts.reduce(function (a, tk) { return Math.max(a, tk.created || 0, tk.started || 0, tk.done || 0); }, ms.started);
-    if (missionState(st, m) === 'done') last = ts.reduce(function (a, tk) { return Math.max(a, tk.done || 0); }, ms.started);
+    if (time.end) last = time.end;
     else if (m === st.mission) last = st.meta.last || last;
     return {
       title: 'Mission ' + m,
       tasks: ts.length,
       agents: missionAgents(st, m).length,
-      minutes: Math.max(0, Math.round((last - ms.started) / 60000)),
-      accuracy: p && p.planned > 0 && p.actual > 0 ? Math.round(Math.min(p.planned, p.actual) / Math.max(p.planned, p.actual) * 100) : null
+      minutes: Math.max(0, Math.round((last - time.start) / 60000)),
+      accuracy: p && time.planned != null && p.planned > 0 && p.actual > 0 ? Math.round(Math.min(p.planned, p.actual) / Math.max(p.planned, p.actual) * 100) : null
     };
   }
 
@@ -1752,5 +1771,5 @@
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
   return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, heldUp: heldUp, taskOf: taskOf, asks: asks, sessionView: sessionView, openWaits: openWaits, dropWait: dropWait, storyText: storyText, storyGroups: storyGroups, turns: turns, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, recap: recap, replay: replay, pad: pad, segments: segments, visible: visible, marked: marked, label: label, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
+    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, missionTime: missionTime, took: took, recap: recap, replay: replay, pad: pad, segments: segments, visible: visible, marked: marked, label: label, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
 });

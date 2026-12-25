@@ -311,3 +311,23 @@ test('40 tasks and 20,000 events: a frame stays under 200 ms', t => {
   t.diagnostic(`frame time, 40 open tasks and 20,000 events: median ${times[10].toFixed(1)} ms, slowest ${times[19].toFixed(1)} ms`);
   assert.ok(times[10] < 200, `median ${times[10]} ms`);
 });
+
+test('a new session: the name and state of the list, and nothing where project and branch are unknown', () => {
+  const p = openPage({ events: [{ kind: 'session_start', source: 'startup', t: Date.now() }], path: '/s/abc' }), pb = () => p.$('project').parentNode;
+  p.stream.init(); p.tick();
+  assert.equal(p.$('mission-name').textContent, 'Untitled session'); assert.equal(p.$('status').textContent, 'Your turn');
+  assert.match(p.$('crew-btn').textContent, /Claude your turn/); assert.equal(pb().hidden, true);
+  assert.doesNotMatch(fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'), /flight plan…|T\+00/i);
+  const facts = more => { const q = openPage({ events: [{ kind: 'session_start', source: 'startup', t: Date.now(), ...more }], path: '/s/abc' }); q.stream.init(); q.tick(); assert.equal(q.$('project').parentNode.hidden, false); return q.$('project').parentNode.textContent; };
+  assert.equal(facts({ cwd: '/w/acme', branch: 'main' }), 'acme, branch main'); assert.equal(facts({ cwd: '/w/acme' }), 'acme'); assert.equal(facts({ branch: 'main' }), 'Branch main');
+});
+
+test('header and Agents line say one state: stuck with its reason, and Done once the session ended', () => {
+  const t = Date.now(), base = [{ kind: 'prompt', text: 'Go' }, { kind: 'task_create', id: '1', subject: 'Build it' }, { kind: 'task_update', id: '1', status: 'in_progress' }];
+  const at = more => { const p = openPage({ events: base.concat(more).map((e, i) => ({ t: t - 9000 + i, ...e })), path: '/s/abc' }); p.stream.init(); p.tick(); return p; };
+  const loop = at(Array(5).fill({ kind: 'tool', name: 'Bash', summary: 'npm test', fp: 'x', ok: false }));
+  assert.equal(loop.$('status').textContent, 'Stuck'); assert.equal(loop.$('status-why').textContent, 'The same command has failed 5 times'); assert.equal(loop.$('status-why').hidden, false);
+  const over = at([{ kind: 'session_end' }]);
+  assert.equal(over.$('status').textContent, 'Done'); assert.match(over.$('crew-btn').textContent, /Claude done/); assert.equal(over.$('status-why').hidden, true);
+  assert.match(at([]).$('crew-btn').textContent, /Claude working/); assert.match(at([{ kind: 'waiting', text: 'Claude needs your permission to use Bash' }]).$('crew-btn').textContent, /Claude needs you/);
+});

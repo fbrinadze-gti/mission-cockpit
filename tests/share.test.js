@@ -291,3 +291,15 @@ test('All sessions shows nothing of a finished mission', () => {
   p.doc.on.click.forEach(f => f({ target: p.$('hangar-btn'), button: 0, preventDefault() {} }));
   assert.equal(p.win.location.pathname, '/'); assert.equal(moment(p), null);
 });
+
+test('the time on the card runs from the request, and the header says the same', () => {
+  const t = Date.now(), M = (min, e) => ({ t: t - (40 - min) * MIN, ...e }), done = { kind: 'task_update', id: '1', status: 'completed' };
+  const run = more => {
+    const events = [M(0, { kind: 'session_start', cwd: '/w/p' }), ...more, M(1, { kind: 'prompt', text: 'Go' }), M(6, { kind: 'task_create', id: '1', subject: 'A' }), M(7, { kind: 'task_update', id: '1', status: 'in_progress' }), M(29, done)];
+    const p = openPage({ events, path: '/s/abc' }); p.stream.init(); p.tick();
+    return { said: p.$('eta-lbl').textContent + ' ' + p.$('eta').textContent, clock: p.$('clock').textContent, card: Share.svg(Share.model(Core.replay(events), 1), {}) };
+  };
+  const plain = run([]);
+  assert.equal(plain.said, 'Took 28 min'); assert.match(plain.card, />28 min</); assert.equal(plain.clock, '28 min');
+  assert.equal(run([M(0, { kind: 'prior', durations: { '*': 10 * MIN } })]).said, 'Took 28 min, planned 16 min');
+});

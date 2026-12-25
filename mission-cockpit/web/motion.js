@@ -7,7 +7,7 @@
  * CockpitMotion:
  *   swap(el)                                    glide(container, redraw)                    calm() -> boolean
  *   sheet(content, opener, { guard, onClose })  -> { close(), dismiss() } | null                       sheetOpen() -> boolean
- *   slide(svg, redraw) -> bars                  swipes(app, { back, later })
+ *   slide(svg, redraw) -> bars                  swipes(app, { back })
  */
 (function () {
   'use strict';
@@ -178,7 +178,7 @@
    * Phone gestures on app, below 1050 px.
    * A [data-back] page dragged from the left edge calls back().
    * A [data-swipe="key"] row dragged left stays open over its Later button; a press on [data-later="key"]
-   * calls later(key) at any width. The open row is known by its key, so it stays open through a redraw;
+   * closes it, and the button's own click does the rest. The open row is known by its key, so it stays open through a redraw;
    * a press anywhere else closes it.
    */
   function swipes(app, on) {
@@ -269,10 +269,7 @@
         if (!swiped) shut();
         return;
       }
-      var later = e.target.closest('[data-later]');
-      if (!later) return;
-      shut();
-      on.later(later.getAttribute('data-later'));
+      if (e.target.closest('[data-later]')) shut();
     }, true);
   }
 

@@ -72,7 +72,7 @@ const diff = sid => ({ files: [{ file: 'src/' + sid + '.ts', status: 'modified',
   groups: [{ task: { key: '1:2', id: '2', mission: 1, subject: 'Second of ' + sid }, files: [{ file: 'src/' + sid + '.ts', shared: false }] }] });
 const type = (box, text) => { box.value = text; box.emit('input'); };
 const answerBox = p => p.$('reply-slot').querySelector('textarea');
-const ASK = /You have an unsent answer\. Leave anyway\?/;
+const ASK = /You have something you have not sent\. Leave anyway\?/;
 
 test('a click on a session with an unsent answer asks first', async () => {
   const p = await open({ cards: [Q('a')] }); type(answerBox(p), 'mine');
@@ -500,6 +500,60 @@ test('a sheet that another part of the page opened is left alone', async () => {
   const p = await open({ path: '/s/c', phone: true }); p.$('back-btn').click(); await arrive(p);
   p.win.CockpitMotion.sheet(p.doc.createElement('div'), null); p.tick(); assert.ok(sheet(p));
   p.win.history.back(); assert.equal(where(p), '/s/c');
+});
+
+/* ---------- nothing goes out by a tap that was meant for what was there before ---------- */
+const PLAN = sid => ({ id: 'p-' + sid, sid, agent: null, tool: 'ExitPlanMode', t: T, plan: '# Plan\n\n1. One' });
+const inPlace = p => { const d = p.doc.createElement('div'); d.textContent = 'A banner'; p.$('page').insertBefore(d, p.$('slot-home')); return d; };
+const pickOne = p => { const i = shownCard(p).querySelectorAll('input')[0]; i.checked = true; i.emit('change'); };
+const comment = p => { button(shownCard(p), 'Add a comment').click(); type(shownCard(p).querySelector('textarea'), 'hm'); };
+const ways = { // each starts with b's card on screen, or in a sheet below 1050 px, long enough to be live
+  'its session is tapped in the list while its card is the current one': [true, p => { escape(p); p.advance(1100); pill(p, 'b').click(); }],
+  'the sheet is closed and opened again': [true, p => { escape(p); pill(p, 'b').click(); }],
+  'Show it in the notice': [true, async p => { const out = holdBack(p, '/api/reply'); button(shownCard(p), 'Answer in the terminal').click(); escape(p); out[0](500); await settle(p); p.advance(1100); button(p.$('notice'), 'Show it').click(); }],
+  'the card goes home when the sheet closes': [true, p => { escape(p); }],
+  'Next and Previous': [false, p => { button(p.$('reply-slot'), 'Next').click(); p.advance(1100); button(p.$('reply-slot'), 'Previous').click(); }],
+  'it takes the place of one that was answered': [false, async p => { button(p.$('reply-slot'), 'Next').click(); p.advance(1100); pickOne(p); button(shownCard(p), 'Send answer').click(); await settle(p); p.advance(1100); button(shownCard(p), p.server.cards[1].plan ? 'Next plan' : 'Next question').click(); }],
+  'something appears above it': [false, p => { inPlace(p); p.frame(); }],
+  'something appears above it and no frame was drawn yet': [false, p => { inPlace(p); }],
+  'something above it goes': [false, p => { const d = inPlace(p); p.advance(1100); p.advance(1100); d.remove(); p.frame(); }],
+  'its session is opened': [false, async p => { click(p, link(p, 'b')); await arrive(p); }],
+  'all sessions are opened from its session': [false, async p => { click(p, link(p, 'b')); await arrive(p); p.advance(1100); press(p, 'a'); button(p.$('notice'), 'Leave').click(); await arrive(p); }],
+  'the tab comes back into view': [false, p => { p.doc.on.visibilitychange.forEach(f => f()); }]
+};
+for (const [way, [phone, go]] of Object.entries(ways)) for (const kind of ['question', 'plan']) test('a card is not live for a second when ' + way + ', ' + kind, async () => {
+  const p = await open({ path: '/', phone, list: [S('b', kind, { view: { holds: 1 } }), S('a', 'question')], cards: [Q('a', { t: T + 5 }), kind === 'plan' ? PLAN('b') : Q('b')] });
+  p.win.confirm = () => true; if (phone) pill(p, 'b').click();
+  p.advance(1100); (kind === 'plan' ? comment : pickOne)(p);
+  p.advance(1100); await go(p);
+  const names = kind === 'plan' ? ['Send back', 'Answer in the terminal', 'Approve plan'] : ['Send answer', 'Answer in the terminal'], replies = () => p.calls.filter(c => c.url === '/api/reply').length, was = replies();
+  const live = () => [...shownCard(p).querySelectorAll('button')].filter(b => names.includes(b.textContent) && !b.disabled).map(b => b.textContent);
+  assert.deepEqual(live().sort(), [...names].sort(), 'they are there to be tapped');
+  p.advance(600);
+  for (const n of names) button(shownCard(p), n).click();
+  await settle(p); assert.equal(replies(), was); if (kind === 'plan') assert.equal(shownCard(p).querySelector('.rp-warn').hidden, true); assert.ok(p.$('reply-slot').querySelector('.rp-wait'), 'and it looks so');
+  p.advance(1100); button(shownCard(p), 'Answer in the terminal').click(); await settle(p);
+  if (!/Show it/.test(way)) assert.equal(replies(), was + 1);
+});
+test('your own typing and picking do not hold Send back', async () => {
+  const p = await open({ cards: [Q('a')] }); p.advance(1100);
+  const d = inPlace(p); pickOne(p); p.frame(); // the pick itself moved it
+  button(shownCard(p), 'Send answer').click(); await settle(p); assert.equal(p.calls.filter(c => c.url === '/api/reply').length, 1); d.remove();
+});
+
+/* ---------- a server that is away ---------- */
+test('a session opened with the server gone says so, and does not say it has no tasks', async () => {
+  const p = await open(); click(p, link(p, 'b')); now(p).onerror(); p.tick();
+  assert.match(p.$('notice').textContent, /Can't reach the cockpit\. Trying again\./);
+  assert.doesNotMatch(p.$('cockpit').textContent, /No tasks yet/); assert.equal(p.$('mission-name').textContent, 'Session b'); assert.ok(p.doc.body.classList.contains('blank'), 'nor whose turn it is');
+  now(p).onopen(); assert.doesNotMatch(p.$('notice').textContent, /Can't reach/);
+  await arrive(p); assert.match(p.$('rows').textContent, /Task of b/); assert.equal(p.doc.body.classList.contains('blank'), false);
+  press(p, 'a'); now(p).onerror(); assert.match(p.$('notice').textContent, /Can't reach/); now(p).onopen(); assert.doesNotMatch(p.$('notice').textContent, /Can't reach/);
+});
+test('the question about leaving goes once nothing is unsent', async () => {
+  const p = await open({ cards: [Q('a')] }); type(answerBox(p), 'mine'); click(p, link(p, 'b')); assert.match(p.$('notice').textContent, ASK);
+  type(answerBox(p), ''); p.tick(); assert.doesNotMatch(p.$('notice').textContent, ASK); assert.equal(where(p), '/s/a');
+  type(answerBox(p), 'again'); p.tick(); assert.doesNotMatch(p.$('notice').textContent, ASK, 'nobody asked to leave now');
 });
 
 /* ---------- with motion on ---------- */

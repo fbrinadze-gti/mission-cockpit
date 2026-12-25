@@ -169,7 +169,7 @@ const typed = async (events = [...TWO, ASKED], o) => {
 };
 const follow = (p, a, ev) => { let held = false; p.doc.on.click.forEach(f => f({ target: a, button: 0, preventDefault() { held = true; }, ...ev })); return held; };
 test('Replay, the session list and links ask inside the page before they drop an unsent answer', async () => {
-  const p = await typed(), ask = /You have an unsent answer\. Leave anyway\?/;
+  const p = await typed(), ask = /You have something you have not sent\. Leave anyway\?/;
   p.$('replay-btn').click();
   assert.match(p.$('notice').textContent, ask); assert.equal(p.$('status').textContent, 'Needs you');
   assert.equal(p.doc.activeElement.textContent, 'Stay here');

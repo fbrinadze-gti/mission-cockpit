@@ -59,8 +59,9 @@ function stateNow() {
   return (STATE[v.state] || ['Needs you', 'needs']).concat(v.line);
 }
 function renderTop() {
+  document.body.classList.toggle('blank', !loaded && !demo);
   var m = st.missions[curMission() - 1];
-  $('mission-name').textContent = m ? Core.visible(m.label) : Core.visible(st.meta.label) || 'Untitled session';
+  $('mission-name').textContent = m ? Core.visible(m.label) : Core.visible(st.meta.label) || (loaded || demo ? 'Untitled session' : listed());
   $('mission-name').title = m ? Core.visible(m.label) : '';
   $('bar-name').textContent = $('mission-name').textContent;
   var project = Core.visible(st.meta.project || ''), branch = Core.visible(st.meta.branch || '');
@@ -138,6 +139,11 @@ function bannerAsk() {
 function tookNow() {
   var m = curMission(), own = m ? Core.missionTime(st, m) : null;
   return own && own.end && demo === 'replay' ? Core.missionTime(truth, m) : own;
+}
+// A session whose events have not come yet goes by its name in the list.
+function listed() {
+  var s = (hangarList || []).filter(function (x) { return x.id === sessionId; })[0];
+  return Core.visible(s && s.label) || 'Opening the session';
 }
 function renderClock() {
   var time = tookNow(), start = time ? time.start : st.meta.started;
@@ -593,7 +599,7 @@ function renderGantt() {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, '');
     put($('eta'), '—');
     renderLegend({});
-    if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', (demo ? '<div class="empty"><b>No tasks yet</b>Waiting for Claude to break the work into tasks…</div>' : '<div class="empty"><b>No tasks yet</b><p>Tasks appear here as Claude files them.</p><p>The story, agents and numbers fill in as it works.</p><p>' + (openMode === 'session' ? 'This page opens by itself when a session starts.' : openMode === 'never' ? 'Open it any time with /cockpit.' : 'This page opens by itself when the first task is filed.') + '</p><p class="try">Try /cockpit demo to see a full mission.</p></div>'));
+    if (!wrap.querySelector('.empty') && (loaded || demo)) wrap.insertAdjacentHTML('beforeend', (demo ? '<div class="empty"><b>No tasks yet</b>Waiting for Claude to break the work into tasks…</div>' : '<div class="empty"><b>No tasks yet</b><p>Tasks appear here as Claude files them.</p><p>The story, agents and numbers fill in as it works.</p><p>' + (openMode === 'session' ? 'This page opens by itself when a session starts.' : openMode === 'never' ? 'Open it any time with /cockpit.' : 'This page opens by itself when the first task is filed.') + '</p><p class="try">Try /cockpit demo to see a full mission.</p></div>'));
     return;
   }
   var em = wrap.querySelector('.empty'); if (em) em.remove();
@@ -827,17 +833,17 @@ function renderAll() {
   ['done-of', 'eta', 'cost'].forEach(function (id) { $(id).parentNode.hidden = $(id).textContent === '—'; }); // the line under the title says only what is known
   renderAgents(); renderLog();
 }
-var hangarMode = false;
+var hangarMode = false, loaded = false; // loaded: the open session's events have come once
 var mq = matchMedia('(prefers-color-scheme: light)');
 setTheme(localStorage.getItem('cockpit-theme') || (mq.matches ? 'light' : 'dark'));
 mq.addEventListener('change', function (e) { if (!localStorage.getItem('cockpit-theme')) setTheme(e.matches ? 'light' : 'dark'); });
 $('theme-btn').addEventListener('click', function () { var t = theme === 'light' ? 'dark' : 'light'; localStorage.setItem('cockpit-theme', t); setTheme(t); });
-function frame() { if (dirty && !hangarMode) { dirty = false; renderAll(); } requestAnimationFrame(frame); }
+function frame() { if (dirty && !hangarMode) { dirty = false; renderAll(); } CockpitReply.watch(); requestAnimationFrame(frame); }
 // Redraw each second while work is live, and once more when a silent turn turns idle (#35).
 var shownStatus = '';
 var wasPaired = null, wasAsked = null;
 setInterval(function () {
-  drawList();
+  drawList(); if (leaveTo) renderNotice();
   if (hangarMode) return;
   markChanges();
   renderClock(); clearForYou();
@@ -877,13 +883,13 @@ $('share-btn').addEventListener('click', function () {
 // session gets auto: true and moves; the others (and the hangar) are offered a link.
 var openMode = 'first-task', offer = null, noKeyShown = false, unreachable = false;
 // Leaving with something unsent: the page asks first, in the notice. The demo sends nothing, so it never asks.
-var leaveTo = null, leaveFrom = null, leaving = false;
+var leaveTo = null, leaveFor = null, leaveFrom = null, leaving = false; // leaveFor: the session it leads to
 // to: the session being opened. What was typed for that one is waiting there.
 function holds(to) { return demo !== true && !leaving && unsent(false, to); }
 function leave(go, to) {
   if (!holds(to)) return go();
   if (!leaveTo) leaveFrom = document.activeElement;
-  leaveTo = go; renderNotice(); $('notice').querySelector('#leave-no').focus();
+  leaveTo = go; leaveFor = to; renderNotice(); $('notice').querySelector('#leave-no').focus();
 }
 function visit(url) {
   var id = idOf(url);
@@ -900,7 +906,11 @@ document.addEventListener('click', function (e) {
 });
 function renderNotice() {
   var html = '';
-  if (leaveTo) html = 'You have an unsent answer. Leave anyway? <button class="btn" id="leave-no">Stay here</button><button class="btn" id="leave-yes">Leave</button>';
+  if (leaveTo && !holds(leaveFor)) { // sent or cleared since: nothing to ask
+    leaveTo = null;
+    if ($('notice').contains(document.activeElement) && leaveFrom && leaveFrom.focus) leaveFrom.focus();
+  }
+  if (leaveTo) html = 'You have something you have not sent. Leave anyway? <button class="btn" id="leave-no">Stay here</button><button class="btn" id="leave-yes">Leave</button>';
   else if (noKeyShown) html = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit.';
   else if (demoSaid) html = esc(demoSaid);
   else if (unreachable) html = 'Can\'t reach the cockpit. Trying again.';
@@ -1025,7 +1035,7 @@ function toast(text) {
   $('toast').textContent = text; $('toast').classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(function () { $('toast').classList.remove('show'); }, 2600);
 }
-CockpitMotion.swipes($('desk'), { back: goBack, later: function () {} }); // the row's own Later button does it, and says so
+CockpitMotion.swipes($('desk'), { back: goBack });
 function nameOf(id) {
   var s = (hangarList || []).filter(function (x) { return x.id === id; })[0];
   return Core.visible(s && s.label || 'a session');
@@ -1034,7 +1044,7 @@ function nameOf(id) {
 function forgetSession() {
   CockpitShare.clear();
   demoTimers.forEach(clearTimeout); demoTimers = []; demoUntil = 0; demoSaid = '';
-  demo = false; truth = null; recorded = []; $('demo').style.display = 'none';
+  demo = false; loaded = false; truth = null; recorded = []; $('demo').style.display = 'none';
   st = Core.createState(coreOpts); sel = null; lastSch = null; shownStatus = ''; wasAsked = null;
   hover = null; lit = false; unpin();
   slotKey = null;
@@ -1093,6 +1103,8 @@ function showTeam(t) {
   $('team').textContent = t && t.on ? ' · Sharing with ' + t.host + (t.last ? ' · ' + t.last : '') : '';
 }
 /* team-footer:end */
+// The stream is up or down. While it is down the page says so, whatever is open.
+function reach(ok) { unreachable = !ok; renderNotice(); }
 function setLink(cls, title) { var l = $('link'); l.className = 'lamp ' + cls; l.title = title; }
 // The open cards and notes, from the server. Only a paired browser's request gets that far.
 function askAgain() { CockpitReply.refresh().then(function () { dirty = true; drawList(); }); }
@@ -1107,6 +1119,7 @@ function openStream(src) {
 function connectSession(id) {
   var src = new EventSource('/api/s/' + encodeURIComponent(id) + '/stream?k=' + key), on = openStream(src);
   on('init', function (m) {
+    loaded = true;
     var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false; openMode = d.open || openMode;
     coreOpts = d.opts; showTeam(d.team);
     if (/[?&]replay\b/.test(location.search)) return startReplay();
@@ -1119,8 +1132,8 @@ function connectSession(id) {
   on('team', function (m) { showTeam(JSON.parse(m.data)); });
   on('focus', function () { sel = null; dirty = true; });
   on('next', function (m) { onNext(m, true); });
-  src.onerror = function () { if (src !== es) return; setLink('warn pulse', 'Reconnecting…'); checkKey(src); };
-  src.onopen = function () { if (src === es) setLink('ok', 'Live link to Claude Code'); };
+  src.onerror = function () { if (src !== es) return; setLink('warn pulse', 'Reconnecting…'); reach(false); checkKey(src); };
+  src.onopen = function () { if (src === es) { setLink('ok', 'Live link to Claude Code'); reach(true); } };
 }
 /* ---------- the session list (sessions.js) ---------- */
 function onList(list) {
@@ -1188,9 +1201,9 @@ function showHangar(on) {
 }
 function hangar() {
   var src = new EventSource('/api/stream?k=' + key), on = openStream(src);
-  src.onopen = function () { if (src === es) { setLink('ok', 'Live'); askAgain(); } };
+  src.onopen = function () { if (src === es) { setLink('ok', 'Live'); reach(true); askAgain(); } };
   on('replies', askAgain);
-  src.onerror = function () { if (src !== es) return; setLink('warn pulse', 'Reconnecting…'); checkKey(src); };
+  src.onerror = function () { if (src !== es) return; setLink('warn pulse', 'Reconnecting…'); reach(false); checkKey(src); };
   on('next', function (m) { onNext(m, false); });
   on('team', function (m) { showTeam(JSON.parse(m.data)); });
 }

@@ -7,7 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 ### Added
 - **A new page, built around your sessions.** The list on the left puts what needs you first, then what is working, then the rest. Each session has one line that says what is going on. Switching is instant, without a reload, and an unsent answer waits for its own session.
 - **Search and Later.** Find a session by name, project or branch. Set one aside with **Later**; it comes back when it asks something new.
-- **All sessions on one clock.** Every session from the last 6 hours is a bar on the same time axis, with the expected finish dashed.
+- **All sessions on one clock.** Every session from the last 6 hours is a bar on the same time axis, with the expected finish in a lighter shade.
 - **A page for sessions without tasks.** It shows what happened turn by turn instead of an empty timeline.
 - **A finish moment, and a picture to share.** When a mission is done, its tasks draw as rings. **Share** copies or saves the picture. Names are off unless you add one, and nothing is uploaded.
 - **Keyboard.** J and K move between sessions, N opens the next one that needs you, A opens All sessions, / searches, ? lists the keys.

@@ -7,7 +7,8 @@ const crypto = require('crypto');
 const { TOOLS } = require('./replies');
 
 // cardOf(sid, state): the session's open question or plan card, or null; the server has them.
-function create({ cfg, Core, History, cardOf = () => null }) {
+// isOver(wait): that wait's prompt is known to be closed, though no event has said so.
+function create({ cfg, Core, History, cardOf = () => null, isOver = () => false }) {
   const sessions = new Map(); // id -> {id, events, state, clients:Set, openedAt}
   const listeners = [];
 

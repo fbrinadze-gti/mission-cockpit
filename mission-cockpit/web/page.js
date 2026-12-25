@@ -793,39 +793,80 @@ function renderLog() {
 }
 
 /* ---------- desktop notifications (#60) ---------- */
-// Off until the operator turns it on with the bell; permission is asked only from that click.
+// Off until turned on in the Alerts panel (alerts.js), which asks for permission only from that click.
 var BELL = '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.5 11.5h9l-1.2-1.8V7a3.3 3.3 0 0 0-6.6 0v2.7zM6.5 13.5a1.5 1.5 0 0 0 3 0"/></svg>';
 var alertsSeen = {};         // keys already notified, or present when the session was loaded
 function notifyOn() { return typeof Notification !== 'undefined' && localStorage.getItem('cockpit-notify') === '1' && Notification.permission === 'granted'; }
 function seedAlerts() { alertsSeen = {}; Core.alertsFor(st).forEach(function (a) { alertsSeen[a.key] = 1; }); }
-function renderNotify() {
-  var b = $('notify-btn');
-  b.hidden = !!demo || typeof Notification === 'undefined';
-  if (b.hidden) return;
-  var denied = Notification.permission === 'denied', on = notifyOn();
-  b.innerHTML = BELL;
-  b.style.color = on ? '' : 'var(--dim)';
-  b.title = denied ? 'Notifications are blocked by the browser' : on ? 'Desktop notifications on' : 'Notify me when Claude needs me';
-  b.setAttribute('aria-label', denied ? 'Notifications are blocked by the browser' : on ? 'Turn desktop notifications off' : 'Turn desktop notifications on');
-  b.setAttribute('aria-pressed', on ? 'true' : 'false');
-  notifyNew();
-}
+var served = false;          // our own server sent this page: not the demo on GitHub Pages, not a file
+function showBell() { $('notify-btn').hidden = !served || !!demo; }
+function renderNotify() { showBell(); notifyNew(); }
 function notifyNew() {
   var quiet = demo || !notifyOn() || !(document.hidden || !document.hasFocus());
   Core.alertsFor(st).forEach(function (a) {
     if (alertsSeen[a.key]) return;
     alertsSeen[a.key] = 1;
     if (quiet || typeof Notification === 'undefined') return;
-    var n = new Notification(a.title, { body: a.body, tag: a.key });
-    n.onclick = function () { window.focus(); n.close(); };
+    if (a.key[0] === 'w' && Core.asks(st)) notifyAsWorker(a); else notify(a);
   });
 }
-$('notify-btn').addEventListener('click', function () {
-  if (typeof Notification === 'undefined') return;
-  if (notifyOn()) { localStorage.setItem('cockpit-notify', '0'); dirty = true; return; }
-  if (Notification.permission === 'denied') return;
-  Notification.requestPermission().then(function (p) { if (p === 'granted') localStorage.setItem('cockpit-notify', '1'); dirty = true; });
+// A question or a plan, shown the way its phone alert is (sw.js): same tag and address, so that the alert, if it comes, takes this
+// one's place. The page never waits for the alert: nobody can know that it will arrive. Any trouble here: the page's own way.
+var shownSince = [];         // tags shown since the last clearing began
+function notifyAsWorker(a) {
+  var url = urlOf(sessionId), over = false, sw = navigator.serviceWorker;
+  function own() { if (!over) { over = true; clearTimeout(timer); notify(a); } }
+  var timer = setTimeout(own, 2000);
+  if (!sw) return own();
+  sw.getRegistration('/').then(function (reg) {
+    if (over) return;
+    if (!reg) return own();
+    shownSince.push(url);
+    return reg.showNotification(a.title, { body: a.body, tag: url, data: url, renotify: true, icon: '/icon-180.png' })
+      .then(function () { over = true; clearTimeout(timer); });
+  }).catch(own);
+}
+function notify(a) {
+  var n = new Notification(a.title, { body: a.body, tag: a.key });
+  n.onclick = function () { window.focus(); n.close(); };
+}
+$('notify-btn').innerHTML = BELL + '<span>Alerts</span>';
+$('notify-btn').addEventListener('click', function () { CockpitAlerts.open(this); });
+CockpitAlerts.init({
+  available: function () { return served && !demo; },
+  pageKey: function () { return noKeyShown ? null : key; },
+  desktop: { on: notifyOn, set: function (on) { localStorage.setItem('cockpit-notify', on ? '1' : '0'); dirty = true; } }
 });
+// The bell and the worker behind phone alerts (sw.js), once the server has said it is a cockpit.
+function fromServer() {
+  if (served) return;
+  served = true; showBell();
+  var sw = navigator.serviceWorker;
+  if (!sw) return;
+  // A tapped alert: the worker brings this page to the front, and the page goes there itself, so an unsent answer is asked about.
+  sw.addEventListener('message', function (e) {
+    var d = e.data;
+    if (d && d.type === 'open' && /^\/(s\/[^/\\?#]+)?$/.test(d.url) && key && !noKeyShown) closeDialogs(isShown(idOf(d.url)), function () { visit(d.url); });
+  });
+  if (sw.startMessages) sw.startMessages();
+  clearShown();
+}
+// Nothing open may cover what comes next. A dialog reports its close a moment later, and may move the focus then: wait for that.
+// stay: the page is there already, so only the Alerts panel goes, and what is typed in another dialog is kept.
+function closeDialogs(stay, then) {
+  var open = document.querySelectorAll(stay ? 'dialog.alerts[open]' : 'dialog[open]'), left = open.length;
+  if (!left) return then();
+  open.forEach(function (d) { d.addEventListener('close', function () { if (--left === 0) then(); }, { once: true }); d.close(); });
+}
+// Whoever is looking at the page needs no alert about it.
+function clearShown() {
+  var sw = navigator.serviceWorker;
+  if (!served || document.hidden || !sw) return;
+  shownSince = [];
+  sw.getRegistration('/').then(function (r) { return r ? r.getNotifications() : []; })
+    .then(function (list) { list.forEach(function (n) { if (shownSince.indexOf(n.tag) < 0) n.close(); }); }).catch(function () {}); // no storage, no worker, no alerts
+}
+document.addEventListener('visibilitychange', clearShown);
 
 /* ---------- loop ---------- */
 function renderAll() {
@@ -904,6 +945,21 @@ document.addEventListener('click', function (e) {
   if (!/^(\?demo#)?\/(s\/|$)/.test(to) || (demo !== true && !key) || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   e.preventDefault(); visit(to);
 });
+// A page without a key (a new browser, a phone's Home Screen app) can be given the link. Not a <form>: nothing may send it.
+var NO_KEY = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit. On a phone, get the link with /cockpit phone.';
+var REFUSED = 'The cockpit no longer accepts this page\'s key. Open it again from Claude Code with /cockpit. For a phone, get a new link with /cockpit phone.';
+var PASTE = '<span class="paste">Or paste the link here:<input id="paste" type="text" aria-label="Cockpit link" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
+  '<button class="btn" id="paste-go">Connect</button></span><span id="paste-say" role="alert"></span>';
+// Keeps the key and drops the rest of the text. The reload reads it as a saved key.
+function takeLink() {
+  var box = $('paste'), m = /#k=([0-9a-f]{64})(?![0-9a-z])/.exec(box.value), say = $('paste-say');
+  if (!m) { say.textContent = 'There is no key in that. Copy the whole link, to the end.'; return; }
+  try { localStorage.setItem('cockpit-key', m[1]); }
+  catch (e) { say.textContent = 'This browser would not save the key. Open the link itself instead.'; return; }
+  box.value = '';
+  leave(function () { leaving = true; location.reload(); });
+}
+$('notice').addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'paste') takeLink(); });
 function renderNotice() {
   var html = '';
   if (leaveTo && !holds(leaveFor)) { // sent or cleared since: nothing to ask
@@ -911,7 +967,7 @@ function renderNotice() {
     if ($('notice').contains(document.activeElement) && leaveFrom && leaveFrom.focus) leaveFrom.focus();
   }
   if (leaveTo) html = 'You have something you have not sent. Leave anyway? <button class="btn" id="leave-no">Stay here</button><button class="btn" id="leave-yes">Leave</button>';
-  else if (noKeyShown) html = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit.';
+  else if (noKeyShown) html = (key ? REFUSED : NO_KEY) + PASTE;
   else if (demoSaid) html = esc(demoSaid);
   else if (unreachable) html = 'Can\'t reach the cockpit. Trying again.';
   else if (cardAway() && !sheet && CockpitReply.failed()) html = esc(nameOf(CockpitReply.failed().sid) + ': ' + CockpitReply.failed().text) + ' <button class="btn" id="notice-lost">Show it</button>';
@@ -923,6 +979,7 @@ function renderNotice() {
 $('notice').addEventListener('click', function (e) {
   var id = e.target.id, go = leaveTo, lost = id === 'notice-lost' && CockpitReply.failed();
   if (lost) return overList(lost.sid);
+  if (id === 'paste-go') return takeLink();
   if (id === 'notice-x') offer = null;
   else if (id === 'leave-yes' || id === 'leave-no') leaveTo = null;
   else return;
@@ -1196,7 +1253,7 @@ function showHangar(on) {
   if (!on) return;
   $('mission-name').textContent = $('bar-name').textContent = 'All sessions'; $('mission-name').title = '';
   put($('missions'), ''); put($('waiting-text'), ''); $('waiting').style.display = 'none';
-  $('notify-btn').hidden = true; setFavicon(null);
+  showBell(); setFavicon(null);
   renderHangar();
 }
 function hangar() {
@@ -1361,6 +1418,7 @@ function connect() {
     clearTimeout(to);
     if (!h || h.app !== 'mission-cockpit') throw new Error('not cockpit');
     if (unreachable) { unreachable = false; renderNotice(); }
+    fromServer();
     var vl = Core.versionLink(h.version), ve = document.getElementById('ver');
     if (vl && ve) { var va = document.createElement('a'); va.textContent = vl.text; va.href = vl.href; va.target = '_blank'; va.rel = 'noopener'; ve.textContent = ' · '; ve.appendChild(va); }
     if (!key) return noKey();

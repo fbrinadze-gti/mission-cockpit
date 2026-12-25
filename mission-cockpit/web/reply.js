@@ -658,6 +658,13 @@
       return { status: r.status, json: function () { return Promise.resolve(r.body); } };
     });
   }
+  // Phone alerts, for alerts.js: the settings, or with a body one action. Resolves { status, body }; the key stays in here.
+  function push(body) {
+    return sendCall('/api/push', body).then(function (r) {
+      if (r.status === 403) { unpair(); show(); }
+      return r;
+    });
+  }
   // The note control for a task's row (null: the session as a whole), or null when this page can't send.
   // The same element comes back every time, so a draft survives a rebuilt row.
   function noteButton(taskKey) {
@@ -817,7 +824,7 @@
     show();
   }
 
-  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing, failed: failed, showFor: showFor, carry: carry, watch: watch,
+  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, push: push, turnOn: turnOn, showing: showing, failed: failed, showFor: showFor, carry: carry, watch: watch,
     paired: function () { return paired; }, // true, false, or null until the server has said
     heldUp: heldUp, taskOf: taskOf, rank: rank, asks: asks, toPicks: toPicks, problem: problem,
     joinComments: joinComments, quoteOf: quoteOf, original: original, hunks: hunks, commands: commands, countdown: countdown };

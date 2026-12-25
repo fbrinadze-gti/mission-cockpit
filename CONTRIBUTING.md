@@ -29,6 +29,7 @@ See [How it works](README.md#how-it-works) for how the parts talk. Under `missio
 | `scripts/server.js`, `scripts/config.js` | Local HTTP, keys and routing; settings |
 | `scripts/sessions.js` | Session state, saving and retention |
 | `scripts/replies.js` | Pairing, open cards and notes, in memory only |
+| `scripts/push.js` | Phone alerts: encryption, devices and when one goes out |
 | `scripts/plans.js`, `scripts/changes.js` | Saved plan versions; the read-only git diff |
 | `scripts/cli.js`, `scripts/doctor.js`, `scripts/mcp.js`, `scripts/history.js` | Commands, install checks, MCP server, duration history |
 | `scripts/gitremote.js`, `scripts/team.js`, `scripts/board.js` | Project id; opt-in publisher; board server |
@@ -39,11 +40,14 @@ See [How it works](README.md#how-it-works) for how the parts talk. Under `missio
 | `web/reply.js`, `web/reply.css` | Pairing, answer cards, plan review and notes |
 | `web/sessions.js` | The session list (groups, search, Later and keys) and the shared clock on All sessions |
 | `web/plan.js` | Plan display, diff and matching |
+| `web/qr.js` | The QR code of the phone link |
 | `web/review.js`, `web/review.css` | Changes by task and the recap picture |
+| `web/sw.js`, `web/manifest.webmanifest`, `web/icon-180.png` | The worker that shows phone alerts; the Home Screen app |
+| `web/alerts.js` | The Alerts panel: desktop notifications, phone alerts, the phone link |
 | `web/share.js` | The finish moment and the picture to share |
 | `web/board.html`, `web/board.css`, `web/board-page.js` | The team board page |
 
-A new file in `web/` also needs adding to the server's static list and to `.github/workflows/pages.yml`. `scripts/spike-dialog.md` is the live check for answering.
+A new file in `web/` also needs adding to the server's static list and to `.github/workflows/pages.yml` (all but `sw.js`: the live demo has no alerts). `scripts/spike-dialog.md` is the live check for answering.
 
 `tests/` holds `node:test` suites named by subject. **Each new test file must be added to the explicit list in the `test` script of `package.json`**, or CI won't run it. See [docs/team-board.md](docs/team-board.md) for how a board is set up.
 
@@ -51,7 +55,7 @@ A new file in `web/` also needs adding to the server's static list and to `.gith
 
 - **Never block Claude.** Hooks never delay Claude or the terminal, and every failure exits 0 with no output, even on bad input or a dead server. One hook may stay open beside a prompt that is already waiting for the user: `scripts/ask.js`, on `PermissionRequest`. Its notes waiter runs in the background (`asyncRewake`). Anything else that waits is a bug. After changing either, repeat the live check in [scripts/spike-dialog.md](scripts/spike-dialog.md).
 - **No runtime dependencies.** The plugin has to work right after install.
-- **Nothing leaves the machine unless you turn on a feature that says it will.** Only two do, both off by default: the team board and phone access (`remoteHost`). Don't add anything else that sends data off the machine, and don't widen what the team board sends: its payload is an allowlist built in `web/core.js` and every new field needs a test that shows what it carries. Team settings are read only from the user-level `config.json`, and nothing may turn certificate checks off.
+- **Nothing leaves the machine unless you turn on a feature that says it will.** Only three do, all off by default: the team board, phone access (`remoteHost`) and phone alerts. Don't add anything else that sends data off the machine, and don't widen what the team board sends: its payload is an allowlist built in `web/core.js` and every new field needs a test that shows what it carries. Team settings are read only from the user-level `config.json`, and nothing may turn certificate checks off.
 - **State logic goes in `core.js`** so the server and the page stay in sync. Add a test for every new event kind.
 - **Check the page by eye.** Run `npm run demo` and look at it before opening a PR that changes the UI. Include a screenshot.
 

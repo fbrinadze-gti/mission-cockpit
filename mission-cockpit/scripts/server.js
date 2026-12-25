@@ -5,9 +5,11 @@
 //   GET  /api/s/:id/changes      changed files and their diffs, by task (sending key only)
 //   GET  /api/stream             live session list (SSE)
 //   GET  /api/s/:id/stream       live events for one session (SSE)
+//   GET  /api/phone              { remoteHost }, '' when phone access is off
 //        (every /api/ GET but /api/health needs a key: the token as header x-cockpit, the page key as ?k= or
 //        header, or the sending key as header x-cockpit-send) (#50)
-//        /api/reply, /api/note, /api/replies   only the sending key, from an allowed or absent Origin
+//        /api/reply, /api/note, /api/replies, /api/push   only the sending key, from an allowed or absent Origin
+//   GET  /api/push               phone alerts: {enabled, publicKey, devices}; POST {action: add|check|test|remove|removeAll, subscription}
 //   POST /api/pair/start, GET /api/pair   page key: get a code, then (once, for its ticket) the sending key
 //   POST /api/pair/confirm       token: cli.js pair <code>
 //   POST /api/ask, /api/notes/wait   token: ask.js waits here for an answer or a note; held open
@@ -31,6 +33,7 @@ const Team = require('./team');
 const Replies = require('./replies');
 const Gitremote = require('./gitremote');
 const Changes = require('./changes');
+const Push = require('./push');
 
 const VERSION = cfg.version; // from plugin.json, so it can't drift again
 // Written to cfg.tokenFile only once this process owns the port, so a losing racer never overwrites it.
@@ -43,7 +46,7 @@ const PAGE_KEY = cfg.proof(TOKEN, 'page');
 // The key that may send to Claude. Header x-cockpit-send only: never in a URL, a log, output or an event.
 const SEND_KEY = cfg.proof(TOKEN, 'send');
 // Everything that sends, or that carries question, plan or diff text. By prefix, so a subpath is closed too.
-const SEND_ROUTE = /^\/api\/(reply|note|replies|s\/[^/]+\/(plans|changes))(\/|$)/;
+const SEND_ROUTE = /^\/api\/(reply|note|replies|push|s\/[^/]+\/(plans|changes))(\/|$)/;
 const WEB = path.join(__dirname, '..', 'web');
 fs.mkdirSync(cfg.sessionsDir, { recursive: true });
 
@@ -67,11 +70,29 @@ let lastActivity = Date.now();
 const findSession = store.find, getSession = store.get, sessionInfo = store.info, listSessions = store.list;
 // Every recorded event streams to the pages watching its session.
 store.onChange((s, ev) => { for (const c of s.clients) send(c, 'ev', ev); });
+store.onChange(watchWait);
 // Saves wait up to a second: write the pending ones on every way out (shutdown, idle, missing files, signals).
 process.on('exit', () => store.flush());
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(0));
 // Pairing codes, open cards and notes. Pages are told only that something changed; they fetch /api/replies.
-const replies = Replies.create({ onChange: () => { closeWaits(); broadcast('replies', {}); broadcastHangar(); } });
+const replies = Replies.create({ onChange: () => { closeWaits(); broadcast('replies', {}); broadcastHangar(); watchAll(); } });
+
+// Phone alerts. Created only once this process owns the port: one that lost it could wipe every device from push.json.
+let push = null;
+// Tell them what a session waits for. ev: the event that just came in, if any.
+function watchWait(s, ev) {
+  if (!push) return;
+  const st = s.state, card = cardOf(s.id, st), v = card || st.waiting ? store.view(s) : null;
+  // A permission hides a question that has no card, so it says nothing about that question: leave its alert alone, or the
+  // question would alert again. It is over when its card is gone, or its call or the turn has ended.
+  // ponytail: known limit: a restart while a permission covers a question that already alerted can alert it once more,
+  // because the saved log only shows the newest wait. Fixing that needs the covered wait kept in core.js.
+  const ended = ev && ((ev.kind === 'tool' && Replies.TOOLS.has(ev.name)) || ev.kind === 'stop' || ev.kind === 'interrupt');
+  if (v && v.state === 'permission' && !s.carded && !ended) return;
+  s.carded = !!card;
+  push.watch(s.id, Core.visible(st.meta.project || ''), v && { t: v.since, state: v.state });
+}
+function watchAll() { for (const s of store.values()) watchWait(s); }
 
 function openBrowser(url) {
   if (cfg.noBrowser) return false;
@@ -151,6 +172,7 @@ setInterval(streamList, Math.max(100, Number(process.env.COCKPIT_CHECK_MS) || 30
 
 function handleEvent(raw) {
   const prev = raw && typeof raw.sid === 'string' && store.find(raw.sid);
+  if (prev) watchWait(prev); // just loaded from its file, perhaps: its old wait's time, before a newer one replaces it
   const lastMark = prev && prev.state.marks[prev.state.marks.length - 1];
   const got = store.handle(raw);
   if (!got) return { ok: false };
@@ -249,10 +271,38 @@ function pairConfirm(code) {
   return { ok };
 }
 
+// Phone alerts on this device. subscription: what the browser's PushManager gave; check, test and remove need only its endpoint.
+async function pushRoute(req, res) {
+  const post = req.method === 'POST', b = (post && JSON.parse(await readBody(req))) || {};
+  if (!cfg.push) return post ? json(res, 409, { ok: false, enabled: false, error: 'Phone alerts are turned off in config.json.' }) : json(res, 200, { enabled: false, publicKey: '', devices: 0 });
+  const fail = (code, error) => json(res, code, { ok: false, error, devices: push.count() });
+  try {
+    if (!post) return json(res, 200, { enabled: true, publicKey: push.publicKey(), devices: push.count() });
+    const { action, subscription: sub } = b, endpoint = sub && sub.endpoint;
+    if (action === 'add') {
+      const r = push.add(sub);
+      if (!r.ok) return fail(400, 'Alerts could not be turned on: ' + r.error + '.');
+    } else if (action === 'removeAll') push.removeAll();
+    else if (!['test', 'remove', 'check'].includes(action) || typeof endpoint !== 'string') return fail(400, 'That is not something the cockpit can do.');
+    else if (action === 'check') return json(res, 200, { ok: true, devices: push.count(), ...push.check(endpoint) });
+    else if (action === 'remove') push.remove(endpoint);
+    else {
+      const r = await push.test(endpoint);
+      if (!r.ok) return fail(502, r.status === 404 || r.status === 410 ? 'This device is no longer signed up. Turn alerts on again.'
+        : r.status ? 'The push service refused the test (' + r.status + '). Try again later.' : 'The test could not be sent. Check that alerts are on for this device and that the computer is online.');
+    }
+    return json(res, 200, { ok: true, devices: push.count() });
+  } catch (e) { // push.json can't be read or saved
+    console.error(new Date().toISOString(), 'push:', e.code || e.message);
+    return json(res, 500, { ok: false, error: 'The list of devices (push.json) could not be read or saved, so nothing was changed.' });
+  }
+}
+
 // The routes behind the sending key.
 const REPLY_STATUS = { ok: 200, gone: 410, invalid: 400 };
 async function sendRoute(req, res, p) {
   const at = req.method + ' ' + p;
+  if (at === 'GET /api/push' || at === 'POST /api/push') return pushRoute(req, res);
   if (at === 'GET /api/replies') return json(res, 200, { cards: replies.pending(), notes: replies.allNotes(),
     // Whether a note can reach each open session: false until its first notes waiter (claude -p never has one).
     canNote: Object.fromEntries([...store.values()].filter(s => live(s.id)).map(s => [s.id, replies.canNote(s.id)])) });
@@ -337,21 +387,25 @@ function filesGone() {
   process.exit(0);
 }
 
-function serveFile(res, file, type, headers) {
+function serveFile(res, file, type, headers, edit) {
   fs.readFile(path.join(WEB, file), (err, buf) => {
     if (err) { if (err.code === 'ENOENT') filesGone(); res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache', ...headers });
-    res.end(buf);
+    res.end(edit ? edit(buf.toString()) : buf);
   });
 }
 
 // The cockpit page runs only its own script files, and nothing may frame it (v1.13.0).
 const PAGE_HEADERS = { 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'" };
+// Only a page this server sends can be a Home Screen app: the file itself, which the demo on GitHub Pages uses, has no such links.
+const HOME_LINKS = '<link rel="manifest" href="/manifest.webmanifest">\n<link rel="apple-touch-icon" href="/icon-180.png">\n';
+const withHomeLinks = html => html.replace('</head>', HOME_LINKS + '</head>');
 const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port, cfg.remoteHost);
 // Scripts the page loads, served by basename from this fixed list so nothing else reaches the disk (v1.7.0).
 const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8'], ['plan.js', 'text/javascript; charset=utf-8'],
   ['sessions.js', 'text/javascript; charset=utf-8'], ['reply.js', 'text/javascript; charset=utf-8'], ['reply.css', 'text/css; charset=utf-8'],
-  ['demo.js', 'text/javascript; charset=utf-8'], ['motion.js', 'text/javascript; charset=utf-8'], ['review.js', 'text/javascript; charset=utf-8'], ['review.css', 'text/css; charset=utf-8'], ['share.js', 'text/javascript; charset=utf-8']]);
+  ['demo.js', 'text/javascript; charset=utf-8'], ['motion.js', 'text/javascript; charset=utf-8'], ['review.js', 'text/javascript; charset=utf-8'], ['review.css', 'text/css; charset=utf-8'],
+  ['share.js', 'text/javascript; charset=utf-8'], ['alerts.js', 'text/javascript; charset=utf-8'], ['qr.js', 'text/javascript; charset=utf-8'], ['sw.js', 'text/javascript; charset=utf-8'], ['manifest.webmanifest', 'application/manifest+json'], ['icon-180.png', 'image/png']]);
 
 const server = http.createServer(async (req, res) => {
   // DNS rebinding guard: a hostile site whose domain now resolves to 127.0.0.1 is same-origin
@@ -400,6 +454,7 @@ const server = http.createServer(async (req, res) => {
     // Closed by default: a new /api/ route needs a key without being listed anywhere.
     if (p.startsWith('/api/') && !readOk(req, url) && !sendOk(req)) return json(res, 403, { ok: false });
     if (p === '/api/sessions') return json(res, 200, listSessions());
+    if (p === '/api/phone') return json(res, 200, { remoteHost: cfg.remoteHost }); // for the page's QR code of the phone link
     // The documented read API (#87, docs/api.md).
     if (p === '/api/v1/sessions') return json(res, 200, { api: 1, sessions: listSessions() });
     const v1 = /^\/api\/v1\/s\/([^/]+)\/state$/.exec(p);
@@ -423,13 +478,13 @@ const server = http.createServer(async (req, res) => {
       sendList(res, JSON.stringify(listSessions()));
       lastActivity = Date.now();
       broadcastHangar();
-      res.on('close', () => { s.clients.delete(res); store.dropEmpty(s); broadcastHangar(); });
+      res.on('close', () => { s.clients.delete(res); store.dropEmpty(s); if (!s.events.length) push.watch(s.id, null, null); broadcastHangar(); });
       return;
     }
     const base = p.slice(p.lastIndexOf('/') + 1);
     if (STATIC.has(base)) return serveFile(res, base, STATIC.get(base));
     if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
-    if (p === '/' || p.startsWith('/s/')) return serveFile(res, 'index.html', 'text/html; charset=utf-8', PAGE_HEADERS);
+    if (p === '/' || p.startsWith('/s/')) return serveFile(res, 'index.html', 'text/html; charset=utf-8', PAGE_HEADERS, withHomeLinks);
     res.writeHead(404); res.end('not found');
   } catch (e) {
     json(res, 400, { ok: false, error: String(e.message || e) });
@@ -443,7 +498,9 @@ server.on('error', e => {
   throw e;
 });
 server.listen(cfg.port, cfg.host, () => {
-  writeToken(); store.loadAll(broadcastHangar);
+  writeToken();
+  push = Push.create({ dir: cfg.dir, enabled: cfg.push, sendKeyHash: cfg.proof(SEND_KEY, 'push') });
+  store.loadAll(() => { broadcastHangar(); watchAll(); });
   try {
     team = Team.start({ cfg, sessions: store, Core, gitremote: Gitremote, onStatus: broadcastTeam,
       log: m => console.error(new Date().toISOString(), m) });

@@ -144,3 +144,52 @@ test('cli status --json parses and has api 1', () => {
   assert.ok(v.version && v.url.includes('#k='));
   assert.ok(Array.isArray(v.sessions));
 });
+
+// The code drawn in a terminal, read back into a matrix. Without colours, ink is a light module.
+function drawn(out) {
+  const HALF = { '\u2588': [false, false], '\u2580': [false, true], '\u2584': [true, false], ' ': [true, true] };
+  const lines = out.split('\n').filter(l => /^[\u2588\u2580\u2584 ]{21,}$/.test(l));
+  const rows = lines.flatMap(l => [0, 1].map(i => [...l].map(c => HALF[c][i])));
+  const size = lines.length && lines[0].length - 8; // 4 quiet modules on each side
+  return rows.slice(4, 4 + size).map(r => r.slice(4, 4 + size));
+}
+
+test('cli phone draws the link as a QR code and still prints it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-qr-'));
+  try {
+    const token = 'd'.repeat(64);
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ remoteHost: 'box.tail1.ts.net' }));
+    fs.writeFileSync(path.join(dir, 'token'), token);
+    const r = cli(['phone'], { env: { COCKPIT_DIR: dir } });
+    const link = 'https://box.tail1.ts.net/#k=' + require('../mission-cockpit/scripts/config').proof(token, 'page');
+    assert.equal(r.code, 0, r.out);
+    assert.ok(r.out.includes(link), r.out);
+    assert.deepEqual(drawn(r.out), require('../mission-cockpit/web/qr.js').matrix(link));
+    assert.ok(!r.out.includes('\x1b['), 'no colour codes when not a terminal');
+    // Claude's own run is not a terminal: say how to get a code that scans.
+    assert.ok(r.out.includes('If the camera does not read it, run this in your own terminal: node "' + CLI + '" phone'), r.out);
+    const after = 'If you add the page to the Home Screen, the app asks for the link once. Copy the whole link above to your phone and paste it there. Keep it private.';
+    assert.ok(r.out.indexOf(after) > r.out.indexOf('run this in your own terminal'), r.out);
+    assert.ok(r.out.includes('node "' + CLI + '" stop'), r.out);
+    const off = cli(['phone'], { env: { COCKPIT_DIR: path.join(dir, 'off') } }).out;
+    assert.ok(off.includes('node "' + CLI + '" stop') && off.includes('node "' + CLI + '" phone'), off);
+    // In a terminal it is black on white, so ink is the dark modules: the same characters, the other way round.
+    fs.writeFileSync(path.join(dir, 'tty.js'), 'process.stdout.isTTY = true;');
+    const tty = cli(['phone'], { env: { COCKPIT_DIR: dir, NODE_OPTIONS: '--require ./tty.js', NO_COLOR: '' }, cwd: dir }).out;
+    const flip = { ' ': '\u2588', '\u2588': ' ', '\u2580': '\u2584', '\u2584': '\u2580' };
+    const rows = [...tty.matchAll(/\x1b\[30;107m(.+)\x1b\[0m/g)].map(m => m[1].replace(/./g, c => flip[c]));
+    assert.deepEqual(drawn(rows.join('\n')), require('../mission-cockpit/web/qr.js').matrix(link));
+    assert.doesNotMatch(tty, /run this in your own terminal/);
+    // A window narrower than the code would wrap it: say how wide it has to be instead.
+    const width = require('../mission-cockpit/web/qr.js').matrix(link).length + 8;
+    fs.writeFileSync(path.join(dir, 'tty.js'), 'process.stdout.isTTY = true; process.stdout.columns = ' + (width - 1) + ';');
+    const narrow = cli(['phone'], { env: { COCKPIT_DIR: dir, NODE_OPTIONS: '--require ./tty.js', NO_COLOR: '' }, cwd: dir }).out;
+    assert.ok(narrow.includes('Widen the window to ' + width + ' columns to see the code, then run this again.'), narrow);
+    assert.doesNotMatch(narrow, /[\u2580\u2584\u2588]|camera/);
+    // A link too long for a code: the link alone, with nothing said about a camera.
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ remoteHost: ['a', 'b', 'c'].map(c => c.repeat(60)).join('.') + '.net' }));
+    const long = cli(['phone'], { env: { COCKPIT_DIR: dir } }).out;
+    assert.match(long, /Then open on the phone: https:\/\/a{60}/);
+    assert.doesNotMatch(long, /[\u2580\u2584\u2588]|camera/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -123,8 +123,8 @@ With no settings changed, the cockpit makes no outside requests. Your prompts, c
 Watch and answer from your phone, over your own [Tailscale](https://tailscale.com) network.
 
 1. Add `"remoteHost": "<this computer's Tailscale name>"` to `~/.claude/cockpit/config.json`, then run `/cockpit stop`.
-2. Run `/cockpit`, then `/cockpit phone`. It prints the `tailscale serve` command and the link. It changes nothing itself.
-3. Open the link on the phone. Pair the phone the same way to answer from it.
+2. Run `/cockpit`, then `/cockpit phone`. It prints the `tailscale serve` command, the link and a QR code of it. It changes nothing itself. Run through Claude, the code may not scan: run the command it names in your own terminal.
+3. Scan the code or open the link on the phone. A page without a key, such as a Home Screen app, has a field to paste the link into. Pair the phone the same way to answer from it.
 
 A paired phone receives question, plan and diff text. Use `tailscale serve`, never `funnel`, which would publish the cockpit to the internet.
 

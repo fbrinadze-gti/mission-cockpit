@@ -99,6 +99,19 @@ test('the page carries a content policy that allows only its own scripts', async
   assert.match((await req('GET', '/s/page.js')).body, /CockpitCore/);
 });
 
+test('the server adds the Home Screen links to the page it sends, and changes nothing else in it', async () => {
+  const LINKS = '<link rel="manifest" href="/manifest.webmanifest">\n<link rel="apple-touch-icon" href="/icon-180.png">\n';
+  const disk = fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'index.html'), 'utf8');
+  assert.doesNotMatch(disk, /webmanifest|apple-touch-icon/, 'the demo on GitHub Pages has none');
+  for (const p of ['/', '/s/abc']) {
+    const r = await req('GET', p);
+    assert.ok(r.body === disk.replace('</head>', () => LINKS + '</head>'), p + ' is the file with the two links in it');
+    assert.ok(r.body.indexOf(LINKS) < r.body.indexOf('<body'));
+    if (r.headers['content-length']) assert.equal(+r.headers['content-length'], Buffer.byteLength(r.body), p);
+    assert.doesNotMatch(r.headers['content-security-policy'], /sha\d|nonce/, 'no hash that the added lines could break');
+  }
+});
+
 test('events without the x-cockpit header are refused', async () => {
   const r = await req('POST', '/api/event', { sid: 'x', kind: 'prompt', text: 'hi' });
   assert.equal(r.status, 403);
@@ -124,10 +137,10 @@ function statusOf(p, headers = {}, port = PORT) {
   });
 }
 // Starts a server on dir, waits for its token file, and returns { port, token, stop }.
-async function serverOn(dir, { args = [], stdio = 'ignore' } = {}) {
+async function serverOn(dir, { args = [], stdio = 'ignore', extra = {} } = {}) {
   // Only our own process counts as up: another cockpit on the port would answer with its own token.
   const port = freePort();
-  const srv = spawn(process.execPath, [...args, SERVER], { env: { ...env, COCKPIT_PORT: String(port), COCKPIT_DIR: dir }, stdio });
+  const srv = spawn(process.execPath, [...args, SERVER], { env: { ...env, ...extra, COCKPIT_PORT: String(port), COCKPIT_DIR: dir }, stdio });
   const stop = async () => { srv.kill(); await new Promise(r => srv.exitCode !== null ? r() : srv.on('exit', r)); };
   try {
     let pid;
@@ -744,7 +757,8 @@ test('the page key and a foreign Origin cannot use a sending route', async () =>
   assert.equal((await req('POST', '/api/reply', {}, { 'x-cockpit-send': send, origin: 'https://evil.example' })).status, 403);
   assert.equal((await req('GET', '/api/replies?k=' + send)).status, 403); // never accepted in a URL
   for (const [method, p] of [['POST', '/api/reply'], ['POST', '/api/note'], ['GET', '/api/replies'],
-    ['GET', '/api/replies/1'], ['GET', '/api/s/nobody/plans'], ['GET', '/api/s/none/changes'], ['HEAD', '/api/replies'], ['OPTIONS', '/api/reply']]) {
+    ['GET', '/api/replies/1'], ['GET', '/api/s/nobody/plans'], ['GET', '/api/s/none/changes'], ['HEAD', '/api/replies'], ['OPTIONS', '/api/reply'],
+    ['GET', '/api/push'], ['POST', '/api/push'], ['GET', '/api/push/x']]) {
     const status = async h => (await req(method, p, method === 'POST' ? {} : null, h)).status;
     const what = method + ' ' + p;
     // Neither of the other keys, in either header, sends.
@@ -754,7 +768,7 @@ test('the page key and a foreign Origin cannot use a sending route', async () =>
       assert.equal(await status({ 'x-cockpit-send': send, origin }), 403, what + ' from ' + origin);
     }
     // The right key, from no Origin or our own: past the guard. These bodies name no card and no session.
-    const past = { 'POST /api/reply': 410, 'POST /api/note': 404, 'GET /api/replies': 200 }[what] || 404;
+    const past = { 'POST /api/reply': 410, 'POST /api/note': 404, 'GET /api/replies': 200, 'GET /api/push': 200, 'POST /api/push': 400 }[what] || 404;
     assert.equal(await status({ 'x-cockpit-send': send }), past, what);
     for (const host of ['127.0.0.1', 'localhost', '[::1]']) assert.equal(await status({ 'x-cockpit-send': send, origin: `http://${host}:${PORT}` }), past, what + ' from ' + host);
   }
@@ -855,6 +869,16 @@ test('cli phone prints the steps and the page-key link, and changes nothing', as
     assert.ok(!out.includes(TOKEN) && !out.includes(SEND()));
     assert.deepEqual(fs.readdirSync(dir).sort(), ['config.json', 'token']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('GET /api/phone names the remote host, to a key holder only', async () => {
+  assert.equal((await req('GET', '/api/phone', null, {})).status, 403);
+  assert.equal((await req('GET', '/api/phone?k=' + PK())).body, '{"remoteHost":""}');
+  await withServer({ remoteHost: 'Box.Tail1.ts.net' }, {}, async ({ get, token }) => {
+    const r = await get('/api/phone', { 'x-cockpit': token });
+    assert.equal(r.body, JSON.stringify({ remoteHost: REMOTE }));
+    assert.equal((await get('/qr.js')).status, 200);
+  });
 });
 
 test('the server still listens only on 127.0.0.1', async () => {
@@ -1180,4 +1204,282 @@ test('a page that stops reading is not sent every list, and catches up when it r
       assert.ok(lists().length < N / 2, lists().length + ' lists for ' + N + ' events');
     } finally { res.destroy(); }
   });
+});
+
+/* ---------- phone alerts (v1.14.0): the stub takes every alert, so nothing here reaches a push service ---------- */
+const STUB = path.join(__dirname, 'fixtures', 'push-stub.js');
+const { device } = require(STUB);
+// A server whose alerts come here, on a clock moved with after(ms).
+async function alertServer(dir, more = []) {
+  const s = await serverOn(dir, { args: ['-r', STUB, ...more], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], extra: { PUSH_STUB: '1' } });
+  const sent = [], send = { 'x-cockpit-send': cfg.proof(s.token, 'send') };
+  s.srv.on('message', m => { if (m.to) sent.push(m); });
+  const tell = m => new Promise(r => { const on = x => { if (x.done) { s.srv.off('message', on); r(); } }; s.srv.on('message', on); s.srv.send(m); });
+  const api = async (method, body) => { const r = await req(method, '/api/push', body, send, s.port); return { status: r.status, ...JSON.parse(r.body) }; };
+  const post = ev => req('POST', '/api/event', ev, { 'x-cockpit': s.token }, s.port);
+  // Claude asks: resolves once the card is open. The hook's own request stays open until it is answered.
+  const ask = async (sid, tool = 'AskUserQuestion') => {
+    const input = tool === 'ExitPlanMode' ? { plan: '# zebraplan' } : { questions: [{ question: 'zebraquestion?', options: [{ label: 'yes' }] }] };
+    const body = JSON.stringify({ sid, tool, input });
+    const hook = http.request({ host: '127.0.0.1', port: s.port, path: '/api/ask', method: 'POST', headers: { 'x-cockpit': s.token, 'content-length': Buffer.byteLength(body) } }, r => r.resume().on('error', () => {}));
+    hook.on('error', () => {}); // the server may stop first, and Esc drops it
+    hook.end(body);
+    for (let i = 0; i < 40; i++) {
+      const card = (await cards()).find(c => c.sid === sid);
+      if (card) return { id: card.id, esc: async () => { hook.destroy(); while ((await cards()).some(c => c.id === card.id)) await sleep(20); } };
+      await sleep(50);
+    }
+    throw new Error('no card for ' + sid);
+  };
+  const cards = async () => JSON.parse((await req('GET', '/api/replies', null, send, s.port)).body).cards;
+  const reply = (id, r) => req('POST', '/api/reply', { id, reply: r }, send, s.port);
+  const state = async sid => JSON.parse((await req('GET', '/api/v1/sessions', null, send, s.port)).body).sessions.find(x => x.id === sid).view.state;
+  return { ...s, reply, state, sent, tell, after: ms => tell({ advance: ms }), api, post, ask };
+}
+const rmDir = dir => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+async function withAlerts(fn, before = () => {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-alerts-'));
+  try {
+    before(dir);
+    const s = await alertServer(dir);
+    try { await fn(s, dir); } finally { await s.stop(); }
+  } finally { rmDir(dir); }
+}
+const start = (s, sid) => s.post({ sid, kind: 'session_start', cwd: '/home/me/zebradir/portal' });
+const answered = (s, sid) => s.post({ sid, kind: 'tool', name: 'AskUserQuestion' });
+const permission = (s, sid) => s.post({ sid, kind: 'waiting', agent: 'a9', text: 'Claude needs your permission to use Bash' });
+
+test('phone alerts: a question that waits 30 seconds reaches the phone once, and says no more than it should', () => withAlerts(async s => {
+  const phone = device();
+  assert.deepEqual(await s.api('POST', { action: 'add', subscription: phone.subscription }), { status: 200, ok: true, devices: 1 });
+  await start(s, 'q1');
+  await s.ask('q1');
+  await s.after(25e3);
+  assert.equal(s.sent.length, 0);
+  await s.after(6e3);
+  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent[0].to, phone.subscription.endpoint);
+  assert.deepEqual(phone.read(s.sent[0].body), { title: 'Claude needs you', project: 'portal', kind: 'question', url: '/s/q1' });
+  // A sub-agent's permission on top of it, and its end, are not a new question.
+  await permission(s, 'q1');
+  await s.after(60e3);
+  await s.post({ sid: 'q1', kind: 'tool', name: 'Bash', agent: 'a9' });
+  await s.after(60e3);
+  assert.equal(s.sent.length, 1);
+  await answered(s, 'q1');
+  await start(s, 'p1');
+  await s.ask('p1', 'ExitPlanMode');
+  await s.after(31e3);
+  assert.equal(s.sent.length, 2);
+  assert.equal(phone.read(s.sent[1].body).kind, 'plan');
+}));
+
+test('phone alerts: nothing goes out for an answered question or a permission', () => withAlerts(async s => {
+  await s.api('POST', { action: 'add', subscription: device().subscription });
+  await start(s, 'fast');
+  await s.ask('fast');
+  await answered(s, 'fast');
+  await start(s, 'perm');
+  await permission(s, 'perm');
+  // Answered while a sub-agent's permission is still open: the permission stays, the question is over.
+  await start(s, 'under');
+  await s.ask('under');
+  await permission(s, 'under');
+  await answered(s, 'under');
+  // The same with a question the server only heard about, with no card.
+  await start(s, 'bare');
+  await s.post({ sid: 'bare', kind: 'waiting', text: 'Claude needs your permission to use AskUserQuestion' });
+  await permission(s, 'bare');
+  await answered(s, 'bare');
+  await start(s, 'ended');
+  await s.ask('ended');
+  await s.post({ sid: 'ended', kind: 'session_end' });
+  await s.after(31e3);
+  await s.after(60e3);
+  assert.equal(s.sent.length, 0);
+}));
+
+test('phone alerts: a question closed with Esc, or answered on the page, is over at once; the next one alerts', () => withAlerts(async s => {
+  await s.api('POST', { action: 'add', subscription: device().subscription });
+  await start(s, 'esc');
+  const q = await s.ask('esc');
+  assert.equal(await s.state('esc'), 'question');
+  await q.esc();
+  assert.equal(await s.state('esc'), 'turn');
+  await start(s, 'page');
+  assert.equal((await s.reply((await s.ask('page')).id, { kind: 'answer', picks: [{ options: [0] }] })).status, 200);
+  assert.equal(await s.state('page'), 'turn'); // the tool's own event is late
+  await s.after(31e3);
+  assert.equal(s.sent.length, 0);
+  await s.ask('esc');
+  assert.equal(await s.state('esc'), 'question');
+  await s.after(31e3);
+  assert.equal(s.sent.length, 1);
+}));
+
+test('phone alerts: a question handed to the terminal, and a permission left when a question closes, still need you', () => withAlerts(async s => {
+  await s.api('POST', { action: 'add', subscription: device().subscription });
+  await start(s, 'term');
+  assert.equal((await s.reply((await s.ask('term')).id, { kind: 'released' })).status, 200);
+  assert.equal(await s.state('term'), 'question');
+  await start(s, 'perm');
+  const q = await s.ask('perm');
+  await permission(s, 'perm');
+  await q.esc();
+  assert.equal(await s.state('perm'), 'permission');
+  await s.after(31e3);
+  assert.equal(s.sent.length, 1, 'only the one in the terminal');
+}));
+
+test('phone alerts: a project name cannot hide characters', () => withAlerts(async s => {
+  const phone = device();
+  await s.api('POST', { action: 'add', subscription: phone.subscription });
+  await s.post({ sid: 'bidi', kind: 'session_start', cwd: '/home/me/por\u202etal' });
+  await s.ask('bidi');
+  await s.after(31e3);
+  assert.equal(phone.read(s.sent[0].body).project, Core.visible('por\u202etal'));
+}));
+
+test('phone alerts: a hook that asks again before the saved sessions are loaded does not alert twice', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-alerts-')), slow = path.join(dir, 'slow.js');
+  // Loading reaches no session: only the hook's own request brings it in.
+  fs.writeFileSync(slow, `const S = require(${JSON.stringify(path.join(path.dirname(SERVER), 'sessions.js'))}), c = S.create; S.create = o => Object.assign(c(o), { loadAll() {} });`);
+  try {
+    const one = await alertServer(dir);
+    try {
+      await one.api('POST', { action: 'add', subscription: device().subscription });
+      await start(one, 'again');
+      await one.ask('again');
+      await one.after(31e3);
+      assert.equal(one.sent.length, 1);
+      await until(() => /asked you a question/.test(fs.readFileSync(path.join(dir, 'sessions', 'again.json'), 'utf8')));
+    } finally { await one.stop(); }
+    const two = await alertServer(dir, ['-r', slow]);
+    try {
+      await two.ask('again');
+      await two.after(31e3);
+      assert.equal(two.sent.length, 0);
+    } finally { await two.stop(); }
+  } finally { rmDir(dir); }
+});
+
+test('phone alerts: a permission on top of a question without a card leaves its one alert alone', () => withAlerts(async s => {
+  const phone = device(), asks = { sid: 'bare', kind: 'waiting', text: 'Claude needs your permission to use AskUserQuestion' };
+  await s.api('POST', { action: 'add', subscription: phone.subscription });
+  await start(s, 'bare');
+  await s.post(asks);
+  await permission(s, 'bare');
+  await s.after(31e3);
+  assert.deepEqual(s.sent.map(m => phone.read(m.body).kind), ['question']);
+  await s.post(asks); // announced again, with a newer time
+  await s.after(31e3);
+  assert.equal(s.sent.length, 1);
+}));
+
+test('phone alerts: a restarted server announces a wait that is still open, and never twice', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-alerts-')), phone = device();
+  const once = async fn => { const s = await alertServer(dir); try { await fn(s); } finally { await s.stop(); } };
+  try {
+    await once(async s => {
+      await s.api('POST', { action: 'add', subscription: phone.subscription });
+      await start(s, 'open');
+      await s.post({ sid: 'open', kind: 'waiting', text: 'Claude wants you to review a plan' });
+      await until(() => /review a plan/.test(fs.readFileSync(path.join(dir, 'sessions', 'open.json'), 'utf8')));
+      assert.equal(s.sent.length, 0);
+    });
+    await once(async s => { // no event reaches this one
+      for (let i = 0; i < 100 && !s.sent.length; i++) await s.after(1e3);
+      assert.deepEqual(s.sent.map(m => phone.read(m.body).kind), ['plan']);
+    });
+    await once(async s => { await sleep(300); await s.after(60e3); assert.equal(s.sent.length, 0); });
+  } finally { rmDir(dir); }
+});
+
+test('phone alerts: a page can add, test and remove a device, and is told what went wrong in plain words', () => withAlerts(async s => {
+  const a = device(), b = device(), first = await s.api('GET');
+  assert.deepEqual([first.status, first.enabled, first.devices, Buffer.from(first.publicKey, 'base64url').length], [200, true, 0, 65]);
+  await s.api('POST', { action: 'add', subscription: a.subscription });
+  assert.equal((await s.api('POST', { action: 'add', subscription: b.subscription })).devices, 2);
+  assert.deepEqual(await s.api('POST', { action: 'test', subscription: a.subscription }), { status: 200, ok: true, devices: 2 });
+  assert.equal(a.read(s.sent[0].body).kind, 'test');
+  assert.deepEqual(await s.api('POST', { action: 'check', subscription: a.subscription }), { status: 200, ok: true, devices: 2, on: true, wrongKey: false });
+  assert.equal((await s.api('POST', { action: 'check', subscription: device().subscription })).on, false);
+  assert.deepEqual(await s.api('POST', { action: 'remove', subscription: a.subscription }), { status: 200, ok: true, devices: 1 });
+  assert.deepEqual(await s.api('POST', { action: 'removeAll' }), { status: 200, ok: true, devices: 0 });
+  assert.equal((await s.api('GET')).publicKey, first.publicKey);
+  for (const body of [{ action: 'test', subscription: a.subscription }, { action: 'check' }, { action: 'add' }, { action: 'add', subscription: { endpoint: 'https://evil.example/x', keys: a.subscription.keys } },
+    { action: 'remove' }, { action: 'test', subscription: { endpoint: 5 } }, { action: 'constructor' }, {}, [], 5]) {
+    const r = await s.api('POST', body);
+    assert.deepEqual([r.ok, typeof r.error], [false, 'string'], JSON.stringify(body));
+    assert.ok(r.status >= 400, JSON.stringify(body));
+    assert.doesNotMatch(r.error, /undefined|null|function/, r.error);
+  }
+  await s.api('POST', { action: 'add', subscription: a.subscription });
+  await s.tell({ answer: 410 });
+  const gone = await s.api('POST', { action: 'test', subscription: a.subscription });
+  assert.deepEqual([gone.status, gone.ok, gone.devices], [502, false, 0]);
+}));
+
+test('phone alerts: a push.json that cannot be read is an answer, not a crash', () => withAlerts(async s => {
+  for (const [method, body] of [['GET'], ['POST', { action: 'remove', subscription: device().subscription }], ['POST', { action: 'removeAll' }], ['POST', { action: 'add', subscription: device().subscription }]]) {
+    const r = await s.api(method, body);
+    assert.ok(r.status >= 400 && r.ok === false, method);
+    assert.doesNotMatch(r.error, /E[A-Z]{4,}|[\\/]/, 'no code and no path');
+  }
+  await start(s, 'on');
+  await s.ask('on');
+  await s.after(31e3);
+  assert.equal(JSON.parse((await answered(s, 'on')).body).ok, true);
+}, dir => fs.mkdirSync(path.join(dir, 'push.json'))));
+
+test('phone alerts: a push that never answers, or fails, delays no hook and no page', () => withAlerts(async s => {
+  await s.api('POST', { action: 'add', subscription: device().subscription });
+  for (const answer of ['hang', 'fail', 500]) {
+    const before = s.sent.length, sid = 'w' + answer;
+    await s.tell({ answer });
+    await start(s, sid);
+    await s.ask(sid);
+    await s.after(31e3);
+    assert.ok(s.sent.length > before, 'an alert is on its way');
+    const from = Date.now();
+    assert.equal(JSON.parse((await answered(s, sid)).body).ok, true);
+    assert.equal((await req('GET', '/', null, {}, s.port)).status, 200);
+    assert.ok(Date.now() - from < 2000, answer + ' took ' + (Date.now() - from) + ' ms');
+  }
+}));
+
+test('phone alerts: "push": false says so, watches nothing and makes no file', () => withAlerts(async (s, dir) => {
+  assert.deepEqual(await s.api('GET'), { status: 200, enabled: false, publicKey: '', devices: 0 });
+  for (const action of ['add', 'test', 'remove', 'removeAll']) {
+    const r = await s.api('POST', { action, subscription: device().subscription });
+    assert.deepEqual([r.status, r.ok, r.enabled], [409, false, false], action);
+  }
+  await start(s, 'off');
+  await s.ask('off');
+  await s.after(31e3);
+  assert.equal(s.sent.length, 0);
+  assert.equal(fs.existsSync(path.join(dir, 'push.json')), false);
+}, dir => fs.writeFileSync(path.join(dir, 'config.json'), '{"push":false}')));
+
+test('phone alerts: a second server that loses the port leaves push.json alone', () => withAlerts(async (s, dir) => {
+  await s.api('POST', { action: 'add', subscription: device().subscription });
+  const file = path.join(dir, 'push.json'), before = fs.readFileSync(file, 'utf8');
+  fs.unlinkSync(path.join(dir, 'token')); // so the second one makes up its own token, which would drop every device
+  const late = spawn(process.execPath, [SERVER], { env: { ...env, COCKPIT_PORT: String(s.port), COCKPIT_DIR: dir }, stdio: 'ignore' });
+  assert.equal(await new Promise(r => late.on('exit', r)), 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+}));
+
+test('the worker, the manifest and the icon are served', async () => {
+  const sw = await req('GET', '/sw.js');
+  assert.equal(sw.status, 200);
+  assert.match(sw.headers['content-type'], /^text\/javascript/);
+  assert.equal(sw.headers['cache-control'], 'no-cache');
+  const m = await req('GET', '/manifest.webmanifest'), j = JSON.parse(m.body);
+  assert.equal(m.headers['content-type'], 'application/manifest+json');
+  assert.deepEqual([j.id, j.start_url, j.scope, j.display], ['/', '/', '/', 'standalone']);
+  assert.deepEqual(j.icons.map(i => [i.src, i.sizes, i.type]), [['/icon-180.png', '180x180', 'image/png']]);
+  assert.equal((await req('GET', '/icon-180.png')).headers['content-type'], 'image/png');
+  const png = fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'icon-180.png'));
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20), png[25]], [180, 180, 2]); // colour type 2: no alpha
 });

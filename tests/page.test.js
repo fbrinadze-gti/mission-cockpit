@@ -211,16 +211,18 @@ test('an empty Flight Plan explains what will appear, outside demo and replay (#
   assert.match(html, /demo \? '<div class="empty"><b>No tasks yet<\/b>Waiting for Claude/);
 });
 
-test('desktop notifications are opt-in, guarded and ask only from the bell (#60)', () => {
-  assert.match(html, /id="notify-btn"[^>]*aria-label=/);
+test('desktop notifications are opt-in and guarded; permission is asked only by the Alerts panel (#60)', () => {
+  const alerts = fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'alerts.js'), 'utf8');
+  assert.match(html, /id="notify-btn"[^>]*>Alerts</);
   assert.match(html, /cockpit-notify/);
   assert.match(html, /Core\.alertsFor\(/);
   assert.equal((html.match(/new Notification\(/g) || []).length, 1);
-  assert.equal((html.match(/requestPermission\(/g) || []).length, 1);
+  assert.equal((html.match(/requestPermission\(/g) || []).length, 0);
   assert.ok(/typeof Notification/.test(html.slice(html.indexOf('function notifyNew'), html.indexOf('new Notification('))), 'new Notification( sits behind a typeof guard');
-  const click = /\$\('notify-btn'\)\.addEventListener\('click', function \(\) \{[\s\S]*?\n\}\);/.exec(html);
-  assert.ok(click && /requestPermission\(/.test(click[0]), 'requestPermission is called from the bell click handler');
-  assert.match(html, /blocked by the browser/);
+  // Both calls sit in a function that only a button's click runs; alerts.test.js checks it by clicking.
+  assert.equal((alerts.match(/requestPermission\(/g) || []).length, 2);
+  for (const fn of ['desktop', 'turnOn']) assert.match(new RegExp('function ' + fn + '\\(\\) \\{[\\s\\S]*?\\n  \\}').exec(alerts)[0], /requestPermission\(/);
+  assert.match(alerts, /blocked by the browser/);
   assert.match(html, /document\.hidden \|\| !document\.hasFocus\(\)/);
 });
 
@@ -271,3 +273,60 @@ test('#96: finished missions collapse into one native menu; a tab click ignores 
   assert.match(html, /\$\('missions'\)\.addEventListener\('change'/);
   assert.match(html, /closest\('button\.tab'\)/);
 });
+
+/* ---------- v1.14.0: a page without a key takes a pasted link ---------- */
+{
+  const { openPage } = require('./fixtures/dom');
+  const K = '0123456789abcdef'.repeat(4);
+  const noKey = () => {
+    const p = openPage({ key: null, protocol: 'https:', hostname: 'box.tail1.ts.net' });
+    p.reloads = 0; p.win.location.reload = () => { p.reloads++; };
+    p.give = text => { p.$('paste').value = text; p.$('paste-go').click(); };
+    return p;
+  };
+
+  test('a page without a key has a field for the link, and no form that could send it', () => {
+    const p = noKey(), box = p.$('paste');
+    assert.match(p.$('notice').innerHTML, /This tab has no key/);
+    assert.equal(box.getAttribute('spellcheck'), 'false');
+    assert.equal(box.getAttribute('autocomplete'), 'off');
+    assert.ok(box.getAttribute('aria-label'));
+    assert.doesNotMatch(p.$('notice').innerHTML, /<form/);
+  });
+
+  test('the hint names /cockpit phone, and a refused key says so', () => {
+    assert.match(noKey().$('notice').innerHTML, /with \/cockpit\..*\/cockpit phone/);
+    const p = openPage({ path: '/s/abc' });
+    p.win.fetch = () => ({ then: fn => { fn({ status: 403 }); return { catch() {} }; } });
+    p.stream.readyState = 2; p.stream.onerror();
+    const said = p.$('notice').innerHTML;
+    assert.match(said, /The cockpit no longer accepts this page's key\. Open it again from Claude Code with \/cockpit\. For a phone, get a new link with \/cockpit phone\./);
+    assert.doesNotMatch(said, /has no key/);
+    assert.ok(p.$('paste'), 'the field is still there');
+  });
+
+  test('a pasted link leaves only its key behind, and is sent nowhere', () => {
+    for (const enter of [false, true]) {
+      const p = noKey(), text = '  Open https://box.tail1.ts.net/#k=' + K + '  secret-words ';
+      p.$('paste').value = text;
+      if (enter) p.$('paste').emit('keydown', { key: 'Enter' }); else p.$('paste-go').click();
+      assert.equal(p.store['cockpit-key'], K);
+      assert.equal(p.reloads, 1);
+      assert.equal(p.$('paste').value, '');
+      assert.deepEqual(p.calls, []);
+      assert.ok(!JSON.stringify(p.store).includes('secret-words'));
+    }
+  });
+
+  test('text without a 64-character hex key is refused and not repeated', () => {
+    for (const bad of ['', 'hello', 'https://box.tail1.ts.net/#k=abc', '#k=' + K + 'f', '#k=' + 'g'.repeat(64), K]) {
+      const p = noKey();
+      p.give(bad);
+      assert.equal(p.store['cockpit-key'], undefined, bad);
+      assert.equal(p.reloads, 0, bad);
+      assert.deepEqual(p.calls, [], bad);
+      assert.match(p.$('paste-say').textContent, /no key/i, bad);
+      if (bad) assert.ok(!p.$('notice').innerHTML.includes(bad), bad);
+    }
+  });
+}

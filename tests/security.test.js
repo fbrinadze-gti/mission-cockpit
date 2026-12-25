@@ -325,6 +325,38 @@ test(`local cockpit /api/event: 500 seeded random events with the right token (s
   }
 });
 
+test('phone alerts: only the sending key, from our own page, gets to /api/push, and only a push service we know is saved', async () => {
+  const dir = tmp(), port = require('./fixtures/port.js')(), end = require('./fixtures/end.js');
+  const child = spawn(process.execPath, [SERVER], { env: { ...process.env, COCKPIT_PORT: String(port), COCKPIT_DIR: dir, COCKPIT_NO_BROWSER: '1' }, stdio: 'ignore' });
+  try {
+    for (let i = 0; i < 160 && !fs.existsSync(path.join(dir, 'token')); i++) await sleep(50);
+    const token = fs.readFileSync(path.join(dir, 'token'), 'utf8'), page = hex(token, 'page'), send = hex(token, 'send');
+    const call = (method, headers, body = '', p = '/api/push') => httpReq(port, { method, path: p, body, headers: { ...headers, 'content-length': Buffer.byteLength(body) } });
+    for (const method of ['GET', 'POST']) {
+      for (const [what, h] of Object.entries({ 'no key': {}, 'the page key': { 'x-cockpit': page }, 'the page key as the sending key': { 'x-cockpit-send': page }, 'the token': { 'x-cockpit': token },
+        'the token as the sending key': { 'x-cockpit-send': token }, 'a foreign origin': { 'x-cockpit-send': send, origin: 'https://evil.example' }, 'a null origin': { 'x-cockpit-send': send, origin: 'null' } })) {
+        const r = await call(method, h, method === 'POST' ? '{"action":"removeAll"}' : '');
+        assert.equal(r.code, 403, method + ' with ' + what);
+        assert.equal(r.body, '{"ok":false}');
+      }
+      for (const k of [page, send]) assert.equal((await call(method, {}, '', '/api/push?k=' + k)).code, 403, method + ' with a key in the address');
+    }
+    assert.equal(fs.existsSync(path.join(dir, 'push.json')), false, 'a refused request makes no file');
+    const ok = { 'x-cockpit-send': send, origin: 'http://127.0.0.1:' + port };
+    assert.equal((await call('GET', ok)).code, 200);
+    const ecdh = crypto.createECDH('prime256v1'), keys = { p256dh: ecdh.generateKeys('base64url'), auth: crypto.randomBytes(16).toString('base64url') };
+    for (const endpoint of ['http://127.0.0.1:' + port + '/api/shutdown', 'https://169.254.169.254/', 'https://web.push.apple.com.evil.example/x', 'https://web.push.apple.com:8443/x', 'file:///etc/passwd']) {
+      const r = await call('POST', ok, JSON.stringify({ action: 'add', subscription: { endpoint, keys } }));
+      assert.equal(r.code, 400, endpoint);
+      assert.equal(JSON.parse(r.body).ok, false);
+    }
+    await assert.rejects(call('POST', ok, JSON.stringify({ action: 'add', pad: 'x'.repeat(300 * 1024) })), 'a body over the limit is cut off');
+    const now = (await call('GET', ok)).body;
+    assert.equal(JSON.parse(now).devices, 0);
+    assert.ok(!now.includes(JSON.parse(fs.readFileSync(path.join(dir, 'push.json'), 'utf8')).key), 'the private key stays here');
+  } finally { await end(child, dir); }
+});
+
 test('review: SECURITY.md no longer names the removed budget route (#72)', () => {
   const fs = require('fs'), path = require('path');
   const doc = fs.readFileSync(path.join(__dirname, '..', 'SECURITY.md'), 'utf8');

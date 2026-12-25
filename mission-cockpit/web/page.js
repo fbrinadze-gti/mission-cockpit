@@ -394,9 +394,9 @@ function renderRows(m, t) {
   keys.forEach(function (k) {
     var el = (rowEls[k] || (rowEls[k] = newRow(k))).el;
     if (el === at) { at = el.nextSibling; return; }
-    var sc = el.contains(slotEl) && slotEl.querySelector('.rp-card:not([hidden]) .rp-scroll'), top = sc ? sc.scrollTop : 0;
+    var scroll = keepScroll();
     box.insertBefore(el, at);
-    if (top) sc.scrollTop = top; // moving an element resets its scroll
+    scroll();
   });
   if (rowEls.fold) {
     drawRow('fold', 'none', inFold.length + ' done', inFold.map(function (k) { return '#' + st.tasks[k].id; }).join(', '), !!userOpen.fold, function () { return ''; });
@@ -441,14 +441,20 @@ if (typeof ResizeObserver !== 'undefined') new ResizeObserver(function () { dirt
 // One element, outside everything drawn from a string. replySlot(key) puts it under that task's row and returns
 // it; null, or a task with no row on screen (another mission, AGENTS, ALL SESSIONS), puts it under the header.
 var slotKey = null, slotEl = $('reply-slot'), slotHome = $('slot-home');
+// Moving an element resets its scroll: call this before, and what it returns after.
+function keepScroll() {
+  var sc = slotEl.querySelector('.rp-card:not([hidden]) .rp-scroll'), top = sc ? sc.scrollTop : 0;
+  return function () { if (top) sc.scrollTop = top; };
+}
 function replySlot(key) { slotKey = key; placeSlot(); return slotEl; }
 function placeSlot() {
   var row = slotKey != null && view === 'tasks' && feedView !== 'changes' && !hangarMode && rowEls[slotKey], to = row ? row.el : slotHome;
   if (slotEl.parentNode === to) return;
   // Moving an element takes the focus out of it: put it back, with the cursor where it was.
-  var a = document.activeElement, had = a && slotEl.contains(a), from = null, upto = null;
+  var a = document.activeElement, had = a && slotEl.contains(a), from = null, upto = null, scroll = keepScroll();
   if (had) try { from = a.selectionStart; upto = a.selectionEnd; } catch (e) {} // not every input has a cursor
   to.insertBefore(slotEl, row ? row.body : null); // above the task's story, so a question is on the first screen
+  scroll();
   if (!had) return;
   a.focus({ preventScroll: true });
   if (from != null && a.setSelectionRange) a.setSelectionRange(from, upto);
@@ -497,6 +503,11 @@ $('changes-go').addEventListener('click', function () {
 // Something for Claude that has not been sent: this page then never leaves by itself.
 // all: also what waits in the sessions this page showed before.
 function unsent(all) { return CockpitReply.hasDraft(all) || CockpitReview.hasDraft($('changes'), all ? undefined : shownSid()); }
+
+// The Changes button says when this session has comments that were not sent.
+function markChanges() {
+  put(document.querySelector('[data-feed="changes"]'), 'Changes' + (CockpitReview.hasDraft($('changes'), shownSid()) ? '<span aria-hidden="true"> •</span><span class="sr">, unsent comments</span>' : ''));
+}
 
 function hasTask() { return st.order.some(function (k) { return !st.tasks[k].deleted; }); }
 // Where "Show me" leads on the turns: the newest turn's last line about waiting.
@@ -812,6 +823,7 @@ var wasPaired = null, wasAsked = null;
 setInterval(function () {
   drawList();
   if (hangarMode) return;
+  markChanges();
   renderClock();
   // Pairing and cards change with no event of the session's own.
   var p = CockpitReply.paired(), ask = CockpitReply.showing(), el = ask && ask.el;
@@ -894,7 +906,7 @@ function visit(url) {
 }
 // Leaving was agreed to: this holds for what was typed by then.
 ['input', 'change'].forEach(function (type) { document.addEventListener(type, function () { leaving = false; }); });
-window.addEventListener('beforeunload', function (e) { if (holds()) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', function (e) { if (demo !== true && unsent(true)) { e.preventDefault(); e.returnValue = ''; } }); // a kept answer would go with the tab
 document.addEventListener('click', function (e) {
   var a = e.target.closest && e.target.closest('a'), to = a && a.getAttribute('href') || '';
   if (!/^\/(s\/|$)/.test(to) || demo === true || !key || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
@@ -958,6 +970,11 @@ function openSession(id, popped) {
   if (hangarMode) hangar(); else connectSession(id);
   CockpitReply.moved();
   drawList(); renderNotice();
+  if (visits > 1) $('live').textContent = 'Opened ' + (hangarMode ? 'all sessions' : nameOf(id));
+}
+function nameOf(id) {
+  var s = (hangarList || []).filter(function (x) { return x.id === id; })[0];
+  return Core.visible(s && s.label || 'a session');
 }
 // Everything that belongs to one session. Text that was not sent stays with reply.js and review.js, by session.
 function forgetSession() {
@@ -965,14 +982,15 @@ function forgetSession() {
   demo = false; truth = null; recorded = []; $('demo').style.display = 'none';
   st = Core.createState(coreOpts); sel = null; lastSch = null; shownStatus = ''; wasAsked = null;
   hover = null; lit = false; unpin();
-  slotKey = null; if (slotEl.parentNode !== slotHome) slotHome.appendChild(slotEl);
+  slotKey = null; placeSlot();
   Object.keys(rowEls).forEach(function (k) { rowEls[k].el.remove(); });
+  $('turns').hidden = true; $('turns-note').textContent = ''; $('turns-list').textContent = ''; // the note itself stays with reply.js
   rowEls = {}; userOpen = {}; saidWords = null; $('live').textContent = '';
   order = { m: 0, keys: [], folded: {} }; homed = null; atRows = false;
   changesData = null; changesBusy = false; CockpitReview.leave($('changes'));
-  feedView = lastFeed; showFeed(); logSig = '';
+  feedView = lastFeed; showFeed(); logSig = ''; markChanges();
   $('eta-lbl').textContent = 'Expected finish'; put($('eta'), '—'); $('eta').title = '';
-  alertsSeen = {}; hiddenAt = null; hideSince();
+  hiddenAt = null; hideSince(); // seedAlerts starts alertsSeen afresh when the session's events arrive
   offer = null; leaveTo = leaveFrom = null;
   var em = $('gantt-wrap').querySelector('.empty'), lift = $('liftoff');
   if (em) em.remove();

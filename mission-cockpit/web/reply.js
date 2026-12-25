@@ -179,7 +179,7 @@
   function setClosed(v, text) {
     var had = focusIn(v.actions);
     setText(v.more, '');
-    v.closed = !!text; v.closedAt = now();
+    v.fail = ''; v.closed = !!text; v.closedAt = now();
     setText(v.badge, text || '');
     setHidden(v.badge, !text); setHidden(v.actions, !!text); setHidden(v.after, !text);
     v.inputs.forEach(function (i) { if (i.type === 'radio' || i.type === 'checkbox') i.disabled = !!text; else i.readOnly = !!text; });
@@ -188,6 +188,8 @@
     say(text || 'Claude is asking this again', true);
   }
   function keeps(v) { return v.dirty() && !v.done; }
+  // Not to be dropped while its session is away: something typed, on its way, or a failure nobody has read yet.
+  function waits(v) { return keeps(v) || v.busy || !!v.fail; }
   function waitingAfter(v) { return ordered().filter(function (id) { return id !== v.card.id && !views[id].closed; })[0]; }
 
   // Bring the page in line with what the server last said. Cheap when nothing changed: it runs every second.
@@ -226,10 +228,14 @@
     // Otherwise the shown card changes only when the user moves on, whatever arrives.
     if (!v) { cur = ids[0] || null; v = views[cur]; if (v) arm(); }
     each(views, function (x) {
-      if (!here(x)) return x.root.remove();
+      if (!here(x)) {
+        if (x.root.parentNode && x.scroll) x.top = x.scroll.scrollTop;
+        return x.root.remove();
+      }
       if (!x.root.parentNode) holder.appendChild(x.root);
       setHidden(x.root, x !== v);
     });
+    if (v && v.top) { v.scroll.scrollTop = v.top; v.top = 0; } // back where the reader left it
     setHidden(nav, ids.length < 2);
     setText(count, (ids.indexOf(cur) + 1) + ' of ' + ids.length);
     if (ids.length > waitingN && ids.length > 1 && !v.closed && sayUntil !== Infinity) say(ids.length + ' waiting for you', true);
@@ -272,7 +278,7 @@
   function moved() {
     demoOn = false; cur = null; asking = null; waitingN = 0; lostNote = false; sayUntil = 0; status.textContent = '';
     each(views, function (v) {
-      if (v.demo || (!here(v) && !v.busy && !keeps(v))) return drop(v);
+      if (v.demo || (!here(v) && !waits(v) && !v.top && !(v.scroll && v.scroll.scrollTop))) return drop(v); // a plan half read keeps its place
       v.placed = false; v.place = null;
     });
     arm(); sync();
@@ -312,7 +318,7 @@
     });
   }
   function card(c, demo) {
-    var v = { card: c, demo: demo || null, busy: false, closed: false, tried: false, fail: '', done: false, closedAt: 0, placed: false, place: null, inputs: [], dirty: null, scroll: null };
+    var v = { card: c, demo: demo || null, busy: false, closed: false, tried: false, fail: '', done: false, closedAt: 0, placed: false, place: null, inputs: [], dirty: null, scroll: null, top: 0 };
     v.badge = h('p', 'rp-badge'); v.badge.hidden = true; v.badge.tabIndex = -1;
     v.dismiss = button('Dismiss', '', function () { drop(v); show(); });
     v.next = button('Next question', 'rp-main', function () { var id = waitingAfter(v); if (!keeps(v)) drop(v); goTo(id); });
@@ -730,7 +736,7 @@
   // From then on this page neither asks the server for cards nor offers pairing. A plan card may carry `versions`.
   function demo(c, onAnswer) {
     demoOn = true; pair = null;
-    each(views, function (v) { if (v.demo || !keeps(v)) drop(v); }); // what is not sent waits for the live page
+    each(views, function (v) { if (v.demo || !waits(v)) drop(v); }); // what is not sent waits for the live page
     if (c) views[c.id] = card(c, onAnswer || function () {});
     show();
   }

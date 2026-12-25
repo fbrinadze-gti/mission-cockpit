@@ -53,10 +53,10 @@ const where = p => p.win.location.pathname;
 const said = p => ['mission-name', 'project', 'missions', 'gantt-wrap', 'agents', 'crew-btn', 'log', 'changes', 'waiting-text', 'reply-slot', 'tip', 'since', 'notice', 'live'].map(i => p.$(i).textContent).join('\n');
 async function arrive(p) {
   const m = /\/api\/s\/([^/]+)\/stream/.exec(now(p).url);
-  if (m) now(p).init({ events: events(decodeURIComponent(m[1])) }); else now(p).onopen();
+  if (m) now(p).init({ events: (p.ev || {})[m[1]] || events(decodeURIComponent(m[1])) }); else now(p).onopen();
   now(p).emit('sessions', p.list); await settle(p);
 }
-async function open({ path = '/s/a', list = LIST, cards = [], server = {}, ...o } = {}) {
+async function open({ path = '/s/a', list = LIST, cards = [], server = {}, ev, ...o } = {}) {
   const s = { cards, notes: {}, reply: [200, { ok: true }], ...server };
   const api = (url, opt) => {
     if ((opt.headers || {})['x-cockpit-send'] !== KEY) return [403, null];
@@ -65,7 +65,7 @@ async function open({ path = '/s/a', list = LIST, cards = [], server = {}, ...o 
     return url === '/api/replies' ? [200, { cards: s.cards, notes: s.notes }] : url === '/api/reply' ? s.reply : url === '/api/note' ? [200, { ok: true, id: 'n' }] : [200, []];
   };
   const p = openPage({ path, api, store: { 'cockpit-send': KEY }, ...o });
-  p.server = s; p.list = list; await arrive(p);
+  p.server = s; p.list = list; p.ev = ev; await arrive(p);
   return p;
 }
 const diff = sid => ({ files: [{ file: 'src/' + sid + '.ts', status: 'modified', hunks: [{ header: '@@ -1,1 +1,1 @@', oldStart: 1, newStart: 1, lines: ['-old', '+new'] }] }],
@@ -81,11 +81,13 @@ test('a click on a session with an unsent answer asks first', async () => {
   assert.match(p.$('notice').textContent, ASK); assert.equal(where(p), '/s/a'); assert.equal(p.streams.length, 1);
   button(p.$('notice'), 'Stay here').click(); assert.equal(answerBox(p).value, 'mine');
   click(p, link(p, 'c')); button(p.$('notice'), 'Leave').click(); await arrive(p);
-  assert.equal(where(p), '/s/c'); assert.equal(p.emitWin('beforeunload'), false);
+  assert.equal(where(p), '/s/c'); assert.equal(p.emitWin('beforeunload'), true, 'a reload here would lose it');
   assert.doesNotMatch(p.$('reply-slot').textContent, /Where in a/);
   click(p, link(p, 'd')); await arrive(p); assert.equal(where(p), '/s/d', 'nothing of its own is unsent, so it does not ask');
   click(p, link(p, 'a')); await arrive(p);
   assert.equal(answerBox(p).value, 'mine', 'the answer waited for its session');
+  type(answerBox(p), ''); const other = p.$('reply-slot').querySelectorAll('input').pop(); other.checked = false; other.emit('change');
+  assert.equal(p.emitWin('beforeunload'), false, 'cleared');
 });
 
 test('an unsent note and comment wait for their own session, and are never sent to another', async () => {
@@ -102,7 +104,7 @@ test('an unsent note and comment wait for their own session, and are never sent 
   assert.match(c.textContent, /src\/b\.ts/); assert.doesNotMatch(c.textContent, /why\?|src\/a/);
   await leave('a');
   assert.equal(row().querySelector('textarea').value, 'half a note', 'its row is open, so it is in sight');
-  p.doc.querySelector('[data-feed="changes"]').click(); await settle(p);
+  p.doc.querySelector('[data-feed="changes"]').click(); p.tick(); await settle(p); // drawn once while it is still reading
   assert.match(c.textContent, /why\?/);
   assert.ok(!p.calls.some(x => x.url === '/api/note'));
 });
@@ -110,7 +112,7 @@ test('an unsent note and comment wait for their own session, and are never sent 
 test('changes that were asked for in one session never show in the next', async () => {
   const p = await open(); let answer; const late = new Promise(r => { answer = r; });
   p.win.CockpitReply.getChanges = sid => (sid === 'a' ? late : Promise.resolve({ status: 200, json: () => Promise.resolve(diff(sid)) }));
-  p.doc.querySelector('[data-feed="changes"]').click(); p.tick();
+  p.doc.querySelector('[data-feed="changes"]').click(); await settle(p); // the request is on its way
   click(p, link(p, 'b')); await arrive(p);
   p.doc.querySelector('[data-feed="changes"]').click(); await settle(p); assert.match(p.$('changes').textContent, /src\/b\.ts/);
   answer({ status: 200, json: () => Promise.resolve(diff('a')) }); await settle(p);
@@ -151,13 +153,21 @@ test('switching sessions 20 times leaves one open stream and shows nothing from 
     assert.doesNotMatch(said(p), new RegExp(`(of|in|Prompt) ${from}\\b`), 'before the new one has answered');
     await arrive(p);
     assert.match(said(p), new RegExp('Task of ' + to)); assert.doesNotMatch(said(p), new RegExp(`(of|in|Prompt) [^${to}]\\b`));
-    assert.equal(p.$('tip').style.display, 'none'); assert.equal(p.$('live').textContent, '');
+    assert.equal(p.$('tip').style.display, 'none'); assert.equal(p.$('live').textContent, 'Opened Session ' + to);
     assert.equal(link(p, to).getAttribute('aria-current'), 'page'); assert.equal(link(p, from).getAttribute('aria-current'), null);
   }
   assert.equal(p.streams.length, 21);
 });
 
+const fin = [{ kind: 'task_update', id: '1', status: 'completed' }, { kind: 'task_update', id: '2', status: 'completed' }];
+const two = name => events(name, [...fin, { kind: 'prompt', text: 'More for ' + name }, { kind: 'task_create', id: '3', subject: 'Third of ' + name }]);
 test('opened rows and the picked mission do not carry over', async () => {
+  const m = await open({ ev: { a: two('a'), b: two('b') } });
+  assert.match(m.$('rows').textContent, /Third of a/);
+  m.$('missions').emit('change', { target: { value: '1' } }); m.tick(); assert.match(m.$('rows').textContent, /Second of a/);
+  press(m, 'j'); await arrive(m);
+  assert.match(m.$('rows').textContent, /Third of b/, 'the latest mission, not the first');
+
   const p = await open(), head = () => p.$('rows').querySelector('[data-key="1:1"]').querySelector('button');
   head().click(); p.tick(); assert.equal(head().getAttribute('aria-expanded'), 'true');
   press(p, 'j'); await arrive(p);
@@ -234,7 +244,159 @@ test('a session with no project and a 300-character name draws, escaped', async 
 test('a redraw keeps focus on the same session and the text in the search field', async () => {
   const p = await open(), a = link(p, 'd'), find = p.$('session-list').querySelector('input');
   a.focus(); now(p).emit('sessions', [S('new', 'question'), S('d', 'question', { view: { holds: 5 } }), ...LIST.slice(0, 3)]);
-  assert.equal(p.doc.activeElement, a); assert.equal(inGroup(p, 'needs')[0], 'd');
+  assert.equal(p.doc.activeElement, a); assert.deepEqual(inGroup(p, 'needs'), ['a', 'b', 'd', 'new'], 'rows hold still under the keyboard');
   type(find, 'session'); find.focus(); now(p).emit('sessions', LIST); p.tick();
   assert.equal(p.doc.activeElement, find); assert.equal(find.value, 'session');
+});
+
+/* ---------- what finishes, or was set up, before the move ---------- */
+const LEAVE = async (p, id) => { click(p, link(p, id)); const yes = button(p.$('notice'), 'Leave'); if (yes) yes.click(); await arrive(p); };
+// Holds one route's answers back until the test gives them.
+const holdBack = (p, url) => { const fetch = p.win.fetch, out = []; p.win.fetch = (u, o) => (u === url ? new Promise(r => { out.push((status, body = {}) => r({ status, ok: status === 200, json: () => Promise.resolve(body) })); }) : fetch(u, o)); return out; };
+const status = p => p.$('reply-slot').querySelector('.rp-status').textContent;
+const missionNote = p => { const r = p.$('rows').querySelector('[data-key="mission"]'); if (r.querySelector('button').getAttribute('aria-expanded') !== 'true') { r.querySelector('button').click(); p.tick(); } return r; };
+const changesBtn = p => p.doc.querySelector('[data-feed="changes"]');
+
+test('leaving again does not ask again, and closing the tab stops asking once the kept answer is sent', async () => {
+  const p = await open({ cards: [Q('a')] }); type(answerBox(p), 'mine');
+  await LEAVE(p, 'c'); click(p, link(p, 'd'));
+  assert.doesNotMatch(p.$('notice').textContent, ASK); await arrive(p); assert.equal(where(p), '/s/d');
+  await LEAVE(p, 'a'); p.advance(1100); p.server.cards = [];
+  button(p.$('reply-slot'), 'Send answer').click(); await settle(p);
+  assert.equal(p.emitWin('beforeunload'), false);
+});
+
+test('a move during a replay stops the recording', async () => {
+  const p = await open(); p.$('replay-btn').click(); p.advance(500);
+  await LEAVE(p, 'b'); p.advance(60e3);
+  assert.match(said(p), /Task of b/); assert.doesNotMatch(said(p), /(of|Prompt) a\b/);
+});
+
+test('alerts: what the next session already shows is not announced, and the last one\u2019s silence nothing', async () => {
+  const at = Date.now(), wait = { kind: 'waiting', text: 'Claude needs your permission to use Bash', t: at };
+  const p = await open({ ev: { a: events('a', [wait]), b: events('b', fin) } }), told = [];
+  p.win.Notification = class { constructor(title) { told.push(title); } }; p.win.Notification.permission = 'granted';
+  p.store['cockpit-notify'] = '1'; p.doc.hidden = true;
+  await LEAVE(p, 'b'); assert.deepEqual(told, [], 'its finished mission is old news');
+  now(p).emit('ev', wait); p.tick(); assert.deepEqual(told, ['Claude needs you'], 'the same moment, another session');
+});
+
+test('"Since you left" does not count from when another session was hidden', async () => {
+  const p = await open(), turn = hidden => { p.doc.hidden = hidden; p.doc.on.visibilitychange.forEach(f => f()); };
+  turn(true); p.advance(61e3); now(p).emit('next', { id: 'b', auto: true }); await arrive(p);
+  now(p).emit('ev', { kind: 'task_update', id: '2', status: 'completed', t: Date.now() + 60e3 }); p.tick(); turn(false);
+  assert.equal(p.$('since').hidden, true);
+});
+
+test('an offered session is not offered again after a move', async () => {
+  const p = await open(); now(p).emit('next', { id: 'x', project: 'acme', label: 'Offered', auto: false });
+  assert.match(p.$('notice').textContent, /Offered/);
+  await LEAVE(p, 'b'); assert.doesNotMatch(p.$('notice').textContent, /Offered/);
+});
+
+test('the reply slot does not stay under a row of the next session', async () => {
+  const p = await open({ cards: [Q('a')] });
+  assert.ok(p.$('rows').contains(p.$('reply-slot')));
+  await LEAVE(p, 'b'); assert.ok(p.$('rows').querySelector('[data-key="1:2"]')); assert.ok(p.$('slot-home').contains(p.$('reply-slot')));
+});
+
+for (const [name, code, words] of [['sent', 200, /queued|picked/i], ['not sent', 500, /Not sent/]]) test('a note that ends up ' + name + ' after the move says nothing in the next session', async () => {
+  const p = await open(), out = holdBack(p, '/api/note'), r = missionNote(p);
+  button(r, 'Write a note to Claude').click(); type(r.querySelector('textarea'), 'Use the new API'); p.advance(1100); button(r, 'Send note').click(); await settle(p);
+  await LEAVE(p, 'b'); out[0](code); await settle(p);
+  assert.equal(status(p), ''); assert.doesNotMatch(p.$('rows').textContent, words);
+  await LEAVE(p, 'a'); if (code !== 200) assert.equal(missionNote(p).querySelector('textarea').value, 'Use the new API');
+});
+test('a note that is picked up after the move is not announced in the next session', async () => {
+  const p = await open(), r = missionNote(p), n = state => ({ a: [{ id: 'n1', task: null, text: 'Hi', state }] });
+  p.server.notes = n('queued'); now(p).emit('replies', {}); await settle(p);
+  await LEAVE(p, 'b'); p.server.notes = n('picked'); now(p).emit('replies', {}); await settle(p);
+  assert.equal(status(p), '');
+});
+
+test('a comment that is sent after the move goes to its own session and shows nothing in the next', async () => {
+  const p = await open(), out = holdBack(p, '/api/note'), c = p.$('changes');
+  changesBtn(p).click(); await settle(p); c.querySelector('.rv-head').click(); c.querySelector('.rv-add').click();
+  type(c.querySelector('textarea'), 'why?'); p.tick();
+  assert.match(changesBtn(p).textContent, /unsent comments/);
+  button(c, 'Add comment').click(); button(c, 'Send 1 comment').click(); await settle(p);
+  click(p, link(p, 'b')); button(p.$('notice'), 'Leave').click();
+  assert.equal(c.textContent, '', 'gone at once'); assert.equal(changesBtn(p).textContent, 'Changes');
+  await arrive(p); changesBtn(p).click(); await settle(p);
+  out[0](200); await settle(p);
+  assert.match(c.textContent, /src\/b\.ts/); assert.doesNotMatch(c.textContent, /Note sent|why\?/);
+  await LEAVE(p, 'a'); assert.equal(changesBtn(p).textContent, 'Changes', 'nothing is left to send');
+});
+
+test('an answer that arrives after the move says nothing in the next session', async () => {
+  const p = await open({ cards: [Q('a')] }), out = holdBack(p, '/api/reply');
+  p.advance(1100); type(answerBox(p), 'mine'); button(p.$('reply-slot'), 'Send answer').click();
+  await LEAVE(p, 'b'); p.server.cards = []; out[0](200, { ok: true }); await settle(p);
+  assert.equal(status(p), ''); assert.equal(p.emitWin('beforeunload'), false);
+});
+
+test('a failed send is still told after two moves, but not once the question has closed', async () => {
+  for (const closed of [false, true]) {
+    const p = await open({ cards: [Q('a')] }), out = holdBack(p, '/api/reply');
+    p.advance(1100); if (closed) type(answerBox(p), 'mine');
+    button(p.$('reply-slot'), closed ? 'Send answer' : 'Answer in the terminal').click();
+    await LEAVE(p, 'b'); out[0](500); await settle(p); await LEAVE(p, 'c');
+    if (closed) { p.server.cards = []; now(p).emit('replies', {}); await settle(p); }
+    await LEAVE(p, 'a');
+    if (closed) { assert.doesNotMatch(status(p), /Not sent/); assert.equal(answerBox(p).value, 'mine'); assert.match(p.$('reply-slot').textContent, /Already answered/); }
+    else assert.match(status(p), /Not sent/);
+  }
+});
+
+for (const comment of [true, false]) test('a plan is where you left it when you come back, ' + (comment ? 'with' : 'without') + ' a comment', async () => {
+  const p = await open({ cards: [{ id: 'p1', sid: 'a', agent: null, tool: 'ExitPlanMode', t: T, plan: '# Plan\n\n1. One' }] });
+  const card = () => p.$('reply-slot').querySelector('.rp-scroll');
+  p.advance(1100); if (comment) { button(p.$('reply-slot'), 'Add a comment').click(); type(answerBox(p), 'hm'); }
+  card().scrollTop = 240; const was = card();
+  await LEAVE(p, 'b'); assert.equal(card(), null); await LEAVE(p, 'c');
+  await LEAVE(p, 'a'); assert.ok(card() === was); assert.ok(p.$('rows').contains(was)); assert.equal(was.scrollTop, 240);
+});
+
+/* ---------- sessions without tasks ---------- */
+test('a half-typed note on a session without tasks waits for it, also from one such session to another', async () => {
+  const chat = n => [{ kind: 'session_start', cwd: '/code/' + n, source: 'startup' }, { kind: 'prompt', text: 'Ask of ' + n }, { kind: 'tool', name: 'Read', summary: n, file: n + '.js' }].map((e, i) => ({ t: T - 5000 + i, ...e }));
+  const p = await open({ ev: { a: chat('a'), b: chat('b') } }), box = () => p.$('turns-note').querySelector('textarea');
+  button(p.$('turns'), 'Write a note to Claude').click(); type(box(), 'half a'); const was = p.$('turns-list').querySelector('section');
+  click(p, link(p, 'b')); button(p.$('notice'), 'Leave').click();
+  assert.equal(p.$('turns').textContent, '', 'empty before b has answered'); p.tick();
+
+  await arrive(p);
+  assert.match(p.$('turns-list').textContent, /Ask of b/); assert.ok(p.$('turns-list').querySelector('section') !== was);
+  assert.equal(box().value, '');
+  p.advance(1); now(p).emit('ev', { kind: 'task_create', id: '1', subject: 'First of b', t: Date.now() }); p.tick();
+  assert.equal(p.$('rows').querySelector('[data-key="mission"] .txt').getAttribute('aria-expanded'), 'false', 'nobody opened it here');
+  await LEAVE(p, 'a'); assert.equal(box().value, 'half a'); assert.match(p.$('turns-list').textContent, /Ask of a/);
+});
+
+/* ---------- rows under the pointer ---------- */
+const W = (id, last, state = 'working') => S(id, state, { last: T - last * 1e3 });
+test('rows keep their order under the pointer; new ones go last, a change of group still moves, and leaving sorts', async () => {
+  const p = await open({ list: [W('a', 1), W('b', 2), W('c', 3)] }), el = p.$('session-list'), put = l => { now(p).emit('sessions', l); p.tick(); };
+  el.emit('pointerenter');
+  put([W('c', 0), W('new', 0), W('b', 1, 'question'), W('a', 5)]);
+  assert.deepEqual([inGroup(p, 'needs'), inGroup(p, 'working')], [['b'], ['a', 'c', 'new']]);
+  el.emit('pointerleave'); assert.deepEqual(inGroup(p, 'working'), ['c', 'new', 'a']);
+});
+test('rows keep their order while the keyboard is on one, but not after a click with the mouse', async () => {
+  const p = await open({ list: [W('a', 1), W('b', 2)] }), el = p.$('session-list'), put = l => { now(p).emit('sessions', l); p.tick(); };
+  link(p, 'a').focus(); put([W('b', 0), W('a', 5)]); assert.deepEqual(inGroup(p, 'working'), ['a', 'b']);
+  p.doc.activeElement = null; p.tick(); assert.deepEqual(inGroup(p, 'working'), ['b', 'a']);
+  el.emit('pointerenter'); link(p, 'a').focus(); el.emit('pointerleave');
+  put([W('a', 0), W('b', 5)]); assert.deepEqual(inGroup(p, 'working'), ['a', 'b'], 'the mouse has gone');
+  link(p, 'a').emit('keydown'); put([W('b', 0), W('a', 5)]); assert.deepEqual(inGroup(p, 'working'), ['a', 'b'], 'a key was pressed there');
+});
+test('a search sorts afresh, also with the pointer over the list', async () => {
+  const p = await open({ list: [W('a', 1), W('b', 2), W('c', 3)] }), el = p.$('session-list'), find = el.querySelector('input');
+  el.emit('pointerenter'); type(find, 'line c'); type(find, ''); assert.deepEqual(inGroup(p, 'working'), ['a', 'b', 'c']);
+});
+
+test('/ where the list is not on screen goes to All sessions first', async () => {
+  const p = await open(), el = p.$('session-list'), find = el.querySelector('input');
+  Object.defineProperty(el, 'offsetParent', { get: () => (where(p) === '/' ? p.doc.body : null) });
+  press(p, '/'); assert.equal(where(p), '/'); assert.ok(p.doc.activeElement === find);
 });

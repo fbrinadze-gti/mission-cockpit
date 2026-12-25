@@ -80,7 +80,9 @@ class El {
   }
   appendChild(n) { return this.insertBefore(n, null); }
   removeChild(n) { n.remove(); return n; }
-  remove() { if (!this.parentNode) return; this.doc.lost(this, true); const s = this.parentNode.nodes; s.splice(s.indexOf(this), 1); this.parentNode = null; }
+  // Out of the page an element loses its scroll. What is not parsed yet never had one.
+  unscroll() { this.scrollTop = 0; if (this.pending == null) this._nodes.forEach(n => { if (n instanceof El) n.unscroll(); }); }
+  remove() { if (!this.parentNode) return; this.unscroll(); this.doc.lost(this, true); const s = this.parentNode.nodes; s.splice(s.indexOf(this), 1); this.parentNode = null; }
   *all() { for (const c of this.children) { yield c; yield* c.all(); } }
   querySelectorAll(sel) { return [...this.all()].filter(e => fits(e, sel)); }
   querySelector(sel) { for (const e of this.all()) if (fits(e, sel)) return e; return null; }

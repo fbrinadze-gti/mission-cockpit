@@ -63,7 +63,7 @@ Environment variables, or `~/.claude/cockpit/config.json` with the same keys in 
 - `COCKPIT_SUMMARY_FOOTER=0` drops the "Tracked with Mission Cockpit" line from PR summaries
 - `config.json` also takes the `loop` thresholds; see `<base>/../../README.md`.
 
-The page can send desktop notifications (the bell in its header, off by default) when Claude is waiting on the user, an agent is looping, or a mission is done. Session history is in `~/.claude/cockpit/sessions/` for 14 days.
+The page can send desktop notifications (**Alerts** in its header, off by default) when Claude is waiting on the user, an agent is looping, or a mission is done. The same panel turns on phone alerts for a waiting question or plan (off by default, the computer must be awake); `doctor` shows whether they are on, on how many devices, whether `remoteHost` is set, and whether a device's key no longer fits. Session history is in `~/.claude/cockpit/sessions/` for 14 days.
 
 If a tool result carries a hook message starting `Cockpit: you are looping` (or `Cockpit: <agent> is looping` for a sub-agent), the cockpit saw the same failure, call or file edit repeat. Claude Code shows it as a hook error, but the call ran and nothing was blocked. Stop repeating the step: say what is failing and try a different approach, or mark the task blocked with the reason.
 

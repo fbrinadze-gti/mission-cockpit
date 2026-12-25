@@ -6,7 +6,7 @@ Reading the cockpit also needs a key (since 1.7.1, [#50](https://github.com/fbri
 
 Known limits of the page key: it appears in the command line of the browser-open command (other local users can see it with `ps` on Linux and macOS), in the Claude Code transcript (the hook's "Cockpit opened: <url>" message) and in browser history, and it does not expire. To rotate it, stop the cockpit first (`cli.js stop` or `/cockpit stop`), then delete `~/.claude/cockpit/token`; the next event starts a server with a new token, and open tabs need the new link from `/cockpit`. The local cockpit is still meant for one person per machine.
 
-Nothing leaves the machine unless you turn on a feature that says it will. Two features do, and both are off by default: the team board and [phone access](#phone-access). With no `team` setting the cockpit makes no outbound request.
+Nothing leaves the machine unless you turn on a feature that says it will. Three features do, and all are off by default: the team board, [phone access](#phone-access) and [phone alerts](#phone-alerts). With no `team` setting and no device turned on for alerts, the cockpit makes no outbound request.
 
 ## Answering from the page
 
@@ -44,6 +44,19 @@ Off until you set `remoteHost` in your own `~/.claude/cockpit/config.json`; no e
 - **A paired phone** also holds the [sending key](#answering-from-the-page), through its own code that you confirm on this computer: it can answer questions and plans and send notes, and receives question, plan and diff text. It cannot allow or deny a shell permission, and posting events still needs the token.
 - **Checks.** Only your `remoteHost` is added to the accepted `Host` names. `Origin` is checked where the sending key is used (the sending routes, and reads made with that key) and where it is handed out (pairing), not on other page-key reads or event posts; there, `remoteHost` is accepted only as `https://` with no port.
 - **To turn it off:** `tailscale serve --https=443 off`, remove `remoteHost`, then `cli.js stop`. To cut off a link you already opened on the phone, rotate the token as described above.
+
+## Phone alerts
+
+Off until you turn them on for a device: press **Alerts** on a paired page. A device can be a phone or a computer's browser. An alert goes out when a question or a plan has waited 30 seconds (Claude Code only).
+
+- **What is sent.** The words "Claude needs you", the project's folder name, whether it is a question or a plan, and the address of that session's page on the cockpit, which holds the session id. A test alert carries no project name. Never the question's or plan's text, a file name or a command.
+- **To whom.** The push service of the browser's maker: Apple, Google, Mozilla or Microsoft. The cockpit refuses any other address, uses HTTPS, checks the certificate and follows no redirect.
+- **Encryption.** The content is encrypted on your computer for that one browser (RFC 8291), and every message is padded to the same size.
+- **What the service can still see.** That a message was sent and when, which device it is for, your computer's IP address, and a signed header with the cockpit's sender key and the project's GitHub address, so it can tell the sender is Mission Cockpit. It may hold a message for up to an hour for a device that is off.
+- **Where keys are kept.** `~/.claude/cockpit/push.json` holds the cockpit's private sender key, each device's push address and keys, and the session ids and times of recent alerts. It is written readable only by your user (on Windows the user-profile ACL protects it). `doctor` never prints a key or an address from it. The browser keeps its own private key.
+- **Who can turn them on.** Only a page with the [sending key](#answering-from-the-page), from an accepted `Origin`. At most 10 devices.
+- **To turn them off.** **Remove this device** or **Remove all** in Alerts. `"push": false` in `config.json`, then `cli.js stop`, turns the feature off altogether. Rotating the token removes every device.
+- **Limits.** The computer must be awake and the cockpit running. A push service can drop or delay a message.
 
 ## Reporting a vulnerability
 

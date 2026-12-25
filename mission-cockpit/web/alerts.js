@@ -106,7 +106,7 @@
     wrongKey: function () { return ['Alerts for ' + here + ' were turned on with a key that no longer fits, so none arrive. Turn alerts on again.', 'Turn on again', turnOn]; },
     gone: function () { return ['Alerts for ' + here + ' were removed, here or by the push service. Turn alerts on again if you want them.' + others(), 'Turn on again', turnOn]; },
     on: function () { return ['On for ' + here + '.' + (S.devices > 1 ? ' ' + S.devices + ' devices in all.' : '') +
-      (O.desktop.on() ? ' An open page also tells you, at once. The phone alert should then take the place of that notification.' : '')]; }
+      (O.desktop.on() ? ' A page open on that session also tells you, at once, when you are looking at something else.' : '')]; }
   };
 
   /* ---------- actions ---------- */

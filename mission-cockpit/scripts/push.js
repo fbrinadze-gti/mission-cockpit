@@ -309,4 +309,4 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
     count: () => (enabled ? load().devices.length : 0), test, check, watch };
 }
 
-module.exports = { create, encrypt, post };
+module.exports = { create, encrypt, post, valid, goodDevice };

@@ -101,7 +101,7 @@ test('--json shape', async () => {
   const j = JSON.parse(r.stdout);
   assert.equal(j.api, 1);
   assert.match(j.version, /^\d+\.\d+\.\d+$/);
-  assert.deepEqual(j.checks.map(c => c.id), ['node', 'folder', 'config', 'env', 'server', 'token', 'sessions', 'hooks']);
+  assert.deepEqual(j.checks.map(c => c.id), ['node', 'folder', 'config', 'env', 'server', 'token', 'alerts', 'sessions', 'hooks']);
   for (const c of j.checks) {
     assert.ok(['ok', 'warn', 'fail'].includes(c.status), JSON.stringify(c));
     assert.equal(typeof c.detail, 'string');
@@ -361,4 +361,58 @@ test('a non-numeric port fails with a clear fix and --fix starts nothing', async
   assert.match(line(r.out, 'server'), /^✗.*"abc" is not a valid port/, r.out);
   assert.match(r.out, /fix: set COCKPIT_PORT/);
   assert.doesNotMatch(r.out, /NaN|fix failed/, r.out);
+});
+
+/* ---------- phone alerts (v1.14.0) ---------- */
+const pushFile = (devices, extra = {}) => JSON.stringify({ sendKeyHash: 'h'.repeat(64), devices, sent: [], ...extra });
+function device(name, more) {
+  const ecdh = require('crypto').createECDH('prime256v1');
+  return { endpoint: 'https://fcm.googleapis.com/fcm/send/SECRET-' + name, p256dh: ecdh.generateKeys().toString('base64url'),
+    auth: require('crypto').randomBytes(16).toString('base64url'), ...more };
+}
+const senderKey = () => { const e = require('crypto').createECDH('prime256v1'); e.generateKeys(); return e.getPrivateKey().toString('base64url').padStart(43, 'A'); };
+
+test('alerts: off with no push.json, and says the remote address is not set', async () => {
+  const dir = makeDir();
+  const r = await doctor([], { dir });
+  assert.match(line(r.out, 'alerts'), /^✓.*off.*remote address \(remoteHost\) not set/, r.out);
+  assert.ok(!fs.existsSync(path.join(dir, 'push.json')), r.out);
+});
+
+test('alerts: on, with the number of devices and the remote address', async () => {
+  const dir = makeDir({ 'config.json': '{"remoteHost":"box.tail1234.ts.net"}', 'push.json': pushFile([device('a'), device('b')]) });
+  const r = await doctor([], { dir });
+  assert.match(line(r.out, 'alerts'), /^✓.*on for 2 devices.*remote address \(remoteHost\) set/, r.out);
+});
+
+test('alerts: a device whose key no longer fits warns', async () => {
+  const r = await doctor([], { dir: makeDir({ 'push.json': pushFile([device('a', { wrongKey: true }), device('b')]) }) });
+  assert.match(line(r.out, 'alerts'), /^⚠.*1 has a key that no longer fits/, r.out);
+  assert.match(r.out, /Turn on again/, r.out);
+});
+
+test('alerts: turned off in config.json, which is a known key', async () => {
+  const r = await doctor([], { dir: makeDir({ 'config.json': '{"push":false}', 'push.json': pushFile([device('a')]) }) });
+  assert.match(line(r.out, 'config'), /^✓/, r.out);
+  assert.match(line(r.out, 'alerts'), /^✓.*turned off in config\.json/, r.out);
+});
+
+test('alerts: a damaged push.json warns and is left as it is', async () => {
+  for (const body of ['SECRET-{', 'null', '{"devices":[]}', pushFile([], { key: 'SECRET-bad' })]) {
+    const dir = makeDir({ 'push.json': body });
+    const r = await doctor([], { dir });
+    assert.match(line(r.out, 'alerts'), /^⚠.*damaged/, r.out);
+    assert.ok(!r.out.includes('SECRET'), r.out);
+    assert.equal(fs.readFileSync(path.join(dir, 'push.json'), 'utf8'), body);
+  }
+});
+
+test('alerts: no key, address or device secret is ever printed', async () => {
+  const d = device('a', { wrongKey: true }), key = senderKey();
+  const dir = makeDir({ 'push.json': pushFile([d], { key }) });
+  for (const args of [[], ['--json']]) {
+    const r = await doctor(args, { dir });
+    assert.match(r.out, /no longer fits/, r.out);
+    for (const secret of [key, d.endpoint, 'SECRET-a', 'fcm.googleapis', d.p256dh, d.auth, 'h'.repeat(64)]) assert.ok(!r.out.includes(secret), r.out);
+  }
 });

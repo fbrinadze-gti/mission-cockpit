@@ -407,9 +407,10 @@ body.hangar .stat:not(.s-status),body.hangar .pb{display:none}
 <div id="page">
 <div id="bar"><button class="btn" id="back-btn"><svg class="ic" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2L2 10l8 8"/></svg>Sessions</button><b id="bar-name" aria-hidden="true"></b><button class="btn" id="menu-btn" aria-expanded="false" aria-controls="top">Menu</button></div>
 <section id="mission" aria-label="Mission">
-  <div class="title"><h1 id="mission-name" tabindex="-1">Awaiting flight plan…</h1>
-    <p class="facts"><span class="pb"><span id="project" title="Project">—</span><span class="at">, branch </span><span id="branch" title="Branch">—</span></span>
+  <div class="title"><h1 id="mission-name" tabindex="-1">Untitled session</h1>
+    <p class="facts"><span class="pb"><span id="project" title="Project">—</span><span class="at" id="branch-at">, branch </span><span id="branch" title="Branch">—</span></span>
     <span class="stat s-status" id="status">—</span>
+    <span class="stat" id="status-why" hidden></span>
     <span class="stat" hidden><span id="done-of">—</span> tasks done</span>
     <span class="stat" hidden title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><span id="eta-lbl">Finish</span> <span id="eta">—</span></span>
     <span class="stat" hidden>Cost <span id="cost">—</span></span></p></div>
@@ -442,7 +443,7 @@ body.hangar .stat:not(.s-status),body.hangar .pb{display:none}
     <div class="kpi"><div class="lbl">Tool calls</div><div class="num" id="k-tools">0</div></div>
     <div class="kpi" title="Files changed"><div class="lbl">Files</div><div class="num" id="k-files">0</div></div>
     <div class="kpi" id="k-usage-cell" title="Cost at API list prices, and tokens this mission (input + output + cache). Updated each time Claude stops."><div class="lbl">Cost and tokens</div><div class="num" id="k-usage">—</div></div>
-    <div class="kpi"><div class="lbl">Mission clock</div><div class="num" id="clock">T+00:00</div></div>
+    <div class="kpi"><div class="lbl">Time taken</div><div class="num" id="clock">—</div></div>
   </section>
   <section id="changes-panel" aria-label="Changes" hidden>
     <div id="changes-bar"><p id="changes-say"></p><button class="btn" id="changes-go"></button></div>

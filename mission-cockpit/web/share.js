@@ -25,8 +25,7 @@
   // What the picture shows of a finished mission, or null. from and to are parts (0 to 1) of the mission's time.
   function model(st, m) {
     if (!st.missions[m - 1] || Core.missionState(st, m) !== 'done') return null;
-    var tasks = Core.missionTasks(st, m), begin = st.missions[m - 1].started, lanes = {}, rings = [];
-    var end = tasks.reduce(function (a, tk) { return Math.max(a, tk.done); }, begin), ms = end - begin;
+    var tasks = Core.missionTasks(st, m), time = Core.missionTime(st, m), begin = time.start, end = time.end, ms = time.ms, lanes = {}, rings = [];
     // An answer about no task after the last one finished is about what comes next.
     var answers = st.answers.filter(function (a) { return a.mission === m && (a.task || a.t <= end); });
     function part(t) { return Math.min(1, Math.max(0, (t - begin) / ms)); }
@@ -62,10 +61,6 @@
     return out;
   }
 
-  function took(ms) {
-    var m = Math.round(ms / 60e3), h = Math.floor(m / 60);
-    return ms < 59500 ? Math.round(ms / 1000) + ' sec' : h ? h + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : m + ' min';
-  }
   function count(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
   // A name as people see it: one line, nothing invisible.
   function clean(name) {
@@ -86,7 +81,7 @@
   }
 
   function svg(m, opts) {
-    var name = fitName(opts && opts.name), y = name ? 0 : 16, time = took(m.ms), n = m.rings.length;
+    var name = fitName(opts && opts.name), y = name ? 0 : 16, time = Core.took(m.ms), n = m.rings.length;
     // Few rings are drawn wider, so one agent's mission fills the dial too.
     var W = n === 1 ? 54 : n === 2 ? 42 : Math.min(30, 190 / n - 5), agents = m.agents ? count(m.agents, 'agent') : '', answers = m.answers ? count(m.answers, 'answer') + ' from me' : '';
     if (agents && answers) agents += ', ';

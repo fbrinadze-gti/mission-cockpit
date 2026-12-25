@@ -1,6 +1,6 @@
 ## Mission 1: Add passkey (WebAuthn) sign-in next to the password login, with tests and a security review
 
-**Started** 2026-12-10 14:00 UTC · **Duration** 47s · **Status** complete (7/7 tasks)
+**Started** 2026-12-10 14:00 UTC · **Duration** 47 sec · **Status** complete (7/7 tasks)
 
 ### Tasks
 

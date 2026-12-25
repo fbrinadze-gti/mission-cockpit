@@ -1159,7 +1159,7 @@ test('the recap holds only title, tasks, agents, minutes and accuracy', () => {
   ]);
   // Forecast 2 minutes, took 4: accuracy is the shorter over the longer.
   const ms = st.missions[0], tk = st.tasks['1:1'];
-  ms.started = 0; ms.firstStart = 0; ms.etaAtStart = 120000; tk.started = 0; tk.done = 240000;
+  ms.started = ms.asked = 0; ms.firstStart = 0; ms.etaAtStart = 120000; tk.created = tk.started = 0; tk.basis = 'prior'; tk.done = 240000;
   assert.deepStrictEqual(Core.recap(st, 1), { title: 'Mission 1', tasks: 1, agents: 1, minutes: 4, accuracy: 50 });
   assert.equal(Core.recap(st).title, 'Mission 1', 'defaults to the current mission');
   assert.equal(Core.recap(st, 2), null);
@@ -1266,7 +1266,7 @@ test('sessionView: a wait of 2 hours is "turn", unless a card is still open for 
 
 test('sessionView: only a loop is "stuck"; a running task gone quiet for 5 minutes is your turn', () => {
   const loop = run([...running, fail, fail, fail]);
-  assert.deepEqual([view(loop).state, view(loop).line], ['stuck', 'Build endpoint']);
+  assert.deepEqual([view(loop).state, view(loop).line], ['stuck', 'The same command has failed 3 times']);
   const quiet = run(running);
   assert.equal(view(loop, 6 * MIN).state, 'stuck', 'a loop, however quiet');
   assert.equal(view(quiet, 5 * MIN - 1000).state, 'working');
@@ -1576,4 +1576,34 @@ test('sessionView: a wait past the 2 hour limit hides neither work nor a younger
   const two = run([prompt, ...bgAgent('a1'), waitsFor('a1', PERM)]), t = two.meta.last;
   at(two, t - 90 * MIN, waitsFor(null, QUESTION));
   assert.equal(Core.sessionView(two, t + 60 * MIN, null).state, 'permission');
+});
+
+// ---- words and times on the page ----
+test("sessionView: stuck says what goes round, never the command, the file or the task's title", () => {
+  const n = (k, ev) => view(run([...running, ...Array(k).fill(ev)]));
+  assert.equal(n(5, fail).line, 'The same command has failed 5 times');
+  assert.equal(n(7, { kind: 'tool', name: 'Edit', file: 'src/2 times in 9 min' }).line, 'The same file was edited 7 times in 10 minutes');
+  assert.equal(n(4, { kind: 'tool', name: 'Read', summary: 'secret.js', path: 'secret.js' }).line, 'The same call was made 4 times in a row');
+});
+
+test('missionTime: from the request that began the mission to its last finished task', () => {
+  const M = (min, e) => ({ t: 1e9 + min * MIN, ...e }), go = id => status(id, 'in_progress'), fin = id => status(id, 'completed');
+  const st = Core.replay([M(0, { kind: 'prompt', text: 'Look around' }), M(60, { kind: 'prompt', text: 'Build it' }), M(63, task('1', 'A')), M(64, go('1')), M(70, fin('1')),
+    M(71, task('2', 'B')), M(72, fin('2')), M(80, { kind: 'prompt', text: 'Now this' }), M(82, task('3', 'C')), M(83, fin('3')), M(200, { kind: 'stop' })]);
+  const mins = m => { const x = Core.missionTime(st, m); return [x.start, x.end].map(v => (v - 1e9) / MIN); };
+  assert.deepEqual([1, 2, 3].map(mins), [[60, 70], [71, 72], [80, 83]], 'no request of its own: from its first task');
+  assert.match(Core.missionReport(st, 1), /\*\*Duration\*\* 10 min /); assert.equal(Core.recap(st, 1).minutes, 10);
+  assert.equal(st.missions[0].started, 1e9 + 63 * MIN, 'what the team board gets is as before');
+  assert.equal(Core.missionTime(run(running), 1).end, null);
+});
+
+test('missionTime: planned only when the tasks were filed first and the forecast had something to go on', () => {
+  const M = (min, e) => ({ t: 1e9 + min * MIN, ...e }), prior = M(0, { kind: 'prior', durations: { '*': 10 * MIN } }), ask = M(0, prompt);
+  const work = [M(3, status('1', 'in_progress')), M(9, status('1', 'completed')), M(9, status('2', 'in_progress')), M(20, status('2', 'completed'))];
+  const planned = evs => Core.missionTime(Core.replay(evs), 1).planned;
+  const filed = [M(2, task('1', 'A')), M(2, task('2', 'B')), M(2, { kind: 'task_update', id: '2', addBlockedBy: ['1'] })];
+  assert.equal(planned([prior, ask, ...filed, ...work]), 23 * MIN, 'counted from the request, like the time it took');
+  assert.equal(planned([ask, ...filed, ...work]), null, 'a guess from the time gone by');
+  const later = [3, 4, 5].flatMap(id => [M(10, task(String(id), 'L')), M(12, status(String(id), 'completed'))]);
+  assert.equal(planned([prior, ask, ...filed, ...later, ...work].sort((a, b) => a.t - b.t)), null, 'most tasks came later');
 });

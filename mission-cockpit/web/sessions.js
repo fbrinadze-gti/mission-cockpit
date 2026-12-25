@@ -55,7 +55,7 @@
     else Object.assign(next, was);
     next[id] = since;
     try { localStorage.setItem(LATER_KEY, JSON.stringify(next)); } catch (e) { mem = next; }
-    if (last) renderList(last.el, last.list, last.opts);
+    redraw();
   }
 
   // ---- page ----
@@ -71,10 +71,26 @@
   function button(cls, text, fn) { var b = make('button', cls, text); b.setAttribute('type', 'button'); b.addEventListener('click', fn); return b; }
   function href(id) { return '/s/' + encodeURIComponent(id); }
 
+  function redraw() { if (last) renderList(last.el, last.list, last.opts); }
+  // While the pointer is over the list or the keyboard is on a row, nothing in a group changes place, so a click
+  // opens what it was aimed at. New rows go last.
+  function held(el, ui) {
+    var a = document.activeElement;
+    return !ui.fresh && (ui.over || !!a && a !== ui.clicked && el.contains(a) && !!a.closest('.ses'));
+  }
+  function asDrawn(list, box) {
+    var ids = [].map.call(box.children, function (e) { return e.getAttribute('data-id'); });
+    function at(s) { var i = ids.indexOf(s.id); return i < 0 ? ids.length : i; }
+    return list.sort(function (a, b) { return at(a) - at(b); });
+  }
+
   function build(el) {
     var ui = { rows: Object.create(null), groups: {}, all: false, find: make('input', 'ses-find'), none: make('p', 'ses-none') };
     ui.find.setAttribute('type', 'search'); ui.find.setAttribute('placeholder', 'Find a session'); ui.find.setAttribute('aria-label', 'Find a session');
-    ui.find.addEventListener('input', function () { renderList(last.el, last.list, last.opts); });
+    ui.find.addEventListener('input', function () { ui.fresh = true; redraw(); });
+    el.addEventListener('pointerenter', function () { ui.over = true; });
+    // A click leaves the focus on its row: that alone does not hold the order.
+    el.addEventListener('pointerleave', function () { ui.over = false; ui.clicked = document.activeElement; redraw(); });
     el.appendChild(ui.find);
     GROUPS.forEach(function (x) {
       var g = ui.groups[x[0]] = { root: make('section', 'ses-group'), n: make('span'), rows: make('div') }, h = make('h2', '', x[1] + ' ');
@@ -82,7 +98,7 @@
       h.appendChild(g.n); g.root.appendChild(h); g.root.appendChild(g.rows); el.appendChild(g.root);
     });
     ui.more = button('btn', '', function () {
-      ui.all = true; renderList(last.el, last.list, last.opts);
+      ui.all = true; redraw();
       var next = ui.groups.earlier.rows.children[EARLIER]; // the button is gone: go on where it was
       if (next) next.querySelector('a').focus();
     });
@@ -118,11 +134,13 @@
   function renderList(el, list, opts) {
     last = { el: el, list: list, opts: opts };
     var ui = el._ui || (el._ui = build(el)), asks = opts.asks || {}, text = ui.find.value.trim(), now = Date.now(), seen = Object.create(null), cut = 0;
-    var held = document.activeElement;
+    var focused = document.activeElement;
     var g = group(match(list.map(function (s) {
       return asks[s.id] && NEEDS[viewOf(s).state] ? Object.assign({}, s, { view: Object.assign({}, s.view, { line: asks[s.id] }) }) : s;
     }), text), readLater());
     if (!text && !ui.all) cut = g.earlier.splice(EARLIER).length;
+    if (held(el, ui)) GROUPS.forEach(function (x) { asDrawn(g[x[0]], ui.groups[x[0]].rows); });
+    ui.fresh = false;
     GROUPS.forEach(function (x) { g[x[0]].forEach(function (s) { seen[s.id] = 1; }); });
     Object.keys(ui.rows).forEach(function (id) { if (!seen[id]) { ui.rows[id].el.remove(); delete ui.rows[id]; } });
     GROUPS.forEach(function (x) {
@@ -139,7 +157,7 @@
     var any = Object.keys(seen).length;
     ui.none.hidden = !!any; setText(ui.none, any ? '' : text ? 'No session matches.' : 'No sessions yet.');
     // Moving a row takes the focus out of it.
-    if (held && held !== document.activeElement && el.contains(held)) held.focus({ preventScroll: true });
+    if (focused && focused !== document.activeElement && el.contains(focused)) focused.focus({ preventScroll: true });
   }
 
   // J and K follow the list as it is drawn; N looks through everything that needs you, also outside a search.
@@ -158,7 +176,11 @@
       return;
     }
     else if (k === 'a') return O.visit('/');
-    else if (k === '/') { e.preventDefault(); last.el._ui.find.focus(); return; }
+    else if (k === '/') {
+      e.preventDefault();
+      if (last.el.offsetParent === null) O.visit('/'); // a narrow page shows the list only there
+      last.el._ui.find.focus(); return;
+    }
     else if (k === '?') return showKeys();
     if (to) O.visit(to.getAttribute('href'));
   }

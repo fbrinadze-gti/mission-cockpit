@@ -163,7 +163,7 @@ test('Replay, the session list and links ask inside the page before they drop an
   assert.equal(follow(p, p.$('hangar-btn')), true); assert.equal(p.win.location.pathname, '/s/abc');
   assert.equal(p.emitWin('beforeunload'), true, 'a reload or a closed tab asks too');
   button(p.$('notice'), 'Leave').click();
-  assert.equal(p.win.location.pathname, '/'); assert.equal(p.emitWin('beforeunload'), false, 'never asked twice');
+  assert.equal(p.win.location.pathname, '/'); assert.equal(p.emitWin('beforeunload'), true, 'the kept answer would be lost with the tab');
 
   const r = await typed(); r.$('replay-btn').click(); button(r.$('notice'), 'Leave').click(); r.tick();
   assert.match(r.$('demo').textContent, /Replay of a recorded session/);

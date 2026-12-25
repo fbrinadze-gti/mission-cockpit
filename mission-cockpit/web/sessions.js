@@ -275,7 +275,7 @@
   function onKey(e) {
     var t = e.target, k = String(e.key || '').toLowerCase();
     if (!last || last.el.closest('[hidden]') || e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
-    if (t && (t.isContentEditable || t.closest && t.closest('input,textarea,select'))) return;
+    if (t && (t.isContentEditable || t.closest && t.closest('input,textarea,select') && !/^(radio|checkbox)$/.test(t.type))) return;
     if (document.querySelector('dialog[open]') || window.CockpitMotion.sheetOpen()) return;
     var links = last.el.querySelectorAll('.ses a'), at = [].findIndex.call(links, function (a) { return a.getAttribute('aria-current'); }), to;
     if (k === 'j') to = links[at + 1];

@@ -76,6 +76,7 @@ class El {
   set innerHTML(v) { this.textContent = ''; this.html = v; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  removeAttribute(k) { delete this.attrs[k]; }
   addEventListener(t, f) { (this.on[t] = this.on[t] || []).push(f); }
   emit(t, detail = 1) { (this.on[t] || []).forEach(f => f({ type: t, detail })); }
   appendChild(c) { c.remove(); c.parentNode = this; this.childNodes.push(c); return c; }
@@ -383,11 +384,12 @@ test('a computer clock set back does not leave the buttons dead', async () => {
   await p.click('Approve plan');
   assert.deepEqual(sentIds(p), ['p1']);
 });
-test('a click on an option of a card that just appeared does not count', async () => {
+test('a choice counts at once, also on a card that just appeared; Send waits and says so', async () => {
   const p = await open({ cards: [Q({ t: 1 }), Q({ id: 'q2', t: 2 })] });
   await p.click('Next');
-  p.pick(0, 100); assert.equal(p.button('Send answer').disabled, true);
-  p.pick(0); assert.equal(p.button('Send answer').disabled, false);
+  p.pick(0, 100); assert.equal(p.button('Send answer').disabled, false); assert.equal(p.button('Send answer').attrs['aria-disabled'], 'true');
+  await p.click('Send answer', 100); assert.deepEqual(p.sent(), []);
+  await p.click('Send answer'); assert.equal(p.sent().length, 1);
 });
 test('moving on from a withdrawn card keeps its typed text', async () => {
   const p = await open({ cards: [Q({ t: 1 }), Q({ id: 'q2', t: 2 })] });
@@ -488,6 +490,12 @@ test('"Not sent" stays until the next action', async () => {
   const p = await open({ cards: [Q()], server: { '/api/reply': () => 'down' } });
   p.pick(0); await p.click('Send answer'); await p.tick(60);
   assert.match(p.status(), /Not sent/);
+});
+test('an own answer that is typed and deleted is not ticked and not unsent', async () => {
+  const p = await open({ cards: [Q()] });
+  p.type('Mine'); assert.equal(p.inputs().at(-1).checked, true);
+  p.type(''); assert.equal(p.inputs().at(-1).checked, false); assert.equal(p.R.hasDraft(), false); assert.equal(p.button('Send answer').disabled, true);
+  p.type('  '); assert.equal(p.R.hasDraft(), false);
 });
 test('hasDraft tells page.js when leaving would lose something', async () => {
   const p = await open({ cards: [Q()] });

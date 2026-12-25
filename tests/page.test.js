@@ -54,6 +54,11 @@ test('text on a row or lane that is pointed at reaches 4.5:1 in both themes', ()
   }
   assert.match(html, /\.clk:hover\{background-color:var\(--hover\)\}/);
 });
+test('the edge of a choice and of a text field reaches 3:1 in both themes', () => {
+  for (const th of [dark, light]) for (const b of ['panel', 'panel2', 'fill', 'sel']) assert.ok(ratio(th.edge, th[b]) >= 3, `--edge on --${b}: ${ratio(th.edge, th[b]).toFixed(2)}`);
+  const reply = fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'reply.css'), 'utf8');
+  assert.match(reply, /border:2px solid var\(--edge\)/); assert.match(reply, /\.rp-text\{[^}]*box-shadow:inset 0 0 0 1px var\(--edge\)/);
+});
 test('text on the needs-you row reaches 4.5:1 in both themes', () => {
   for (const th of [dark, light]) for (const t of ['ink', 'dim', 'hi', 'tx', 'amber', 'red', 'green']) assert.ok(ratio(th[t], th.warnbg) >= 4.5, `--${t}: ${ratio(th[t], th.warnbg).toFixed(2)}`);
 });
@@ -76,7 +81,7 @@ test('reduced motion stops the WAITING blink and the lamp pulse', () => {
   assert.match(rm, /animation:none/);
 });
 test('focus-visible ring', () => {
-  assert.match(css, /:focus-visible\{outline:2px solid var\(--cyan\);outline-offset:2px\}/);
+  assert.match(css, /:focus-visible\{outline:3px solid var\(--cyan\);outline-offset:2px\}/);
 });
 test('no sun or moon characters; the theme button carries an svg and a label', () => {
   assert.equal(/[\u2600\u263e]/.test(html), false);

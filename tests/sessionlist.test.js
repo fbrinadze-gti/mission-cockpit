@@ -212,6 +212,20 @@ test('keys do nothing while typing, or with Ctrl, Alt or Cmd held', async () => 
   assert.equal(where(p), '/s/a'); assert.equal(p.streams.length, 1);
 });
 
+test('the keys work after a choice was picked with the mouse: a radio is not a text field', async () => {
+  const p = await open({ cards: [Q('a')] }), radio = p.$('reply-slot').querySelectorAll('input')[0];
+  press(p, 'j', { target: radio }); assert.equal(where(p), '/s/b');
+});
+test('Send says when it is ready', async () => {
+  const p = await open({ cards: [Q('a')] }), wait = () => button(shownCard(p), 'Send answer').getAttribute('aria-disabled'), dim = () => !!p.$('reply-slot').querySelector('.rp-wait');
+  assert.equal(wait(), 'true'); assert.equal(dim(), true); p.advance(1100); assert.equal(wait(), null); assert.equal(dim(), false);
+});
+test('opening the session an unsent answer belongs to does not ask', async () => {
+  const p = await inSheet(); p.win.confirm = () => true; type(shownCard(p).querySelector('textarea'), 'half'); escape(p);
+  click(p, link(p, 'b')); assert.equal(where(p), '/s/b'); assert.doesNotMatch(p.$('notice').textContent, ASK); await arrive(p); assert.equal(shownCard(p).querySelector('textarea').value, 'half');
+  const q = await inSheet(); q.win.confirm = () => true; type(shownCard(q).querySelector('textarea'), 'half'); escape(q);
+  click(q, link(q, 'a')); assert.equal(where(q), '/'); assert.match(q.$('notice').textContent, ASK, 'another one still does');
+});
 test('Later sets a session aside until a new question, from its row and from its card', async () => {
   const p = await open({ cards: [Q('a')] }), aside = () => JSON.parse(p.store['cockpit-later']);
   assert.match(link(p, 'a').textContent, /Where in a\?/, 'a paired page shows the question itself');

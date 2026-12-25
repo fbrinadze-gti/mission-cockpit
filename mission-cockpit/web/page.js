@@ -494,7 +494,7 @@ $('changes-go').addEventListener('click', function () {
 });
 // Something for Claude that has not been sent: this page then never leaves by itself.
 // all: also what waits in the sessions this page showed before.
-function unsent(all) { return CockpitReply.hasDraft(all) || CockpitReview.hasDraft($('changes'), all ? undefined : shownSid()); }
+function unsent(all, but) { return CockpitReply.hasDraft(all, but) || CockpitReview.hasDraft($('changes'), all ? undefined : shownSid()); }
 
 // The Changes button says when this session has comments that were not sent.
 function markChanges() {
@@ -865,16 +865,17 @@ $('share-btn').addEventListener('click', function () {
 var openMode = 'first-task', offer = null, noKeyShown = false, unreachable = false;
 // Leaving with something unsent: the page asks first, in the notice. The demo sends nothing, so it never asks.
 var leaveTo = null, leaveFrom = null, leaving = false;
-function holds() { return demo !== true && !leaving && unsent(); }
-function leave(go) {
-  if (!holds()) return go();
+// to: the session being opened. What was typed for that one is waiting there.
+function holds(to) { return demo !== true && !leaving && unsent(false, to); }
+function leave(go, to) {
+  if (!holds(to)) return go();
   if (!leaveTo) leaveFrom = document.activeElement;
   leaveTo = go; renderNotice(); $('notice').querySelector('#leave-no').focus();
 }
 function visit(url) {
   var id = idOf(url);
   if (demo === true) return demoGo(id);
-  if (!isShown(id)) leave(function () { openSession(id); });
+  if (!isShown(id)) leave(function () { openSession(id); }, id);
 }
 // Leaving was agreed to: this holds for what was typed by then.
 ['input', 'change'].forEach(function (type) { document.addEventListener(type, function () { leaving = false; }); });
@@ -1043,14 +1044,14 @@ window.addEventListener('popstate', function (e) {
   if (demo === true || !key) return;
   if (!e.state) { history.replaceState({ i: ++at }, '', location.pathname + location.search + location.hash); return; } // a #fragment typed by hand
   var id = idOf(location.pathname), by = e.state.i - at;
-  if (isShown(id) || (!holds() && !asking())) {
+  if (isShown(id) || (!holds(id) && !asking())) {
     at = e.state.i;
     if (!isShown(id)) openSession(id, true);
     return;
   }
   history.go(-by); // the address stays right while the page asks
   if (asking()) return sheet.dismiss(); // the notice lies inert behind it
-  leave(function () { history.go(by); });
+  leave(function () { history.go(by); }, id);
 });
 
 /* ---------- live mode ---------- */

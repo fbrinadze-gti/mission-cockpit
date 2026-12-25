@@ -100,10 +100,14 @@
     else (kids || []).forEach(function (k) { if (k) el.appendChild(k); });
     return el;
   }
-  // A click acts only on what the user was looking at: not in the first second after the controls under the
-  // pointer changed, nor as the second half of a double click. free: harmless, so it always acts.
+  // A button acts only on what the user was looking at: not in the first second after the controls under the pointer
+  // changed, when it looks and says so, nor as the second half of a double click. free: harmless, so it always acts.
   function now() { return performance.now(); } // not the clock on the wall: that one can be set back
-  function arm() { armAt = now() + ARM_MS; }
+  function arm() { armAt = now() + ARM_MS; showArmed(true); setTimeout(function () { if (now() >= armAt) showArmed(false); }, ARM_MS + 20); }
+  function showArmed(on) {
+    box.className = on ? 'rp rp-wait' : 'rp';
+    each(views, function (v) { if (on) v.main.setAttribute('aria-disabled', 'true'); else v.main.removeAttribute('aria-disabled'); });
+  }
   function button(text, cls, fn, free) {
     var b = h('button', 'rp-btn' + (cls ? ' ' + cls : ''), text);
     b.type = 'button';
@@ -373,7 +377,6 @@
       function option(label, description, i) { // i: the option's index, or -1 for "Something else"
         var input = h('input'), id = 'rp-' + ++uid;
         input.type = q.multiSelect ? 'checkbox' : 'radio'; input.name = name; input.id = id;
-        input.addEventListener('click', function (e) { if (now() < armAt) e.preventDefault(); }); // as in button()
         input.addEventListener('change', read);
         picks.push({ input: input, i: i }); v.inputs.push(input);
         var l = h('label', 'rp-opt', [input, h('span', '', [h('span', 'rp-opt-label', label), description ? h('span', 'rp-opt-note', description) : null])]);
@@ -395,14 +398,15 @@
       f.input.placeholder = 'Type your own answer'; f.input.rows = 1;
       f.input.addEventListener('input', function () {
         s.text = f.input.value;
-        if (s.text.trim() && !other.checked) { other.checked = true; read(); } else changed();
+        if (!!s.text.trim() !== other.checked) { other.checked = !other.checked; read(); } else changed(); // emptied: no longer picked
       });
       v.inputs.push(f.input); v.titles.push(title);
       v.root.appendChild(h('fieldset', 'rp-q', [
         h('legend', '', [q.header ? h('span', 'rp-head', q.header) : null, title]),
         q.multiSelect ? h('p', 'rp-hint', 'Pick one or more.') : null, opts, h('div', 'rp-own', [own, f.label, f.input])]));
     });
-    v.dirty = function () { return sel.some(function (s) { return s.options.length || s.other || s.text; }); };
+    v.dirty = function () { return sel.some(function (s) { return s.options.length || s.text.trim(); }); };
+    v.main = send;
     [send, later(v), inTerminal(v), hint, v.frees].forEach(function (x) { if (x) v.actions.appendChild(x); });
     changed();
   }
@@ -471,6 +475,7 @@
     v.onSelect = function (s) {
       if (s.anchorNode && s.focusNode && [plan, changes].some(function (el) { return el.contains(s.anchorNode) && el.contains(s.focusNode); })) select(s.isCollapsed ? '' : quoteOf(selected(s)));
     };
+    v.main = approve;
     v.dirty = function () { return comments.length > 0; };
     v.root.className += ' rp-plancard';
     v.root.setAttribute('aria-label', 'Plan to review');
@@ -730,10 +735,10 @@
     sync();
   }
   // Would leaving this page lose something the user picked or typed? page.js asks before it navigates by itself.
-  // all: also what waits in sessions that are not open now.
-  function hasDraft(all) {
+  // all: also what waits in sessions that are not open now. but: not what belongs to this one.
+  function hasDraft(all, but) {
     var any = false;
-    each(views, function (v) { any = any || (all || here(v)) && keeps(v); });
+    each(views, function (v) { any = any || (all || here(v)) && (but == null || v.card.sid !== but) && keeps(v); });
     each(noteViews, function (v) { any = any || (all || v.sid === O.sid()) && unsentNote(v); });
     return any;
   }

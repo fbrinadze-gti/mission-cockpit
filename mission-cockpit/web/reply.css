@@ -14,11 +14,12 @@
 .rp-status:not(:empty):not(.rp-sr){padding:10px 18px;font-weight:600;color:var(--hi)}
 
 /* one filled button; the others are plain words */
-.rp-btn{min-height:var(--ctl);min-width:var(--ctl);padding:0 12px;border:0;border-radius:10px;background:none;color:var(--cyan);cursor:pointer;transition:background .25s,transform .25s var(--move)}
+.rp-btn{min-height:var(--ctl);min-width:var(--ctl);padding:0 12px;border:0;border-radius:10px;background:none;color:var(--cyan);cursor:pointer;transition:background .25s,opacity .25s,transform .25s var(--move)}
 .rp-btn:active{transform:scale(.97)}
 @media (hover:hover){.rp-btn:not(.rp-main):not(:disabled):hover{background:var(--hover)}}
 .rp-btn[aria-pressed=true]{background:var(--fill);color:var(--ink)}
 .rp-main{padding:0 20px;background:var(--act);color:var(--onact);font-weight:600}
+.rp-wait :not(.rp-nav)>.rp-btn{opacity:.5;cursor:progress} /* not ready for the first second */
 .rp-btn:disabled{color:var(--dim);cursor:not-allowed} .rp-main:disabled{background:var(--fill)}
 .rp-card>.rp-btn{align-self:flex-start}
 .rp-actions,.rp-nav{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
@@ -32,21 +33,21 @@
 @media (hover:hover){.rp-opt:hover{background:var(--fill)}}
 .rp-opt:has(input:checked){background:var(--sel)}
 .rp-opt>span{flex:1}
-.rp-opt input,.rp-own input{order:2;flex:none;width:24px;height:24px;margin:0;-webkit-appearance:none;appearance:none;border:2px solid var(--quiet);border-radius:50%;background:none;cursor:pointer}
+.rp-opt input,.rp-own input{order:2;flex:none;width:24px;height:24px;margin:0;-webkit-appearance:none;appearance:none;border:2px solid var(--edge);border-radius:50%;background:none;cursor:pointer}
 .rp-opt input[type=checkbox]{border-radius:7px}
 .rp-opt input:checked{border-color:var(--act);background:var(--act) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8.5l3 3 5.5-6.5'/%3E%3C/svg%3E") 50%/18px no-repeat}
-.rp-opt:has(input:focus-visible){outline:2px solid var(--cyan);outline-offset:-2px;border-radius:12px} .rp-opt input:focus-visible{outline:0}
+.rp-opt:has(input:focus-visible){outline:3px solid var(--cyan);outline-offset:-3px;border-radius:12px} .rp-opt input:focus-visible{outline:0}
 .rp-opt input:disabled{opacity:.5}
 .rp-opt-label{display:block;font-weight:600;color:var(--hi)}
 .rp-opt-note{display:block;font-size:13px;line-height:18px;color:var(--dim)}
 .rp-lbl{display:block;font-weight:600}
-.rp-text{display:block;width:100%;min-height:72px;padding:9px 12px;border:0;border-radius:10px;background:var(--panel2);color:var(--ink);font-size:16px;line-height:20px;resize:vertical;field-sizing:content}
+.rp-text{display:block;width:100%;min-height:72px;padding:9px 12px;border:0;border-radius:10px;background:var(--panel2);box-shadow:inset 0 0 0 1px var(--edge);color:var(--ink);font-size:16px;line-height:20px;resize:vertical;field-sizing:content}
 .rp-text::placeholder{color:var(--dim);opacity:1}
 /* "Something else": the choice and its text on one line */
 .rp-own{display:flex;align-items:stretch;border-radius:12px;background:var(--panel2);overflow:hidden}
 .rp-own .rp-opt{flex:none;order:2;min-height:44px;background:none} .rp-own .rp-opt>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.rp-own .rp-text{flex:1;width:auto;min-height:44px;max-height:180px;padding:12px 14px;border-radius:12px;background:none;font-size:15px;resize:none}
-.rp-own .rp-text:focus-visible{outline-offset:-2px} .rp-own:has(input:checked){background:var(--sel)}
+.rp-own .rp-text{flex:1;width:auto;min-height:44px;max-height:180px;padding:12px 14px;border-radius:12px;background:none;box-shadow:none;font-size:15px;resize:none}
+.rp-own .rp-text:focus-visible{outline-offset:-3px} .rp-own:has(input:checked){background:var(--sel)}
 @media (min-width:721px){.rp-side{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border-radius:0}.rp-side .rp-opt{border-radius:12px}}
 .rp-optbox{background:var(--panel2)} .rp-optbox .rp-more{padding:0 14px}
 .rp-more summary{min-height:var(--ctl);padding:9px 0;cursor:pointer;color:var(--cyan)}

@@ -54,13 +54,14 @@ function cardOf(sid, st) {
 }
 // A question closed in the terminal with Esc posts no event: only the hook beside it goes away, and its card with it. So
 // each card's own wait is over once the card is gone, unless the page handed the question to the terminal.
+// ponytail: only in memory. After a restart the log has the question open again until its asker does something or the turn
+// ends; the list stops counting it after 2 hours. An event of its own would survive a restart.
 const waits = new Map(); // open card -> the session's wait it announced
-const over = new WeakSet(); // waits whose card is gone
 function closeWaits() {
   const open = new Set(replies.pending());
-  for (const [card, w] of waits) if (!open.has(card)) { waits.delete(card); over.add(w); }
+  for (const [card, w] of waits) if (!open.has(card)) { waits.delete(card); Core.dropWait(getSession(card.sid).state, Date.now(), w); }
 }
-const store = Sessions.create({ cfg, Core, History, cardOf, isOver: w => over.has(w) });
+const store = Sessions.create({ cfg, Core, History, cardOf });
 const hangarClients = new Set();
 let lastActivity = Date.now();
 const findSession = store.find, getSession = store.get, sessionInfo = store.info, listSessions = store.list;
@@ -228,7 +229,7 @@ async function askRoute(req, res) {
   const early = id && Core.openWaits(getSession(b.sid).state).find(w => (w.agent || null) === agent && names(w.text, b.tool) && Date.now() - w.t < 5000);
   if (id && !early) handleEvent({ kind: 'waiting', sid: b.sid, agent, text: ASK_TEXT[b.tool], t: Date.now() });
   const wait = early || (id && getSession(b.sid).state.waiting);
-  if (wait) { waits.set(card, wait); over.delete(wait); }
+  if (wait) waits.set(card, wait);
   if (id && card.tool === 'ExitPlanMode') showPlan(card);
   return json(res, 200, await done);
 }
@@ -256,10 +257,12 @@ async function sendRoute(req, res, p) {
     canNote: Object.fromEntries([...store.values()].filter(s => live(s.id)).map(s => [s.id, replies.canNote(s.id)])) });
   if (at === 'POST /api/reply') {
     const b = JSON.parse(await readBody(req)), card = replies.pending().find(c => c.id === b.id);
-    if (b.reply && b.reply.kind === 'released') waits.delete(card); // "Answer in the terminal": still open there
+    const decision = { approve: 'approved', sendback: 'sentback' }[b.reply && b.reply.kind], wait = waits.get(card);
+    // "Answer in the terminal": still open there. A plan sent back: its own event ends the wait, as a replay will.
+    if (decision === 'sentback' || (b.reply && b.reply.kind === 'released')) waits.delete(card);
     const result = replies.reply(b.id, b.reply);
-    const decision = { approve: 'approved', sendback: 'sentback' }[b.reply && b.reply.kind];
     if (result === 'ok' && decision) decidePlan(card.sid, card.agent, card.version, decision);
+    if (wait && decision === 'sentback') { waits.set(card, wait); closeWaits(); } // refused, or no event was recorded
     return json(res, REPLY_STATUS[result], { ok: result === 'ok', result });
   }
   if (at === 'POST /api/note') {

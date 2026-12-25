@@ -7,8 +7,7 @@ const crypto = require('crypto');
 const { TOOLS } = require('./replies');
 
 // cardOf(sid, state): the session's open question or plan card, or null; the server has them.
-// isOver(wait): that wait's prompt is known to be closed, though no event has said so.
-function create({ cfg, Core, History, cardOf = () => null, isOver = () => false }) {
+function create({ cfg, Core, History, cardOf = () => null }) {
   const sessions = new Map(); // id -> {id, events, state, clients:Set, openedAt}
   const listeners = [];
 
@@ -25,15 +24,9 @@ function create({ cfg, Core, History, cardOf = () => null, isOver = () => false 
   // A page can open a session before its first event, or one that never existed: don't keep those once nobody watches.
   function dropEmpty(s) { if (!s.events.length && !s.clients.size && sessions.get(s.id) === s) sessions.delete(s.id); }
 
-  // The state without the waits that are over though no event has said so.
-  function still(st) {
-    const covered = Core.openWaits(st).filter(w => !isOver(w));
-    return { ...st, waiting: covered.pop() || null, covered };
-  }
   // The session's one state.
   function view(s, now = Date.now()) {
-    const st = still(s.state);
-    return Core.sessionView(st, now, cardOf(s.id, st));
+    return Core.sessionView(s.state, now, cardOf(s.id, s.state));
   }
   function info(s) {
     const st = s.state;
@@ -41,7 +34,7 @@ function create({ cfg, Core, History, cardOf = () => null, isOver = () => false 
     const mission = st.missions[st.missions.length - 1];
     const now = Date.now(), ln = Core.lane(st, now);
     return { id: s.id, label: (mission && mission.label) || st.meta.label, project: st.meta.project, branch: st.meta.branch,
-      started: st.meta.started, last: st.meta.last, status: Core.statusAt(st, Date.now()), mission: st.mission, watching: s.clients.size, lane: ln.lane, laneSince: ln.since, waiting: still(st).waiting, view: view(s, now), ...sum };
+      started: st.meta.started, last: st.meta.last, status: Core.statusAt(st, Date.now()), mission: st.mission, watching: s.clients.size, lane: ln.lane, laneSince: ln.since, waiting: st.waiting || null, view: view(s, now), ...sum };
   }
 
   function list() {

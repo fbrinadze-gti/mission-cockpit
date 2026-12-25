@@ -1557,3 +1557,23 @@ test("Claude's question is not taken for the call a waiting sub-agent has open, 
   });
   assert.deepEqual(shows(st), HELD);
 });
+
+test('a covered wait goes when its agent has ended, however that was told', () => {
+  // The result ended a1 while its own wait was the only one; the next wait must not keep it.
+  const st = run([...under, { kind: 'agent_result', desc: 'a1', ok: false }, waitsFor(null, QUESTION)]);
+  assert.deepEqual(st.covered, []);
+  Core.apply(st, { t: st.meta.last + 1, kind: 'tool', name: 'AskUserQuestion' });
+  assert.deepEqual([st.meta.status, st.waiting], ['active', null]);
+});
+
+test('sessionView: a wait past the 2 hour limit hides neither work nor a younger wait', () => {
+  const later = (st, min, ev) => at(st, st.meta.last + min * MIN, ev), work = { kind: 'tool', name: 'Read', summary: 'a.js' };
+  const st = run([...running, ...bgAgent('a1'), waitsFor('a1', PERM)]);
+  assert.equal(view(later(st, 119, work)).state, 'permission');
+  assert.deepEqual([view(later(st, 2, work)).state, view(st).line], ['working', 'Build endpoint']);
+  assert.equal(view(st, 31 * MIN).state, 'turn', 'and silence is still not work');
+  // The newest in the log is the older one: its time is its hook's, not when it got here.
+  const two = run([prompt, ...bgAgent('a1'), waitsFor('a1', PERM)]), t = two.meta.last;
+  at(two, t - 90 * MIN, waitsFor(null, QUESTION));
+  assert.equal(Core.sessionView(two, t + 60 * MIN, null).state, 'permission');
+});

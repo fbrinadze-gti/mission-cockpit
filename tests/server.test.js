@@ -1135,12 +1135,29 @@ test("a sub-agent's permission comes back when the question over it is closed, a
   await event({ sid: 'under-esc', kind: 'tool', name: 'Bash', id: 's1', agent: 'a1' });
   assert.deepEqual(await seen('under-esc'), ['working', null], 'nothing is left');
 
+  // What came after a dismissed question is over too: nothing says the question again.
+  await event({ sid: 'over-esc', kind: 'prompt', text: 'hi' }); const gone = await ask('over-esc'); await gone.esc();
+  await begin('over-esc-a', false); const first = await ask('over-esc-a'); await first.esc();
+  await event({ sid: 'over-esc-a', kind: 'waiting', agent: 'a1', text: 'Claude needs your permission to use Bash' });
+  assert.deepEqual(await seen('over-esc-a'), HELD);
+  await event({ sid: 'over-esc-a', kind: 'tool', name: 'Bash', id: 's1', agent: 'a1' });
+  for (const sid of ['over-esc', 'over-esc-a']) {
+    const s = JSON.parse((await req('GET', '/api/sessions', null, key)).body).find(x => x.id === sid);
+    assert.notEqual(s.lane, 'needs', sid); assert.notEqual(s.status, 'waiting', sid);
+    assert.equal(JSON.parse((await req('GET', '/api/v1/s/' + sid + '/state', null, key)).body).waiting, null, sid);
+  }
+
   await begin('under-answer'); await reply(await ask('under-answer'), { kind: 'answer', picks: [{ options: [0] }] });
   assert.deepEqual(await seen('under-answer'), HELD);
 
   await begin('under-plan'); const plan = await ask('under-plan', null, 'ExitPlanMode');
   assert.equal((await reply(plan, { kind: 'sendback', text: 'No' })).status, 200);
   assert.deepEqual(await seen('under-plan'), HELD);
+
+  // Sent back with nothing under it: Claude works on, as a replay of the log says too.
+  await event({ sid: 'plan-back', kind: 'prompt', text: 'hi' });
+  assert.equal((await reply(await ask('plan-back', null, 'ExitPlanMode'), { kind: 'sendback', text: 'No' })).status, 200);
+  assert.deepEqual(await seen('plan-back'), ['working', null]);
 
   await begin('under-term', false); await reply(await ask('under-term', 'a1'), { kind: 'released' });
   await (await ask('under-term')).esc();

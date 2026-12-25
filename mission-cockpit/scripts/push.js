@@ -9,7 +9,7 @@ const crypto = require('crypto');
 
 const CONTACT = 'https://github.com/fbrinadze-gti/mission-cockpit'; // the project's, never the user's email
 const HOSTS = ['fcm.googleapis.com', 'jmt17.google.com', 'updates.push.services.mozilla.com'];
-const DOMAINS = ['.push.apple.com', '.notify.windows.com']; // the leading dot keeps notpush.apple.com out
+const DOMAINS = /^([a-z0-9-]+\.)+(push\.apple\.com|notify\.windows\.com)$/; // whole labels only, so not notpush.apple.com
 const MAX_DEVICES = 10;
 const WAIT = 30e3;           // how long a question waits before it alerts
 const SETTLE = 5e3;          // after a restart: the answer that started the server is still on its way
@@ -19,27 +19,34 @@ const DEADLINE = 10e3;
 const TTL = 3600;            // seconds the push service keeps an alert for a phone that is off
 const TOKEN_LIFE = 12 * 3600e3, TOKEN_REUSE = 6 * 3600e3;
 const REPLY_MAX = 4096;
+const ADDRESS_MAX = 2048;
+const HOLD_MAX = 3600e3;     // the longest a push service can hold a device back
+const PAD = 2048;            // every message is filled up to this, so its length says nothing; the longest is about 1300 bytes
 
 // The address as a URL when it is a push service we know, over https on the normal port; otherwise null.
 function allowed(endpoint) {
-  if (typeof endpoint !== 'string' || endpoint.length > 2048) return null;
+  if (typeof endpoint !== 'string' || endpoint.length > ADDRESS_MAX) return null;
   let u;
   try { u = new URL(endpoint); } catch (_) { return null; }
-  if (u.protocol !== 'https:' || u.port || u.username || u.password || u.hash) return null;
-  return HOSTS.includes(u.hostname) || DOMAINS.some(d => u.hostname.endsWith(d)) ? u : null;
+  u.hash = ''; // never sent, so two addresses that differ only there are one device
+  if (u.protocol !== 'https:' || u.port || u.username || u.password || u.href.length > ADDRESS_MAX) return null;
+  return HOSTS.includes(u.hostname) || DOMAINS.test(u.hostname) ? u : null;
 }
 
 const hkdf = (key, salt, info, n) => Buffer.from(crypto.hkdfSync('sha256', key, salt, info, n));
 // One aes128gcm record (RFC 8291). The salt and the key are new for every message; only the RFC's example passes its own.
-function encrypt(text, { p256dh, auth }, { salt = crypto.randomBytes(16), privateKey } = {}) {
+// pad: the size to fill the text up to, its end mark included.
+function encrypt(text, { p256dh, auth }, { salt = crypto.randomBytes(16), privateKey, pad = 0 } = {}) {
   const ecdh = crypto.createECDH('prime256v1'), ua = Buffer.from(p256dh, 'base64url');
   if (privateKey) ecdh.setPrivateKey(privateKey); else ecdh.generateKeys();
   const as = ecdh.getPublicKey();
   const ikm = hkdf(ecdh.computeSecret(ua), Buffer.from(auth, 'base64url'), Buffer.concat([Buffer.from('WebPush: info\0'), ua, as]), 32);
   const c = crypto.createCipheriv('aes-128-gcm', hkdf(ikm, salt, 'Content-Encoding: aes128gcm\0', 16), hkdf(ikm, salt, 'Content-Encoding: nonce\0', 12));
+  const end = Buffer.alloc(Math.max(1, pad - Buffer.byteLength(text))); // a 2, then zeros
+  end[0] = 2;
   const head = Buffer.alloc(5);
   head.writeUInt32BE(4096); head[4] = as.length;
-  return Buffer.concat([salt, head, as, c.update(text), c.update(Buffer.from([2])), c.final(), c.getAuthTag()]);
+  return Buffer.concat([salt, head, as, c.update(text), c.update(end), c.final(), c.getAuthTag()]);
 }
 
 // One POST. Resolves { status, headers, body }, with the body cut at 4 KB; rejects when there is no answer. A redirect is
@@ -62,15 +69,30 @@ function post(url, { headers, body }, deadlineMs = DEADLINE) {
   });
 }
 
-const isStr = v => typeof v === 'string';
-const keyBytes = s => Buffer.from(s, 'base64url').length;
-// push.json: { key, sendKeyHash, devices: [{ endpoint, p256dh, auth, wrongKey? }], sent: [[session id, time of its last alerted wait]] }.
-// Addresses are checked when used, not here. wrongKey: the push service says the device was added under another sender key.
-function valid(j) {
-  return !!j && Array.isArray(j.devices) && Array.isArray(j.sent) && (j.key === undefined || (isStr(j.key) && keyBytes(j.key) === 32)) &&
-    j.devices.every(d => d && isStr(d.endpoint) && isStr(d.p256dh) && isStr(d.auth)) &&
-    j.sent.every(s => Array.isArray(s) && isStr(s[0]) && Number.isFinite(s[1]));
+// The bytes of a plain base64url string of exactly n bytes; otherwise null. The length is checked before anything is decoded.
+function bytes(v, n) {
+  if (typeof v !== 'string' || v.length !== Math.ceil(n * 4 / 3)) return null;
+  const b = Buffer.from(v, 'base64url');
+  return b.length === n && b.toString('base64url') === v ? b : null;
 }
+function publicOf(key) { // throws when it is not a usable private key
+  const ecdh = crypto.createECDH('prime256v1');
+  ecdh.setPrivateKey(bytes(key, 32));
+  return ecdh.getPublicKey();
+}
+function goodKeys({ p256dh, auth }) {
+  if (!bytes(p256dh, 65) || !bytes(auth, 16)) return false;
+  try { encrypt('', { p256dh, auth }); return true; } catch (_) { return false; } // not a point on the curve
+}
+// push.json: { key, sendKeyHash, devices: [{ endpoint, p256dh, auth, wrongKey? }], sent: [[session id, time of its last alerted wait]] }.
+// wrongKey: the push service says the device was added under another sender key. Without the lists or a usable key the file
+// is broken. One bad entry is only that entry's loss. Addresses are checked when used, not here.
+function valid(j) {
+  if (!j || !Array.isArray(j.devices) || !Array.isArray(j.sent)) return false;
+  try { return j.key === undefined || !!publicOf(j.key); } catch (_) { return false; }
+}
+const goodDevice = d => !!d && typeof d.endpoint === 'string' && goodKeys(d);
+const goodSent = s => Array.isArray(s) && typeof s[0] === 'string' && Number.isFinite(s[1]);
 
 // sendKeyHash: a hash of the cockpit's sending key; when it differs from the saved one, every device is dropped.
 // watch and test never throw. publicKey, count, remove and removeAll throw when push.json can't be read or written.
@@ -97,10 +119,16 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
       }
     }
     data = j || { devices: [], sent: [] };
+    const devices = data.devices.filter(goodDevice), sent = data.sent.filter(goodSent);
+    const dropped = data.devices.length - devices.length, changed = dropped || sent.length !== data.sent.length;
+    Object.assign(data, { devices, sent });
+    if (dropped) log(`push: ${dropped} unreadable device(s) in push.json removed`);
     if (data.sendKeyHash !== sendKeyHash) {
-      const had = data.devices.length;
       Object.assign(data, { sendKeyHash, devices: [] });
-      if (had) { log("push: the cockpit's token changed; every device was removed"); save(); }
+      if (devices.length) log("push: the cockpit's token changed; every device was removed");
+    }
+    if (changed || data.devices.length !== devices.length) {
+      try { save(); } catch (e) { data = null; throw e; } // read again next time, so the file is cleaned too
     }
     return data;
   }
@@ -112,6 +140,13 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
       fs.renameSync(tmp, file);
     } catch (e) { try { fs.unlinkSync(tmp); } catch (_) { /* never made */ } throw e; }
   }
+  // The new list, or the old one when it can't be saved: memory never says more than the file.
+  function setDevices(list) {
+    const d = load(), before = d.devices;
+    d.devices = list;
+    try { save(); } catch (e) { d.devices = before; throw e; }
+    for (const x of before.concat(list)) if (!before.includes(x) || !list.includes(x)) notBefore.delete(x.endpoint);
+  }
   // For work nobody waits on: a failure is logged, never thrown.
   function quietly(what, fn) { try { return fn(); } catch (e) { log(`push: ${what}: ${e.code || e.message}`); } }
 
@@ -122,9 +157,7 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
       d.key = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }).d;
       try { save(); } catch (e) { delete d.key; throw e; } // a key that isn't kept would strand the devices that used it
     }
-    const ecdh = crypto.createECDH('prime256v1');
-    ecdh.setPrivateKey(d.key, 'base64url');
-    return ecdh.getPublicKey('base64url');
+    return publicOf(d.key).toString('base64url');
   }
 
   // Who sends: a signed token per push service (RFC 8292). Apple asks not to renew it more than once an hour.
@@ -148,7 +181,7 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
     if (now() < (notBefore.get(device.endpoint) || 0)) return { ok: false, status: 429, retry: true };
     let headers, body;
     try {
-      body = encrypt(JSON.stringify(message), device);
+      body = encrypt(JSON.stringify(message), device, { pad: PAD });
       headers = { authorization: authorization(url.origin), ttl: String(TTL), urgency: 'high',
         'content-type': 'application/octet-stream', 'content-encoding': 'aes128gcm', 'content-length': body.length };
     } catch (e) { log('push: could not make the message: ' + (e.code || e.message)); return { ok: false, status: 0 }; }
@@ -157,16 +190,18 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
     const { status } = r, ok = status >= 200 && status < 300;
     if (!ok) log(`push: ${url.hostname} answered ${status}`);
     const wrongKey = status === 404 && url.hostname === 'updates.push.services.mozilla.com' && errno(r.body) === 102;
-    quietly('could not save a device', () => {
-      const d = load();
-      if (!d.devices.includes(device)) return; // removed or renewed meanwhile
-      if ((status === 404 || status === 410) && !wrongKey) { d.devices = d.devices.filter(x => x !== device); save(); }
-      else if (wrongKey && !device.wrongKey) { device.wrongKey = true; save(); }
-      else if (ok && device.wrongKey) { delete device.wrongKey; save(); }
-    });
     const retry = status === 406 || status === 429 || status >= 500;
-    const after = retry ? retryAfter(r.headers) : 0;
-    if (after > 0) notBefore.set(device.endpoint, now() + after);
+    quietly('could not save a device', () => {
+      const { devices } = load();
+      if (!devices.includes(device)) return; // removed or renewed meanwhile
+      const after = retry ? Math.min(retryAfter(r.headers), HOLD_MAX) : 0;
+      if (after > 0) notBefore.set(device.endpoint, now() + after);
+      if ((status === 404 || status === 410) && !wrongKey) setDevices(devices.filter(x => x !== device));
+      else if ((wrongKey || ok) && wrongKey !== !!device.wrongKey) {
+        const { endpoint, p256dh, auth } = device;
+        setDevices(devices.map(x => (x !== device ? x : { endpoint, p256dh, auth, ...(wrongKey && { wrongKey }) })));
+      }
+    });
     return { ok, status, retry };
   }
   function errno(body) { try { return JSON.parse(body).errno; } catch (_) { return null; } } // not every service answers in JSON
@@ -175,8 +210,11 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
     return (/^\d+$/.test(v) ? v * 1000 : Date.parse(v) - now()) || 0;
   }
 
-  // The alert for one episode, to one device: at most TRIES times, and only while that wait is still open.
-  async function alert(sid, ep, endpoint, n = 1) {
+  // The alert for one episode, to one device: at most TRIES times, and only while that wait is still open. Nobody waits for it.
+  function alert(sid, ep, endpoint, n = 1) {
+    attempt(sid, ep, endpoint, n).catch(e => log('push: could not send an alert: ' + (e.code || e.message)));
+  }
+  async function attempt(sid, ep, endpoint, n) {
     if (waits.get(sid) !== ep) return;
     const device = load().devices.find(d => d.endpoint === endpoint);
     if (!device) return;
@@ -196,6 +234,7 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
   function markSent(sid, ep) {
     quietly('could not save that an alert went out', () => {
       const d = load();
+      if (!d.devices.length) return;
       d.sent = d.sent.filter(([id, t]) => id !== sid && now() - t < LATE).concat([[sid, ep.t]]);
       save();
     });
@@ -215,6 +254,7 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
     let ep = waits.get(sid);
     if (!w) { if (ep) { timers.clearTimeout(ep.timer); waits.delete(sid); } return; }
     if (ep) { // the same wait, announced again: remember its newer time, which is the one a restart would see
+      ep.state = w.state; // a question can become a plan
       if (w.t > ep.t) { ep.t = w.t; if (ep.sent) markSent(sid, ep); }
       return;
     }
@@ -222,7 +262,7 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
     ep = { t: w.t, state: w.state, project: String(project || '').split(/[\\/]/).pop().slice(0, 100), sent: false, timer: null };
     waits.set(sid, ep);
     const age = now() - w.t;
-    if (age >= LATE) return;
+    if (age >= LATE) { ep.sent = true; return; } // counts as sent, so a newer notice about it is remembered too
     quietly('could not start an alert', () => {
       ep.sent = load().sent.some(([id, t]) => id === sid && w.t <= t);
       if (!ep.sent) ep.timer = later(() => quietly('could not send an alert', () => due(sid, ep)), Math.min(WAIT, Math.max(SETTLE, WAIT - age)));
@@ -231,23 +271,15 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
 
   function add(sub) {
     if (!enabled) return { ok: false, error: 'phone alerts are turned off in config.json' };
-    const url = allowed(sub && sub.endpoint), k = (sub && sub.keys) || {};
+    const url = allowed(sub && sub.endpoint), { p256dh, auth } = (sub && sub.keys) || {};
     if (!url) return { ok: false, error: 'not the address of a push service the cockpit knows' };
-    const device = { endpoint: url.href, p256dh: k.p256dh, auth: k.auth };
+    if (!goodKeys({ p256dh, auth })) return { ok: false, error: "the device's keys are not valid" };
     try {
-      if (keyBytes(k.p256dh) !== 65 || keyBytes(k.auth) !== 16) throw new Error('wrong length');
-      encrypt('', device); // throws when the key is not a point on the curve
-    } catch (_) { return { ok: false, error: "the device's keys are not valid" }; }
-    let before;
-    try {
-      const d = load(), others = d.devices.filter(x => x.endpoint !== device.endpoint);
+      const others = load().devices.filter(x => x.endpoint !== url.href);
       if (others.length >= MAX_DEVICES) return { ok: false, error: `there are already ${MAX_DEVICES} devices; turn one off first` };
-      before = d.devices;
-      d.devices = others.concat(device);
-      save();
+      setDevices(others.concat({ endpoint: url.href, p256dh, auth }));
       return { ok: true };
     } catch (e) {
-      if (before) data.devices = before;
       log('push: could not save a device: ' + (e.code || e.message));
       return { ok: false, error: 'could not save the device' };
     }
@@ -255,8 +287,8 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
   const href = endpoint => { const u = allowed(endpoint); return u ? u.href : endpoint; }; // as add saved it
   function keep(test) {
     if (!enabled) return;
-    const d = load(), left = d.devices.filter(test);
-    if (left.length !== d.devices.length) { d.devices = left; save(); }
+    const { devices } = load(), left = devices.filter(test);
+    if (left.length !== devices.length) setDevices(left);
   }
 
   async function test(endpoint) {

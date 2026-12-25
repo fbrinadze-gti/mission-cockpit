@@ -60,8 +60,10 @@ function phone(endpoint) {
       const d = crypto.createDecipheriv('aes-128-gcm', h(ikm, salt, 'Content-Encoding: aes128gcm\0', 16), h(ikm, salt, 'Content-Encoding: nonce\0', 12));
       d.setAuthTag(sealed.subarray(-16));
       const text = Buffer.concat([d.update(sealed.subarray(0, -16)), d.final()]);
-      assert.equal(text[text.length - 1], 2);
-      return JSON.parse(text.subarray(0, -1).toString('utf8'));
+      let end = text.length - 1;
+      while (end > 0 && text[end] === 0) end--; // padding: a 2, then zeros
+      assert.equal(text[end], 2);
+      return JSON.parse(text.subarray(0, end).toString('utf8'));
     }
   };
 }
@@ -119,7 +121,8 @@ const REFUSED = ['http://web.push.apple.com/x', 'https://web.push.apple.com:8443
   'https://127.0.0.1/x', 'https://[::1]/x', 'https://localhost/x', 'https://evil-push.apple.com.example.com/x', 'https://notpush.apple.com/x',
   'https://push.apple.com/x', 'https://evilnotify.windows.com/x', 'https://a.fcm.googleapis.com/x', 'https://fcm.googleapis.com.example.com/x',
   'https://example.com/#.push.apple.com', 'https://example.com\\.push.apple.com/x', 'ftp://fcm.googleapis.com/x', 'nonsense', '', null, 7,
-  'https://fcm.googleapis.com/' + 'a'.repeat(3000)];
+  'https://fcm.googleapis.com/' + 'a'.repeat(3000), 'https://fcm.googleapis.com/' + '\u20ac'.repeat(1000), // over the limit once encoded
+  'https://.push.apple.com/x', 'https://a..notify.windows.com/x'];
 
 test('add refuses http, a port, a username, an IP, localhost, evil-push.apple.com.example.com and notpush.apple.com', t => {
   const r = rig(t);
@@ -364,7 +367,7 @@ test('push.json is owner-only; a broken one is set aside and does not stop the s
     assert.equal(mode(), 0o600, 'tightened when read');
   }
   assert.deepEqual(fs.readdirSync(r.dir), ['push.json'], 'no temporary file left');
-  for (const text of ['{"devices":[', 'null', '[]', '{"devices":{}}', '{"devices":[null],"sent":[]}', '{"devices":[],"sent":[],"key":"short"}']) {
+  for (const text of ['{"devices":[', 'null', '[]', '{"devices":{}}', '{"devices":[],"sent":[],"key":"short"}']) {
     fs.writeFileSync(r.file, text);
     const next = rig(t, { dir: r.dir });
     assert.equal(next.push.count(), 0, text);
@@ -403,4 +406,190 @@ test('"push": false sends nothing and saves nothing', async t => {
       { env: { ...process.env, COCKPIT_DIR: r.dir }, encoding: 'utf8' }).trim();
   };
   assert.deepEqual([setting({ push: false }), setting({})], ['false', 'true']);
+});
+
+// ---------- from the review of the first version ----------
+// The next rename fails, as it does when a virus scanner holds the file.
+function failOnce(t) {
+  const real = fs.renameSync;
+  fs.renameSync = () => { fs.renameSync = real; throw Object.assign(new Error('locked'), { code: 'EPERM' }); };
+  t.after(() => { fs.renameSync = real; });
+}
+
+test('a removal that could not be saved throws, and trying again really removes', t => {
+  for (const off of [p => p.removeAll(), p => p.remove(APPLE + 'x')]) {
+    const r = rig(t);
+    r.push.add(phone(APPLE + 'x').sub);
+    failOnce(t);
+    assert.throws(() => off(r.push), /locked/);
+    assert.equal(r.push.count(), 1);
+    off(r.push);
+    assert.equal(r.push.count(), 0);
+    assert.equal(rig(t, { dir: r.dir }).push.count(), 0);
+  }
+});
+
+test('a new token whose clean-up could not be saved is cleaned up at the next use', t => {
+  const r = rig(t);
+  r.push.add(phone(APPLE + 'x').sub);
+  failOnce(t);
+  const next = rig(t, { dir: r.dir, sendKeyHash: 'h2' });
+  assert.equal(r.saved().devices.length, 1);
+  next.push.removeAll();
+  assert.deepEqual(r.saved().devices, []);
+});
+
+test('a reply that could not be saved is acted on again by the next one', async t => {
+  let answer = { status: 404, body: '{"errno":102}' };
+  const r = rig(t, { reply: () => answer });
+  r.push.add(phone(MOZILLA + 'x').sub);
+  failOnce(t);
+  await r.push.test(MOZILLA + 'x');
+  assert.equal(r.saved().devices[0].wrongKey, undefined);
+  await r.push.test(MOZILLA + 'x');
+  assert.equal(r.saved().devices[0].wrongKey, true);
+  answer = { status: 410 };
+  failOnce(t);
+  await r.push.test(MOZILLA + 'x');
+  assert.equal(r.push.count(), 1);
+  await r.push.test(MOZILLA + 'x');
+  assert.deepEqual(r.saved().devices, []);
+});
+
+test('add refuses keys that are not strings, are too long or are not plain base64url, and a restart keeps the good device', t => {
+  const r = rig(t), good = phone(APPLE + 'good');
+  assert.equal(r.push.add(good.sub).ok, true);
+  const key = r.push.publicKey(), { p256dh, auth } = phone('x').sub.keys;
+  const bad = [{ p256dh: [...b64(p256dh)], auth }, { p256dh, auth: [...b64(auth)] }, { p256dh: b64(p256dh), auth }, { p256dh, auth: { length: 22 } },
+    { p256dh: '!'.repeat(3e6) + p256dh, auth }, { p256dh, auth: auth + '\n' }, { p256dh: p256dh + '=', auth }, { p256dh, auth: auth + '==' }];
+  for (const keys of bad) assert.equal(r.push.add({ endpoint: APPLE + 'bad', keys }).ok, false, JSON.stringify(keys).slice(0, 60));
+  const again = rig(t, { dir: r.dir });
+  assert.equal(again.push.count(), 1);
+  assert.equal(again.push.publicKey(), key);
+  assert.ok(!fs.existsSync(r.file + '.broken'));
+});
+
+test('one bad device in push.json costs neither the others nor the sender key', async t => {
+  const r = rig(t), good = phone(APPLE + 'good');
+  r.push.add(good.sub);
+  const key = r.push.publicKey(), j = r.saved(), d = j.devices[0];
+  const off = Buffer.alloc(65, 1); off[0] = 4;
+  j.devices = [null, 7, { ...d, endpoint: 5 }, { ...d, p256dh: [4, 1] }, { ...d, auth: d.auth + '!' }, { ...d, p256dh: off.toString('base64url') }, {}, d];
+  j.sent = [null, ['a'], ['b', 'c'], ['ok', START]];
+  fs.writeFileSync(r.file, JSON.stringify(j));
+  const again = rig(t, { dir: r.dir });
+  assert.equal(again.push.count(), 1);
+  assert.equal(again.push.publicKey(), key);
+  assert.deepEqual([again.saved().devices, again.saved().sent], [[d], [['ok', START]]]);
+  assert.deepEqual(await again.push.test(good.sub.endpoint), { ok: true, status: 201 });
+  assert.ok(!fs.existsSync(r.file + '.broken'));
+});
+
+test('an alert that cannot be made is logged, never an unhandled rejection', async t => {
+  const r = rig(t), stray = [], hear = e => stray.push(e);
+  process.on('unhandledRejection', hear);
+  t.after(() => process.off('unhandledRejection', hear));
+  r.push.add(phone(APPLE + 'x').sub);
+  r.push.watch('bad\ud800', 'p', ask(START));
+  await r.clock.advance(MIN);
+  assert.deepEqual(stray, []);
+  assert.ok(r.logs.some(l => /could not send an alert/.test(l)), r.logs.join());
+});
+
+test('a wait too old to alert stays quiet when it is announced again and the server restarts once more', async t => {
+  const r = rig(t), clock = r.clock;
+  r.push.add(phone(APPLE + 'x').sub);
+  r.push.watch('a', 'p', ask(START));
+  await clock.advance(20 * MIN);
+  assert.equal(r.sent.length, 1);
+  const two = rig(t, { dir: r.dir, clock });
+  two.push.watch('a', 'p', ask(START));
+  two.push.watch('a', 'p', ask(clock.now()));
+  await clock.advance(MIN);
+  const three = rig(t, { dir: r.dir, clock });
+  three.push.watch('a', 'p', ask(clock.now() - MIN));
+  await clock.advance(HOUR);
+  assert.equal(two.sent.length + three.sent.length, 0);
+
+  const none = rig(t);
+  none.push.watch('a', 'p', ask(START - HOUR));
+  none.push.watch('a', 'p', ask(START));
+  assert.deepEqual(fs.readdirSync(none.dir), [], 'without a device nothing is written');
+});
+
+test('a question that became a plan is announced as a plan', async t => {
+  const r = rig(t), p = phone(APPLE + 'x');
+  r.push.add(p.sub);
+  r.push.watch('a', 'p', ask(START));
+  r.push.watch('a', 'p', ask(START, 'plan'));
+  await r.clock.advance(30e3);
+  assert.deepEqual(r.sent.map(s => p.read(s.body).kind), ['plan']);
+});
+
+test('Retry-After holds a device back for an hour at most, and not after it is removed or added again', async t => {
+  const r = rig(t, { reply: (url, n) => (n % 2 ? { status: 429, headers: { 'retry-after': '999999999' } } : { status: 201 }) }), p = phone(APPLE + 'x');
+  const go = () => r.push.test(APPLE + 'x').then(x => x.status);
+  r.push.add(p.sub);
+  assert.equal(await go(), 429);
+  await r.clock.advance(HOUR - 1);
+  await go();
+  assert.equal(r.sent.length, 1);
+  await r.clock.advance(1);
+  assert.equal(await go(), 201);
+  for (const [renew, n] of [[() => r.push.add(p.sub), 4], [() => { r.push.removeAll(); r.push.add(p.sub); }, 6]]) {
+    assert.equal(await go(), 429);
+    renew();
+    assert.equal(await go(), 201);
+    assert.equal(r.sent.length, n);
+  }
+});
+
+test('every message has the same length, whatever it says', async t => {
+  const r = rig(t), p = phone(APPLE + 'x');
+  r.push.add(p.sub);
+  await r.push.test(APPLE + 'x');
+  r.push.watch('a', 'p', ask(START));
+  r.push.watch('b'.repeat(490), '\u0001'.repeat(300), ask(START, 'plan')); // the longest there can be: six bytes a character
+  await r.clock.advance(30e3);
+  assert.equal(r.sent.length, 3);
+  assert.equal(new Set(r.sent.map(s => s.body.length)).size, 1, r.sent.map(s => s.body.length).join());
+  assert.ok(r.sent[0].body.length <= 4096);
+  assert.equal(p.read(r.sent[2].body).project.length, 100);
+});
+
+test('an address is saved without its #, so it is still one device', t => {
+  const r = rig(t), p = phone(APPLE + 'x');
+  for (const e of ['x', 'x#', 'x#y']) assert.equal(r.push.add({ ...p.sub, endpoint: APPLE + e }).ok, true);
+  assert.deepEqual(r.saved().devices.map(d => d.endpoint), [APPLE + 'x']);
+});
+
+test('answered while a send is in flight: no second try, and the next question has its own alert', async t => {
+  const open = [], r = rig(t, { reply: () => new Promise(done => open.push(done)) });
+  r.push.add(phone(APPLE + 'x').sub);
+  r.push.watch('a', 'p', ask(START));
+  await r.clock.advance(30e3);
+  assert.equal(open.length, 1);
+  r.push.watch('a', 'p', null);
+  r.push.watch('a', 'p', ask(r.clock.now()));
+  open[0]({ status: 503 });
+  await r.clock.advance(HOUR);
+  assert.equal(r.sent.length, 2);
+  assert.equal(r.sent[1].at, START + MIN);
+});
+
+test('a device removed while a send is in flight stays removed, and a late Retry-After does not hold it back', async t => {
+  const open = [], r = rig(t, { reply: () => new Promise(done => open.push(done)) }), p = phone(APPLE + 'x');
+  r.push.add(p.sub);
+  const first = r.push.test(APPLE + 'x');
+  await settle();
+  r.push.removeAll();
+  open[0]({ status: 429, headers: { 'retry-after': '600' } });
+  await first;
+  assert.equal(r.push.count(), 0);
+  r.push.add(p.sub);
+  const second = r.push.test(APPLE + 'x');
+  await settle();
+  assert.equal(open.length, 2);
+  open[1]({ status: 201 });
+  assert.deepEqual(await second, { ok: true, status: 201 });
 });

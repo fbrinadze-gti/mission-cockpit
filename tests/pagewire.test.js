@@ -488,3 +488,15 @@ test('on a phone the choices are in the menu, which every page with tasks has', 
   const css = fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'index.html'), 'utf8');
   assert.match(css, /#waiting-text\{[^}]*overflow-wrap:anywhere/); assert.match(css, /\.tb \.ds\{[^}]*overflow-wrap:anywhere/);
 });
+
+/* ---------- Now or Whole mission ---------- */
+test('the timeline opens on Now, remembers Whole mission, and a finished mission shows whole with no switch', async () => {
+  const range = (p, v) => p.doc.querySelector(`[data-range="${v}"]`), pressed = p => ['now', 'all'].map(v => range(p, v).getAttribute('aria-pressed'));
+  const p = await open(TWO);
+  assert.equal(p.$('range-seg').hidden, false); assert.deepEqual(pressed(p), ['true', 'false']);
+  range(p, 'all').click(); p.tick();
+  assert.deepEqual(pressed(p), ['false', 'true']); assert.equal(p.win.localStorage.getItem('cockpit-range'), 'all');
+  assert.deepEqual(pressed(await open(TWO, { store: { 'cockpit-range': 'all' } })), ['false', 'true']);
+  emit(p, fin(1)); emit(p, fin(2));
+  assert.equal(p.$('range-seg').hidden, true);
+});

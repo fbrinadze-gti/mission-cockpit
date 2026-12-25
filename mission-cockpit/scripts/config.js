@@ -143,5 +143,7 @@ module.exports = {
   history: file.history !== false,
   historyDays: Number(file.historyDays || 90),
   historyFile: path.join(dir, 'history.json'),
+  // Phone alerts (push.js). Nothing is sent until a device turns them on; false hides them and sends nothing.
+  push: file.push !== false,
   idleShutdownHours: Number(file.idleShutdownHours || 8)
 };

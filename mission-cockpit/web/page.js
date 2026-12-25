@@ -324,6 +324,7 @@ function lineOf(tk, tone, items, t) {
     if (!it) return 'Finished at ' + clockTime(tk.done) + (tk.started ? ', after ' + dur(tk.done - tk.started) : ''); // the story keeps only so much
   }
   if (tone === 'needs' && it) return sentence(it, tk, t).replace(/ needs you: it /, ' ').replace(/ needs you: /, ' asks: '); // the row's word has said that
+  if (tone === 'stuck' && it) return sentence(it, tk, t).replace(/^.*? is stuck: (it )?(.)/, function (_, a, c) { return c.toUpperCase(); });
   it = it || items[items.length - 1];
   return it ? sentence(it, tk, t) : tk.activeForm || TONES[tone][0];
 }
@@ -1161,7 +1162,7 @@ $('copy-btn').addEventListener('click', function () {
   if (!md) return;
   copyText(md, function (ok) { b.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(function () { b.textContent = 'Copy summary'; }, 1500); });
 });
-$('recap-btn').addEventListener('click', function () { CockpitReview.recapDialog(Core.recap(st, curMission())); });
+$('recap-btn').addEventListener('click', function () { CockpitReview.recapDialog(Core.recap(shareFrom(), curMission())); });
 
 /* ---------- ALL SESSIONS: the shared clock (sessions.js) ---------- */
 var hangarList = null;

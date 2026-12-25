@@ -331,3 +331,12 @@ test('header and Agents line say one state: stuck with its reason, and Done once
   assert.equal(over.$('status').textContent, 'Done'); assert.match(over.$('crew-btn').textContent, /Claude done/); assert.equal(over.$('status-why').hidden, true);
   assert.match(at([]).$('crew-btn').textContent, /Claude working/); assert.match(at([{ kind: 'waiting', text: 'Claude needs your permission to use Bash' }]).$('crew-btn').textContent, /Claude needs you/);
 });
+
+test('a stuck row says stuck once; its story keeps the whole sentence', () => {
+  const t = Date.now(), base = [{ kind: 'prompt', text: 'Go' }, { kind: 'task_create', id: '1', subject: 'Build it' }, { kind: 'task_update', id: '1', status: 'in_progress' }];
+  const at = (n, ev) => { const p = openPage({ events: base.concat(Array(n).fill(ev)).map((e, i) => ({ t: t - 9000 + i, ...e })), path: '/s/abc' }); p.stream.init(); p.tick(); return p; };
+  const p = at(5, { kind: 'tool', name: 'Bash', summary: 'npm test', fp: 'x', ok: false });
+  assert.match(head(p, 1).textContent, /Stuck\. ‘npm test’ failed 5 times in a row/); assert.doesNotMatch(head(p, 1).textContent, /is stuck/);
+  assert.match(row(p, 1).textContent, /Claude is stuck: ‘npm test’ failed 5 times in a row/);
+  assert.match(head(at(6, { kind: 'tool', name: 'Edit', file: 'a.js' }), 1).textContent, /Stuck\. Edited a\.js 6 times/);
+});

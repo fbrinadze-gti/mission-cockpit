@@ -1531,7 +1531,7 @@
   }
 
   // What the shareable recap image shows, and nothing else: no prompts, file names or cost. The title is
-  // only a placeholder for the user to edit (a mission label is the prompt's own words). minutes is
+  // only a placeholder for the user to edit (a mission label is the prompt's own words). ms is
   // missionTime. Unfinished: to the last event for the current
   // mission, to its own last task event for an earlier one. accuracy is
   // the shorter of forecast and actual over the longer, in percent; null without a real plan (missionTime).
@@ -1547,7 +1547,7 @@
       title: 'Mission ' + m,
       tasks: ts.length,
       agents: missionAgents(st, m).length,
-      minutes: Math.max(0, Math.round((last - time.start) / 60000)),
+      ms: Math.max(0, last - time.start),
       accuracy: p && time.planned != null && p.planned > 0 && p.actual > 0 ? Math.round(Math.min(p.planned, p.actual) / Math.max(p.planned, p.actual) * 100) : null
     };
   }

@@ -384,7 +384,7 @@
     function stat(v, one, many, color, suffix) { if (v != null) stats.push({ value: v + (suffix || ''), label: v === 1 ? one : many, color: color }); }
     stat(data.tasks, 'Task', 'Tasks', '#4fd1ff');
     stat(data.agents || null, 'Agent', 'Agents', '#a78bfa');
-    stat(data.minutes, 'Minute', 'Minutes', '#ffb347');
+    stat(data.ms == null ? null : Core.took(data.ms), 'Time taken', 'Time taken', '#ffb347');
     stat(data.accuracy, 'Estimate accuracy', 'Estimate accuracy', '#3ee08f', '%');
     return { title: visible(String(title == null ? data.title || '' : title)).trim(), stats: stats, repo: REPO };
   }

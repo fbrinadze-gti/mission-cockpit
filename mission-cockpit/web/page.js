@@ -819,10 +819,24 @@ document.addEventListener('click', function (e) {
   if (to.charAt(0) !== '/' || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !holds()) return;
   e.preventDefault(); visit(to);
 });
+// A page without a key (a new browser, a phone's Home Screen app) can be given the link. Not a <form>: nothing may send it.
+var NO_KEY = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit.' +
+  '<span class="paste">Or paste the link here:<input id="paste" type="text" aria-label="Cockpit link" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
+  '<button class="btn" id="paste-go">Connect</button></span><span id="paste-say" role="alert"></span>';
+// Keeps the key and drops the rest of the text. The reload reads it as a saved key.
+function takeLink() {
+  var box = $('paste'), m = /#k=([0-9a-f]{64})(?![0-9a-z])/.exec(box.value), say = $('paste-say');
+  if (!m) { say.textContent = 'There is no key in that. Copy the whole link, to the end.'; return; }
+  try { localStorage.setItem('cockpit-key', m[1]); }
+  catch (e) { say.textContent = 'This browser would not save the key. Open the link itself instead.'; return; }
+  box.value = '';
+  leave(function () { leaving = true; location.reload(); });
+}
+$('notice').addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'paste') takeLink(); });
 function renderNotice() {
   var html = '';
   if (leaveTo) html = 'You have an unsent answer. Leave anyway? <button class="btn" id="leave-no">Stay here</button><button class="btn" id="leave-yes">Leave</button>';
-  else if (noKeyShown) html = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit.';
+  else if (noKeyShown) html = NO_KEY;
   else if (demoSaid) html = esc(demoSaid);
   else if (unreachable) html = 'Can\'t reach the cockpit. Trying again.';
   else if (offer) html = 'NEW SESSION · ' + esc((offer.project || 'SESSION').toUpperCase() + ' — ' + Core.trunc(offer.label || offer.id, 50)) +
@@ -832,6 +846,7 @@ function renderNotice() {
 }
 $('notice').addEventListener('click', function (e) {
   var id = e.target.id, go = leaveTo;
+  if (id === 'paste-go') return takeLink();
   if (id === 'notice-x') offer = null;
   else if (id === 'leave-yes' || id === 'leave-no') leaveTo = null;
   else return;

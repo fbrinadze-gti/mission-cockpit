@@ -249,3 +249,49 @@ test('#96: finished missions collapse into one native menu; a tab click ignores 
   assert.match(html, /\$\('missions'\)\.addEventListener\('change'/);
   assert.match(html, /closest\('button\.tab'\)/);
 });
+
+/* ---------- v1.14.0: a page without a key takes a pasted link ---------- */
+{
+  const { openPage } = require('./fixtures/dom');
+  const K = '0123456789abcdef'.repeat(4);
+  const noKey = () => {
+    const p = openPage({ key: null, protocol: 'https:', hostname: 'box.tail1.ts.net' });
+    p.reloads = 0; p.win.location.reload = () => { p.reloads++; };
+    p.give = text => { p.$('paste').value = text; p.$('paste-go').click(); };
+    return p;
+  };
+
+  test('a page without a key has a field for the link, and no form that could send it', () => {
+    const p = noKey(), box = p.$('paste');
+    assert.match(p.$('notice').innerHTML, /This tab has no key/);
+    assert.equal(box.getAttribute('spellcheck'), 'false');
+    assert.equal(box.getAttribute('autocomplete'), 'off');
+    assert.ok(box.getAttribute('aria-label'));
+    assert.doesNotMatch(p.$('notice').innerHTML, /<form/);
+  });
+
+  test('a pasted link leaves only its key behind, and is sent nowhere', () => {
+    for (const enter of [false, true]) {
+      const p = noKey(), text = '  Open https://box.tail1.ts.net/#k=' + K + '  secret-words ';
+      p.$('paste').value = text;
+      if (enter) p.$('paste').emit('keydown', { key: 'Enter' }); else p.$('paste-go').click();
+      assert.equal(p.store['cockpit-key'], K);
+      assert.equal(p.reloads, 1);
+      assert.equal(p.$('paste').value, '');
+      assert.deepEqual(p.calls, []);
+      assert.ok(!JSON.stringify(p.store).includes('secret-words'));
+    }
+  });
+
+  test('text without a 64-character hex key is refused and not repeated', () => {
+    for (const bad of ['', 'hello', 'https://box.tail1.ts.net/#k=abc', '#k=' + K + 'f', '#k=' + 'g'.repeat(64), K]) {
+      const p = noKey();
+      p.give(bad);
+      assert.equal(p.store['cockpit-key'], undefined, bad);
+      assert.equal(p.reloads, 0, bad);
+      assert.deepEqual(p.calls, [], bad);
+      assert.match(p.$('paste-say').textContent, /no key/i, bad);
+      if (bad) assert.ok(!p.$('notice').innerHTML.includes(bad), bad);
+    }
+  });
+}

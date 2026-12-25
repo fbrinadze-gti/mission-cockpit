@@ -95,7 +95,7 @@ const barY = (p, id) => +/<rect class="row-bg"[^>]* y="([\d.]+)"/.exec(p.$('gant
 
 test('every id the page looks up is in the markup, and there is one reply slot', () => {
   const src = fs.readFileSync(path.join(WEB, 'page.js'), 'utf8'), html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
-  const made = ['launch', 'liftoff', 'replay']; // made by the script (replay is in the markup too, and again in the REPLAY bar)
+  const made = ['launch', 'liftoff', 'replay', 'paste', 'paste-say']; // made by the script (replay is in the markup too, and again in the REPLAY bar)
   const ids = [...new Set([...src.matchAll(/\$\('([\w-]+)'\)/g)].map(m => m[1]))].filter(id => !made.includes(id));
   assert.deepEqual(ids.filter(id => !html.includes(`id="${id}"`)), []);
   assert.equal((html.match(/id="reply-slot"/g) || []).length, 1);

@@ -144,3 +144,33 @@ test('cli status --json parses and has api 1', () => {
   assert.ok(v.version && v.url.includes('#k='));
   assert.ok(Array.isArray(v.sessions));
 });
+
+// The code drawn in a terminal, read back into a matrix. Without colours, ink is a light module.
+function drawn(out) {
+  const HALF = { '\u2588': [false, false], '\u2580': [false, true], '\u2584': [true, false], ' ': [true, true] };
+  const lines = out.split('\n').filter(l => /^[\u2588\u2580\u2584 ]{21,}$/.test(l));
+  const rows = lines.flatMap(l => [0, 1].map(i => [...l].map(c => HALF[c][i])));
+  const size = lines.length && lines[0].length - 8; // 4 quiet modules on each side
+  return rows.slice(4, 4 + size).map(r => r.slice(4, 4 + size));
+}
+
+test('cli phone draws the link as a QR code and still prints it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-qr-'));
+  try {
+    const token = 'd'.repeat(64);
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ remoteHost: 'box.tail1.ts.net' }));
+    fs.writeFileSync(path.join(dir, 'token'), token);
+    const r = cli(['phone'], { env: { COCKPIT_DIR: dir } });
+    const link = 'https://box.tail1.ts.net/#k=' + require('../mission-cockpit/scripts/config').proof(token, 'page');
+    assert.equal(r.code, 0, r.out);
+    assert.ok(r.out.includes(link), r.out);
+    assert.deepEqual(drawn(r.out), require('../mission-cockpit/web/qr.js').matrix(link));
+    assert.ok(!r.out.includes('\x1b['), 'no colour codes when not a terminal');
+    // In a terminal it is black on white, so ink is the dark modules: the same characters, the other way round.
+    fs.writeFileSync(path.join(dir, 'tty.js'), 'process.stdout.isTTY = true;');
+    const tty = cli(['phone'], { env: { COCKPIT_DIR: dir, NODE_OPTIONS: '--require ./tty.js', NO_COLOR: '' }, cwd: dir }).out;
+    const flip = { ' ': '\u2588', '\u2588': ' ', '\u2580': '\u2584', '\u2584': '\u2580' };
+    const rows = [...tty.matchAll(/\x1b\[30;107m(.+)\x1b\[0m/g)].map(m => m[1].replace(/./g, c => flip[c]));
+    assert.deepEqual(drawn(rows.join('\n')), require('../mission-cockpit/web/qr.js').matrix(link));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

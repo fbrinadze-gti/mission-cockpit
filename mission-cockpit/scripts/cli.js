@@ -118,6 +118,23 @@ async function wait(id, mission, until, timeoutArg = '30m') {
   }
 }
 
+// A QR code in half-block characters, two module rows to a line, with its quiet zone of 4.
+function qrText(text) {
+  const m = require('../web/qr.js').matrix(text), size = m.length + 8;
+  const dark = (r, c) => !!(m[r - 4] && m[r - 4][c - 4]);
+  // In a terminal: black on white, whatever its colours are. Anywhere else there is no colour, so the ink is
+  // the light modules, which is right on a dark background.
+  const colour = process.stdout.isTTY && !process.env.NO_COLOR;
+  const ink = colour ? dark : (r, c) => !dark(r, c);
+  const lines = [];
+  for (let r = 0; r < size; r += 2) {
+    let line = '';
+    for (let c = 0; c < size; c++) line += ' \u2584\u2580\u2588'[(ink(r, c) ? 2 : 0) + (ink(r + 1, c) ? 1 : 0)];
+    lines.push(colour ? '\x1b[30;107m' + line + '\x1b[0m' : line);
+  }
+  return lines.join('\n');
+}
+
 // Phone access: print what to run and the link. Changes nothing, starts nothing.
 function phone() {
   const file = path.join(cfg.dir, 'config.json');
@@ -133,7 +150,13 @@ function phone() {
   console.log('2. On this computer run: tailscale serve --bg http://127.0.0.1:' + cfg.port);
   console.log('   Use serve, never funnel: funnel would publish the cockpit to the internet.');
   const k = pageKey(cfg.readToken());
-  if (k) console.log('Then open on the phone: https://' + cfg.remoteHost + '/#k=' + k);
+  const link = 'https://' + cfg.remoteHost + '/#k=' + k;
+  if (k) {
+    console.log('Then open on the phone: ' + link);
+    console.log('Or point the phone\'s camera at this code. It is that link, so show it to nobody else.');
+    // Only a link past 213 bytes (a host name of about 140) does not fit; the line above still has it.
+    if (Buffer.byteLength(link) <= 213) console.log(qrText(link));
+  }
   else console.log('No key yet: start the cockpit (/cockpit), then run this again for the link.');
   console.log('If the cockpit was already running when you set remoteHost, stop it first: node ' + __filename + ' stop');
   console.log('To turn it off: tailscale serve --https=443 off, remove "remoteHost" from ' + file + ', and stop the cockpit.');

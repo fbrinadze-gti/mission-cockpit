@@ -169,16 +169,18 @@ test('an empty Flight Plan explains what will appear, outside demo and replay (#
   assert.match(html, /demo \? '<div class="empty"><b>NO FLIGHT PLAN FILED<\/b>Waiting for Claude/);
 });
 
-test('desktop notifications are opt-in, guarded and ask only from the bell (#60)', () => {
-  assert.match(html, /id="notify-btn"[^>]*aria-label=/);
+test('desktop notifications are opt-in and guarded; permission is asked only by the Alerts panel (#60)', () => {
+  const alerts = fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'alerts.js'), 'utf8');
+  assert.match(html, /id="notify-btn"[^>]*>Alerts</);
   assert.match(html, /cockpit-notify/);
   assert.match(html, /Core\.alertsFor\(/);
   assert.equal((html.match(/new Notification\(/g) || []).length, 1);
-  assert.equal((html.match(/requestPermission\(/g) || []).length, 1);
+  assert.equal((html.match(/requestPermission\(/g) || []).length, 0);
   assert.ok(/typeof Notification/.test(html.slice(html.indexOf('function notifyNew'), html.indexOf('new Notification('))), 'new Notification( sits behind a typeof guard');
-  const click = /\$\('notify-btn'\)\.addEventListener\('click', function \(\) \{[\s\S]*?\n\}\);/.exec(html);
-  assert.ok(click && /requestPermission\(/.test(click[0]), 'requestPermission is called from the bell click handler');
-  assert.match(html, /blocked by the browser/);
+  // Both calls sit in a function that only a button's click runs; alerts.test.js checks it by clicking.
+  assert.equal((alerts.match(/requestPermission\(/g) || []).length, 2);
+  for (const fn of ['desktop', 'turnOn']) assert.match(new RegExp('function ' + fn + '\\(\\) \\{[\\s\\S]*?\\n  \\}').exec(alerts)[0], /requestPermission\(/);
+  assert.match(alerts, /blocked by the browser/);
   assert.match(html, /document\.hidden \|\| !document\.hasFocus\(\)/);
 });
 

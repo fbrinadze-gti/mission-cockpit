@@ -43,6 +43,7 @@ See [How it works](README.md#how-it-works) for how the parts talk. Under `missio
 | `web/qr.js` | The QR code of the phone link |
 | `web/review.js`, `web/review.css` | Changes by task and the recap picture |
 | `web/sw.js`, `web/manifest.webmanifest`, `web/icon-180.png` | The worker that shows phone alerts; the Home Screen app |
+| `web/alerts.js` | The Alerts panel: desktop notifications, phone alerts, the phone link |
 | `web/share.js` | The finish moment and the picture to share |
 | `web/board.html`, `web/board.css`, `web/board-page.js` | The team board page |
 

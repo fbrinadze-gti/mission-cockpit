@@ -1277,10 +1277,12 @@ test('phone alerts: a page can add, test and remove a device, and is told what w
   assert.equal((await s.api('POST', { action: 'add', subscription: b.subscription })).devices, 2);
   assert.deepEqual(await s.api('POST', { action: 'test', subscription: a.subscription }), { status: 200, ok: true, devices: 2 });
   assert.equal(a.read(s.sent[0].body).kind, 'test');
+  assert.deepEqual(await s.api('POST', { action: 'check', subscription: a.subscription }), { status: 200, ok: true, devices: 2, on: true, wrongKey: false });
+  assert.equal((await s.api('POST', { action: 'check', subscription: device().subscription })).on, false);
   assert.deepEqual(await s.api('POST', { action: 'remove', subscription: a.subscription }), { status: 200, ok: true, devices: 1 });
   assert.deepEqual(await s.api('POST', { action: 'removeAll' }), { status: 200, ok: true, devices: 0 });
   assert.equal((await s.api('GET')).publicKey, first.publicKey);
-  for (const body of [{ action: 'test', subscription: a.subscription }, { action: 'add' }, { action: 'add', subscription: { endpoint: 'https://evil.example/x', keys: a.subscription.keys } },
+  for (const body of [{ action: 'test', subscription: a.subscription }, { action: 'check' }, { action: 'add' }, { action: 'add', subscription: { endpoint: 'https://evil.example/x', keys: a.subscription.keys } },
     { action: 'remove' }, { action: 'test', subscription: { endpoint: 5 } }, { action: 'constructor' }, {}, [], 5]) {
     const r = await s.api('POST', body);
     assert.deepEqual([r.ok, typeof r.error], [false, 'string'], JSON.stringify(body));

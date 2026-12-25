@@ -352,6 +352,22 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
   #hangar{padding:14px}
   #foot{padding-bottom:72px} /* clear of the notice */
 }
+
+/* alerts:start (alerts.js). The design's colours, with the page's own as fallback. */
+dialog.alerts{width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto;padding:0 20px 20px;color:var(--ink);background:var(--page,var(--bg));border:1px solid var(--line);border-radius:var(--radius-sheet,24px);box-shadow:var(--shadow-float,0 12px 40px var(--shadow));overflow-wrap:anywhere}
+dialog.alerts::backdrop{background:#0008}
+.alerts h2{margin:0;font-size:22px;line-height:26px} .alerts h2:focus,.al-said:focus{outline:0}
+.alerts h3{margin:0 0 4px;font-size:15px;line-height:20px}
+.alerts section{margin-bottom:12px;padding:16px;background:var(--surface,var(--panel));border-radius:var(--radius-group,14px)}
+.alerts p,.alerts ol{margin:0 0 12px;color:var(--muted,var(--dim))} .alerts ol{padding-left:22px} .alerts .al-state,.alerts li{color:var(--ink)}
+.al-head,.al-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px} .al-head{position:sticky;top:0;z-index:1;justify-content:space-between;padding:16px 0 12px;background:inherit}
+.alerts .al-said{flex:1 1 100%;margin:0;font-weight:600;color:var(--ink)} .al-said:empty{display:none}
+.alerts .btn{min-height:44px} .alerts .al-go{background:var(--action,var(--cyan));border-color:var(--action,var(--cyan));color:var(--on-action,var(--onaccent));font-weight:600}
+.alerts[aria-busy=true] .al-act .btn{opacity:.6}
+.al-qr{width:200px;margin-bottom:12px;background:#fff;border-radius:10px} .al-qr svg{display:block;width:100%}
+@media (min-width:1050px) and (pointer:fine){.alerts .btn{min-height:38px}}
+@media (max-width:720px){#notify-btn span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}} /* the header stays on one line; still read out */
+/* alerts:end */
 </style>
 <link rel="stylesheet" href="review.css">
 <link rel="stylesheet" href="reply.css">
@@ -360,7 +376,7 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
 <header id="top">
   <div class="brand"><span id="link" class="lamp"></span>CC<b>//</b>COCKPIT</div>
   <button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button>
-  <button class="btn" id="notify-btn" aria-label="Turn desktop notifications on" hidden></button>
+  <button class="btn" id="notify-btn" aria-haspopup="dialog" hidden>Alerts</button>
   <button class="btn" id="menu-btn" aria-expanded="false" aria-controls="picker-cell menu-tools">Menu</button>
   <div id="picker-cell"><a class="btn" id="hangar-btn" href="/">All sessions</a><button class="btn" id="replay-btn" title="Play this session back from the start">Replay</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">Copy summary</button><button class="btn" id="recap-btn" title="Save a picture of this mission's numbers" hidden>Save recap</button><button class="btn" id="share-btn" title="A picture of this finished mission to share" hidden>Share</button></div>
   <div id="menu-tools"></div>
@@ -424,6 +440,8 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
 <script src="sessions.js"></script>
 <script src="demo.js"></script>
 <script src="share.js"></script>
+<script src="qr.js"></script>
+<script src="alerts.js"></script>
 <script src="page.js"></script>
 </body>
 </html>

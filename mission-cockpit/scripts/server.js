@@ -9,7 +9,7 @@
 //        (every /api/ GET but /api/health needs a key: the token as header x-cockpit, the page key as ?k= or
 //        header, or the sending key as header x-cockpit-send) (#50)
 //        /api/reply, /api/note, /api/replies, /api/push   only the sending key, from an allowed or absent Origin
-//   GET  /api/push               phone alerts: {enabled, publicKey, devices}; POST {action: add|test|remove|removeAll, subscription}
+//   GET  /api/push               phone alerts: {enabled, publicKey, devices}; POST {action: add|check|test|remove|removeAll, subscription}
 //   POST /api/pair/start, GET /api/pair   page key: get a code, then (once, for its ticket) the sending key
 //   POST /api/pair/confirm       token: cli.js pair <code>
 //   POST /api/ask, /api/notes/wait   token: ask.js waits here for an answer or a note; held open
@@ -268,7 +268,7 @@ function pairConfirm(code) {
   return { ok };
 }
 
-// Phone alerts on this device. subscription: what the browser's PushManager gave; test and remove need only its endpoint.
+// Phone alerts on this device. subscription: what the browser's PushManager gave; check, test and remove need only its endpoint.
 async function pushRoute(req, res) {
   const post = req.method === 'POST', b = (post && JSON.parse(await readBody(req))) || {};
   if (!cfg.push) return post ? json(res, 409, { ok: false, enabled: false, error: 'Phone alerts are turned off in config.json.' }) : json(res, 200, { enabled: false, publicKey: '', devices: 0 });
@@ -280,7 +280,8 @@ async function pushRoute(req, res) {
       const r = push.add(sub);
       if (!r.ok) return fail(400, 'Alerts could not be turned on: ' + r.error + '.');
     } else if (action === 'removeAll') push.removeAll();
-    else if (!['test', 'remove'].includes(action) || typeof endpoint !== 'string') return fail(400, 'That is not something the cockpit can do.');
+    else if (!['test', 'remove', 'check'].includes(action) || typeof endpoint !== 'string') return fail(400, 'That is not something the cockpit can do.');
+    else if (action === 'check') return json(res, 200, { ok: true, devices: push.count(), ...push.check(endpoint) });
     else if (action === 'remove') push.remove(endpoint);
     else {
       const r = await push.test(endpoint);
@@ -396,7 +397,7 @@ const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port, cfg.remoteHost);
 const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8'], ['plan.js', 'text/javascript; charset=utf-8'],
   ['sessions.js', 'text/javascript; charset=utf-8'], ['reply.js', 'text/javascript; charset=utf-8'], ['reply.css', 'text/css; charset=utf-8'],
   ['demo.js', 'text/javascript; charset=utf-8'], ['motion.js', 'text/javascript; charset=utf-8'], ['review.js', 'text/javascript; charset=utf-8'], ['review.css', 'text/css; charset=utf-8'],
-  ['share.js', 'text/javascript; charset=utf-8'], ['qr.js', 'text/javascript; charset=utf-8'], ['sw.js', 'text/javascript; charset=utf-8'], ['manifest.webmanifest', 'application/manifest+json'], ['icon-180.png', 'image/png']]);
+  ['share.js', 'text/javascript; charset=utf-8'], ['alerts.js', 'text/javascript; charset=utf-8'], ['qr.js', 'text/javascript; charset=utf-8'], ['sw.js', 'text/javascript; charset=utf-8'], ['manifest.webmanifest', 'application/manifest+json'], ['icon-180.png', 'image/png']]);
 
 const server = http.createServer(async (req, res) => {
   // DNS rebinding guard: a hostile site whose domain now resolves to 127.0.0.1 is same-origin

@@ -298,9 +298,15 @@ function create({ dir, now = Date.now, post: send = post, enabled = true, sendKe
     return { ok, status };
   }
 
+  // Whether a device is on the list, and whether its push service said the key it was added with no longer fits.
+  function check(endpoint) {
+    const d = enabled && load().devices.find(x => x.endpoint === href(endpoint));
+    return { on: !!d, wrongKey: !!(d && d.wrongKey) };
+  }
+
   if (enabled) quietly('could not read push.json', load);
   return { publicKey, add, remove: endpoint => keep(d => d.endpoint !== href(endpoint)), removeAll: () => keep(() => false),
-    count: () => (enabled ? load().devices.length : 0), test, watch };
+    count: () => (enabled ? load().devices.length : 0), test, check, watch };
 }
 
 module.exports = { create, encrypt, post };

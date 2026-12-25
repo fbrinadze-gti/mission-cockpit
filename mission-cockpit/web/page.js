@@ -776,23 +776,14 @@ function renderLog() {
 }
 
 /* ---------- desktop notifications (#60) ---------- */
-// Off until the operator turns it on with the bell; permission is asked only from that click.
+// Off until turned on in the Alerts panel (alerts.js), which asks for permission only from that click.
 var BELL = '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.5 11.5h9l-1.2-1.8V7a3.3 3.3 0 0 0-6.6 0v2.7zM6.5 13.5a1.5 1.5 0 0 0 3 0"/></svg>';
 var alertsSeen = {};         // keys already notified, or present when the session was loaded
 function notifyOn() { return typeof Notification !== 'undefined' && localStorage.getItem('cockpit-notify') === '1' && Notification.permission === 'granted'; }
 function seedAlerts() { alertsSeen = {}; Core.alertsFor(st).forEach(function (a) { alertsSeen[a.key] = 1; }); }
-function renderNotify() {
-  var b = $('notify-btn');
-  b.hidden = !!demo || typeof Notification === 'undefined';
-  if (b.hidden) return;
-  var denied = Notification.permission === 'denied', on = notifyOn();
-  b.innerHTML = BELL;
-  b.style.opacity = on ? '1' : '.5';
-  b.title = denied ? 'Notifications are blocked by the browser' : on ? 'Desktop notifications on' : 'Notify me when Claude needs me';
-  b.setAttribute('aria-label', denied ? 'Notifications are blocked by the browser' : on ? 'Turn desktop notifications off' : 'Turn desktop notifications on');
-  b.setAttribute('aria-pressed', on ? 'true' : 'false');
-  notifyNew();
-}
+var served = false;          // our own server sent this page: not the demo on GitHub Pages, not a file
+function showBell() { $('notify-btn').hidden = !served || !!demo; }
+function renderNotify() { showBell(); notifyNew(); }
 function notifyNew() {
   var quiet = demo || !notifyOn() || !(document.hidden || !document.hasFocus());
   Core.alertsFor(st).forEach(function (a) {
@@ -803,12 +794,38 @@ function notifyNew() {
     n.onclick = function () { window.focus(); n.close(); };
   });
 }
-$('notify-btn').addEventListener('click', function () {
-  if (typeof Notification === 'undefined') return;
-  if (notifyOn()) { localStorage.setItem('cockpit-notify', '0'); dirty = true; return; }
-  if (Notification.permission === 'denied') return;
-  Notification.requestPermission().then(function (p) { if (p === 'granted') localStorage.setItem('cockpit-notify', '1'); dirty = true; });
+$('notify-btn').innerHTML = BELL + '<span>Alerts</span>';
+$('notify-btn').addEventListener('click', function () { CockpitAlerts.open(this); });
+CockpitAlerts.init({
+  available: function () { return served && !demo; },
+  pageKey: function () { return noKeyShown ? null : key; },
+  desktop: { on: notifyOn, set: function (on) { localStorage.setItem('cockpit-notify', on ? '1' : '0'); dirty = true; } }
 });
+// The Home Screen app and the worker behind phone alerts (sw.js), once the server has said it is a cockpit.
+function fromServer() {
+  if (served) return;
+  served = true; showBell();
+  [['manifest', '/manifest.webmanifest'], ['apple-touch-icon', '/icon-180.png']].forEach(function (x) {
+    var l = document.createElement('link'); l.setAttribute('rel', x[0]); l.href = x[1]; (document.head || document.body).appendChild(l);
+  });
+  var sw = navigator.serviceWorker;
+  if (!sw) return;
+  // A tapped alert: the worker brings this page to the front, and the page goes there itself, so an unsent answer is asked about.
+  sw.addEventListener('message', function (e) {
+    var d = e.data;
+    if (d && d.type === 'open' && /^\/(s\/[^/\\?#]+)?$/.test(d.url) && key && !noKeyShown) visit(d.url);
+  });
+  if (sw.startMessages) sw.startMessages();
+  clearShown();
+}
+// Whoever is looking at the page needs no alert about it.
+function clearShown() {
+  var sw = navigator.serviceWorker;
+  if (!served || document.hidden || !sw) return;
+  sw.getRegistration('/').then(function (r) { return r ? r.getNotifications() : []; })
+    .then(function (list) { list.forEach(function (n) { n.close(); }); }).catch(function () {}); // no storage, no worker, no alerts
+}
+document.addEventListener('visibilitychange', clearShown);
 
 /* ---------- loop ---------- */
 function renderAll() { renderTop(); renderGantt(); renderAgents(); renderLog(); }
@@ -1179,7 +1196,7 @@ function showHangar(on) {
   if (!on) return;
   $('mission-name').textContent = 'All Claude Code sessions'; $('mission-name').title = '';
   put($('missions'), ''); put($('waiting-text'), ''); $('waiting').style.display = 'none';
-  $('notify-btn').hidden = true; setFavicon(null);
+  showBell(); setFavicon(null);
   renderHangar();
 }
 function hangar() {
@@ -1329,6 +1346,7 @@ function connect() {
     clearTimeout(to);
     if (!h || h.app !== 'mission-cockpit') throw new Error('not cockpit');
     if (unreachable) { unreachable = false; renderNotice(); }
+    fromServer();
     var vl = Core.versionLink(h.version), ve = document.getElementById('ver');
     if (vl && ve) { var va = document.createElement('a'); va.textContent = vl.text; va.href = vl.href; va.target = '_blank'; va.rel = 'noopener'; ve.textContent = ' · '; ve.appendChild(va); }
     if (!key) return noKey();

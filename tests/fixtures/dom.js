@@ -90,6 +90,7 @@ class El {
   contains(e) { while (e && e !== this) e = e.parentNode; return !!e; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  hasAttribute(k) { return k in this.attrs; }
   removeAttribute(k) { delete this.attrs[k]; }
   addEventListener(type, fn) { (this.on[type] = this.on[type] || []).push(fn); }
   // Runs the handlers here and up the tree, like a bubbling event.
@@ -100,7 +101,7 @@ class El {
   click() { this.emit('click'); }
   focus() { this.doc.activeElement = this; }
   select() {} scrollIntoView() {} setSelectionRange() {}
-  showModal() { this.attrs.open = ''; } close() { delete this.attrs.open; }
+  showModal() { this.attrs.open = ''; } close() { if (!('open' in this.attrs)) return; delete this.attrs.open; this.emit('close'); }
   // Every block stacks: an element is as tall as its children, a line of text 20 px. Enough to see a chart move.
   get offsetHeight() {
     if (this.hidden) return 0;
@@ -130,7 +131,8 @@ const failed = { then: () => failed, catch: fn => now(fn(new Error('no server'))
 // key: the saved page key, or null for a browser that never got one.
 // store: what localStorage already holds. phone: a narrow screen. search: the page's location.search.
 // api: (path, options) => [status, body], for every request but the health check and the session list.
-function openPage({ api = null, phone = false, search = '', events = [], path: pathname = '/', protocol = 'http:', hostname = '127.0.0.1', health = true, key = 'a'.repeat(64), store: saved = {} } = {}) {
+// browser: the page's navigator, Notification and PushManager, for a test that needs them.
+function openPage({ browser = {}, api = null, phone = false, search = '', events = [], path: pathname = '/', protocol = 'http:', hostname = '127.0.0.1', health = true, key = 'a'.repeat(64), store: saved = {} } = {}) {
   const doc = { activeElement: null, hidden: false, title: '', on: {} };
   doc.lost = (el, self) => { const a = doc.activeElement; if (a && (self || a !== el) && el.contains(a)) doc.activeElement = null; };
   const root = new El('#root', doc);
@@ -184,7 +186,8 @@ function openPage({ api = null, phone = false, search = '', events = [], path: p
     EventSource, addEventListener(type, fn) { (winOn[type] = winOn[type] || []).push(fn); }, innerWidth: 1600, innerHeight: 900,
     requestAnimationFrame: fn => { frames.push(fn); },
     setInterval: fn => intervals.push(fn), clearInterval() {}, setTimeout: (fn, ms) => { timers.push({ fn, ms, at: ahead + (ms || 0), id: ++ids }); return ids; },
-    clearTimeout: id => { const t = timers.find(x => x.id === id); if (t) t.fn = () => {}; }
+    clearTimeout: id => { const t = timers.find(x => x.id === id); if (t) t.fn = () => {}; },
+    atob, TextEncoder, ...browser
   };
   ctx.window = ctx.self = ctx;
   vm.createContext(ctx);

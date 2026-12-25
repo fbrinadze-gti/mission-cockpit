@@ -1,0 +1,356 @@
+'use strict';
+// The Alerts panel (web/alerts.js) and what page.js does for phone alerts, on the stub page. No push service is ever called.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { openPage } = require('./fixtures/dom.js');
+
+const SEND = 'b'.repeat(64), PAGE = 'a'.repeat(64), HOST = 'box.tail1.ts.net';
+const PUB = Buffer.alloc(65, 4).toString('base64url'), OTHER = Buffer.alloc(65, 5);
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1';
+const settle = async p => { for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r)); p.tick(); };
+
+// A browser that can do push. o.sub: it already has a subscription; o.permission; o.answer: what the person says when asked.
+function browser(o = {}) {
+  const b = { permission: 'default', answer: 'granted', asked: 0, sub: null, log: [], shown: [], on: {}, n: 0, ...o };
+  const make = (endpoint, key) => ({ endpoint, options: { applicationServerKey: Uint8Array.from(key).buffer },
+    toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }),
+    unsubscribe: async () => { b.log.push('unsubscribe ' + endpoint); b.sub = null; return true; } });
+  if (typeof b.sub === 'string') b.sub = make(b.sub, b.subKey || Buffer.from(PUB, 'base64url'));
+  const reg = {
+    pushManager: {
+      getSubscription: async () => b.sub,
+      subscribe: async opt => {
+        if (b.refuse) throw new Error(b.refuse);
+        assert.equal(b.sub, null, 'a browser refuses a second key while one is in use');
+        assert.equal(opt.userVisibleOnly, true);
+        return (b.sub = make('https://web.push.apple.com/new' + ++b.n, opt.applicationServerKey));
+      }
+    },
+    getNotifications: async () => b.shown
+  };
+  class Notification {
+    static get permission() { return b.permission; }
+    static requestPermission() { b.asked++; b.log.push('asked'); b.permission = b.answer; return Promise.resolve(b.answer); }
+  }
+  const serviceWorker = {
+    ready: Promise.resolve(reg),
+    register: async (url, opt) => { b.log.push('register ' + url + ' ' + opt.scope); b.reg = reg; return reg; },
+    getRegistration: async scope => (assert.equal(scope, '/'), b.sub || b.reg || b.shown.length ? reg : undefined),
+    addEventListener: (k, fn) => { b.on[k] = fn; }, startMessages() {}
+  };
+  b.win = { Notification, PushManager: class {}, navigator: { userAgent: o.ua || 'Mozilla/5.0 (Windows NT 10.0)', maxTouchPoints: 0, standalone: o.standalone, serviceWorker,
+    clipboard: { writeText: async t => { if (b.noCopy) throw new Error('no'); b.copied = t; } } } };
+  for (const k of o.without || []) { if (k === 'serviceWorker') delete b.win.navigator[k]; else delete b.win[k]; }
+  return b;
+}
+// The server's side of /api/push: devices by endpoint. push.<action> overrides one answer.
+async function open(b, { paired = true, at = '/s/abc', push = {}, devices = [], remoteHost = HOST, ...o } = {}) {
+  const s = { devices: devices.slice(), push, locked: false, posts: [] };
+  const api = (url, opt) => {
+    const h = opt.headers || {};
+    if (url === '/api/phone') return h['x-cockpit'] === PAGE ? [200, { remoteHost }] : [403, null];
+    if (url.startsWith('/api/pair')) return [200, { code: '123456', ticket: 't', cli: '/x/cli.js', state: 'waiting' }];
+    if (h['x-cockpit-send'] !== SEND || s.locked) return [403, { ok: false }];
+    if (url === '/api/replies') return [200, { cards: [], notes: {} }];
+    if (url !== '/api/push') return [404, {}];
+    if (opt.method !== 'POST') return s.push.get || [200, { enabled: true, publicKey: PUB, devices: s.devices.length }];
+    const { action, subscription } = JSON.parse(opt.body), e = subscription && subscription.endpoint;
+    s.posts.push(action + (e ? ' ' + e : ''));
+    if (s.push[action]) return s.push[action];
+    if (action === 'add') s.devices.push(e);
+    if (action === 'remove') s.devices = s.devices.filter(x => x !== e);
+    if (action === 'removeAll') s.devices = [];
+    return [200, { ok: true, devices: s.devices.length, ...(action === 'check' && { on: s.devices.includes(e), wrongKey: !!s.wrongKey }) }];
+  };
+  const p = openPage({ path: at, api, store: paired ? { 'cockpit-send': SEND } : {}, browser: b.win, events: [{ kind: 'session_start', cwd: '/code/acme', t: Date.now() }], ...o });
+  p.server = s;
+  if (p.stream) { if (at === '/') p.stream.onopen(); else p.stream.init(); }
+  await settle(p);
+  return p;
+}
+const panel = p => p.doc.querySelector('#alerts');
+const seen = el => { for (let e = el; e; e = e.parentNode) if (e.hidden) return false; return true; };
+const buttons = p => panel(p).querySelectorAll('button').filter(seen).map(b => b.textContent);
+const button = (p, text) => panel(p).querySelectorAll('button').find(b => b.textContent === text && seen(b));
+const words = p => { const out = []; (function walk(e) { if (e.hidden) return; e.nodes.forEach(n => (typeof n === 'string' ? out.push(n) : walk(n))); })(panel(p)); return out.join(' '); };
+const click = async (p, text) => { const b = button(p, text); assert.ok(b, 'no button ' + text + ' in ' + buttons(p)); b.click(); await settle(p); };
+const bell = async p => { p.$('notify-btn').focus(); p.$('notify-btn').click(); await settle(p); };
+const phoneOn = p => buttons(p).includes('Send a test');
+
+test('the Alerts button shows on both pages, and where Notification does not exist', async () => {
+  for (const at of ['/s/abc', '/']) for (const without of [[], ['Notification']]) {
+    const p = await open(browser({ without }), { at });
+    assert.equal(p.$('notify-btn').hidden, false, at + ' ' + without);
+    await bell(p);
+    assert.match(words(p), /Phone alerts/);
+  }
+});
+
+test('the demo has no Alerts button and touches no worker, manifest or icon', async () => {
+  for (const o of [{ health: false, key: null }, { search: '?demo' }]) {
+    const b = browser(), p = await open(b, o);
+    assert.equal(p.$('demo').style.display, 'flex');
+    assert.equal(p.$('notify-btn').hidden, true);
+    p.win.CockpitAlerts.open(); await settle(p);
+    assert.equal(panel(p), null);
+    assert.equal(p.doc.querySelector('link[rel="manifest"]'), null);
+    assert.equal(p.doc.querySelector('link[rel="apple-touch-icon"]'), null);
+    assert.deepEqual([b.log, Object.keys(b.on)], [[], []]);
+  }
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'index.html'), 'utf8'), /webmanifest|apple-touch|sw\.js/);
+});
+
+test('a page our server sent links the manifest and the icon', async () => {
+  const p = await open(browser());
+  assert.equal(p.doc.querySelector('link[rel="manifest"]').href, '/manifest.webmanifest');
+  assert.equal(p.doc.querySelector('link[rel="apple-touch-icon"]').href, '/icon-180.png');
+});
+
+test('the panel says what is sent before Turn on, and asks for permission only from that click', async () => {
+  const b = browser(), p = await open(b);
+  await bell(p);
+  assert.match(words(p), /project's name.*question or a plan.*Never the question's text[\s\S]*Turn on/);
+  assert.deepEqual([b.asked, b.log], [0, []]);
+  button(p, 'Turn on phone alerts').focus(); await click(p, 'Turn on phone alerts');
+  assert.deepEqual(b.log.slice(0, 2), ['asked', 'register /sw.js /'], 'the permission is asked inside the click');
+  assert.deepEqual(p.server.devices, ['https://web.push.apple.com/new1']);
+  assert.ok(phoneOn(p));
+  assert.ok(!buttons(p).includes('Turn on phone alerts'));
+  assert.equal(p.doc.activeElement.getAttribute('role'), 'status', 'the button it was on is gone');
+  // Only with the header, never with a key in the address.
+  const calls = p.calls.filter(c => c.url.startsWith('/api/push'));
+  assert.ok(calls.length && calls.every(c => c.url === '/api/push' && c.headers['x-cockpit-send'] === SEND));
+});
+
+test('a second click while the first is under way does nothing', async () => {
+  const b = browser(), p = await open(b);
+  await bell(p);
+  const t = button(p, 'Turn on phone alerts'); t.click(); t.click(); await settle(p);
+  assert.equal(b.asked, 1); assert.equal(p.server.devices.length, 1);
+});
+
+test('permission denied, or the question closed, turns nothing on and says so', async () => {
+  const b = browser({ answer: 'denied' }), p = await open(b);
+  await bell(p); await click(p, 'Turn on phone alerts');
+  assert.match(words(p), /blocks notifications/);
+  assert.ok(!buttons(p).includes('Turn on phone alerts'));
+  const c = browser({ answer: 'default' }), q = await open(c);
+  await bell(q); await click(q, 'Turn on phone alerts');
+  assert.match(words(q), /Not turned on/);
+  assert.ok(buttons(q).includes('Turn on phone alerts'));
+  assert.deepEqual([p.server.devices, q.server.devices, b.sub, c.sub], [[], [], null, null]);
+});
+
+test('Notification, PushManager or serviceWorker missing: words in place of the button, and nothing throws', async () => {
+  for (const k of ['Notification', 'PushManager', 'serviceWorker']) {
+    const p = await open(browser({ without: [k] }));
+    await bell(p);
+    assert.match(words(p), /This browser can't receive alerts/, k);
+    assert.ok(!buttons(p).includes('Turn on phone alerts'), k);
+  }
+});
+
+test('on an iPhone outside the Home Screen app the steps stand in place of the button, paired or not', async () => {
+  for (const paired of [true, false]) {
+    const b = browser({ ua: IPHONE, without: ['PushManager', 'Notification'] }), p = await open(b, { paired, protocol: 'https:', hostname: HOST });
+    await bell(p);
+    assert.match(words(p), /Add to Home Screen/);
+    assert.ok(!buttons(p).some(t => /^Turn on/.test(t)), buttons(p).join());
+    await click(p, 'Copy link'); // the app starts without the key
+    assert.equal(b.copied, 'https://' + HOST + '/#k=' + PAGE);
+    assert.equal(panel(p).querySelectorAll('svg').filter(seen).length, 0, 'a phone cannot scan its own screen');
+  }
+  const app = await open(browser({ ua: IPHONE, standalone: true }));
+  await bell(app);
+  assert.ok(buttons(app).includes('Turn on phone alerts'));
+  assert.doesNotMatch(words(app), /Add to Home Screen/);
+  const old = await open(browser({ ua: IPHONE, standalone: true, without: ['PushManager'] }));
+  await bell(old);
+  assert.match(words(old), /iOS 16\.4/);
+});
+
+test('an unpaired page starts pairing from the panel, also with nothing waiting and on All sessions', async () => {
+  for (const at of ['/s/abc', '/']) {
+    const p = await open(browser(), { paired: false, at });
+    await bell(p);
+    assert.ok(!buttons(p).includes('Turn on phone alerts'));
+    await click(p, 'Turn on answering');
+    assert.equal(panel(p).getAttribute('open'), null, 'the panel makes way for the code');
+    assert.ok(p.calls.some(c => c.url === '/api/pair/start' && c.method === 'POST'));
+    assert.equal(p.doc.activeElement.textContent, '123456');
+  }
+});
+
+test('a page without a key says to paste the link first', async () => {
+  const p = await open(browser(), { key: null, paired: false });
+  assert.equal(p.$('notify-btn').hidden, false);
+  await bell(p);
+  assert.match(words(p), /no key/);
+  assert.ok(!buttons(p).some(t => /^(Turn on (phone|answering)|Copy link)/.test(t)), buttons(p).join());
+});
+
+test('a sending key the server no longer takes leads back to pairing', async () => {
+  const p = await open(browser());
+  p.server.locked = true;
+  await bell(p);
+  assert.ok(buttons(p).includes('Turn on answering'));
+  assert.equal(p.store['cockpit-send'], undefined);
+});
+
+test('a subscription the server refuses is taken back, and its words are shown as text', async () => {
+  const bad = 'Alerts could not be turned on: <img src=x onerror=alert(1)>.';
+  const b = browser(), p = await open(b, { push: { add: [400, { ok: false, error: bad, devices: 0 }] } });
+  await bell(p); await click(p, 'Turn on phone alerts');
+  assert.equal(b.sub, null);
+  assert.ok(words(p).includes(bad));
+  assert.equal(panel(p).querySelector('img'), null);
+  assert.ok(buttons(p).includes('Turn on phone alerts'));
+  const c = browser({ refuse: '<b>push service error</b>' }), q = await open(c);
+  await bell(q); await click(q, 'Turn on phone alerts');
+  assert.ok(words(q).includes('<b>push service error</b>'));
+  assert.equal(panel(q).querySelector('b'), null);
+  assert.deepEqual(q.server.devices, []);
+});
+
+test('Send a test says what happened, both ways', async () => {
+  const mine = 'https://web.push.apple.com/mine', p = await open(browser({ permission: 'granted', sub: mine }), { devices: [mine] });
+  await bell(p); await click(p, 'Send a test');
+  assert.ok(p.server.posts.includes('test ' + mine));
+  assert.match(words(p), /Test sent/);
+  p.server.push.test = [502, { ok: false, error: 'The push service refused the test (400). Try again later.', devices: 1 }];
+  await click(p, 'Send a test');
+  assert.match(words(p), /refused the test \(400\)/);
+  assert.doesNotMatch(words(p), /Test sent/);
+});
+
+test('two devices: Remove this device leaves the other; Remove all needs a second click and leaves none', async () => {
+  const mine = 'https://web.push.apple.com/mine', other = 'https://fcm.googleapis.com/fcm/send/other';
+  const b = browser({ permission: 'granted', sub: mine }), p = await open(b, { devices: [mine, other] });
+  await bell(p);
+  assert.match(words(p), /2 devices/);
+  await click(p, 'Remove this device');
+  assert.deepEqual([p.server.devices, b.sub], [[other], null]);
+  assert.match(words(p), /1 other device/);
+  await click(p, 'Turn on phone alerts');
+  assert.equal(p.server.devices.length, 2);
+  await click(p, 'Remove all');
+  assert.equal(p.server.devices.length, 2, 'asked first');
+  await click(p, 'Yes, remove all 2');
+  assert.deepEqual([p.server.devices, b.sub], [[], null]);
+  assert.ok(!buttons(p).includes('Remove all'));
+});
+
+test('a device that could not be removed stays on, and the panel says so', async () => {
+  const mine = 'https://web.push.apple.com/mine', b = browser({ permission: 'granted', sub: mine });
+  const p = await open(b, { devices: [mine], push: { remove: [500, { ok: false, error: 'Nothing was changed.' }] } });
+  await bell(p); await click(p, 'Remove this device');
+  assert.ok(b.sub && phoneOn(p));
+  assert.match(words(p), /Nothing was changed/);
+});
+
+test('a key that no longer fits, or a device the cockpit dropped, asks to turn alerts on again', async () => {
+  const mine = 'https://updates.push.services.mozilla.com/wpush/v2/mine';
+  const cases = { 'the server says wrongKey': [{}, true, [mine]], 'the browser holds another key': [{ subKey: OTHER }, false, [mine]], 'removed from another device': [{}, false, []] };
+  for (const [what, [o, wrongKey, devices]] of Object.entries(cases)) {
+    const b = browser({ permission: 'granted', sub: mine, ...o }), p = await open(b, { devices });
+    p.server.wrongKey = wrongKey;
+    await bell(p);
+    assert.match(words(p), /[Tt]urn alerts on again/, what);
+    assert.ok(!phoneOn(p), what);
+    p.server.wrongKey = false;
+    await click(p, 'Turn on again');
+    assert.ok(b.log.includes('unsubscribe ' + mine), what);
+    assert.deepEqual(p.server.devices, ['https://web.push.apple.com/new1'], what + ': the old address is gone');
+    assert.ok(phoneOn(p), what);
+  }
+});
+
+test('the phone link: a QR code and Copy link, and never the key as text', async () => {
+  const b = browser(), p = await open(b);
+  await bell(p);
+  const svg = panel(p).querySelector('svg');
+  assert.ok(svg && seen(svg));
+  const link = 'https://' + HOST + '/#k=' + PAGE, m = require('../mission-cockpit/web/qr.js').matrix(link);
+  assert.equal((svg.querySelector('path').getAttribute('d').match(/M/g) || []).length, m.flat().filter(Boolean).length);
+  assert.equal(svg.getAttribute('viewBox'), `0 0 ${m.length + 8} ${m.length + 8}`, 'four light modules all round');
+  await click(p, 'Copy link');
+  assert.equal(b.copied, link);
+  b.noCopy = true; await click(p, 'Copy link');
+  assert.match(words(p), /could not be copied/i);
+  for (const k of [PAGE, SEND]) assert.ok(!panel(p).outerHTML.includes(k), 'no key in the panel');
+});
+
+test('no remote address set: how to get one, and no code', async () => {
+  const p = await open(browser(), { remoteHost: '' });
+  await bell(p);
+  assert.match(words(p), /Tailscale/); assert.match(words(p), /\/cockpit phone/);
+  assert.ok(!buttons(p).includes('Copy link'));
+  assert.equal(panel(p).querySelectorAll('svg').filter(seen).length, 0);
+});
+
+test('"push": false hides the phone part and leaves the desktop one', async () => {
+  const p = await open(browser(), { push: { get: [200, { enabled: false, publicKey: '', devices: 0 }] } });
+  await bell(p);
+  assert.doesNotMatch(words(p), /Phone alerts|Set up your phone/);
+  assert.ok(buttons(p).includes('Turn on'));
+});
+
+test('a cockpit that does not answer is said, with a way to try again', async () => {
+  const p = await open(browser(), { push: { get: [500, { ok: false, error: 'The list of devices could not be read.' }] } });
+  await bell(p);
+  assert.match(words(p), /could not be read/);
+  delete p.server.push.get;
+  await click(p, 'Try again');
+  assert.ok(buttons(p).includes('Turn on phone alerts'));
+});
+
+test('desktop notifications: on and off from the same panel, asked for only by the click', async () => {
+  const b = browser(), p = await open(b);
+  await bell(p);
+  assert.equal(b.asked, 0);
+  await click(p, 'Turn on');
+  assert.deepEqual([b.asked, p.store['cockpit-notify']], [1, '1']);
+  await click(p, 'Turn off');
+  assert.equal(p.store['cockpit-notify'], '0');
+  const no = browser({ answer: 'denied' }), q = await open(no);
+  await bell(q); await click(q, 'Turn on');
+  assert.notEqual(q.store['cockpit-notify'], '1');
+  assert.ok(!buttons(q).includes('Turn on'));
+});
+
+test('the panel takes the focus and gives it back', async () => {
+  const p = await open(browser());
+  await bell(p);
+  assert.ok(panel(p).contains(p.doc.activeElement));
+  await click(p, 'Close');
+  assert.equal(p.doc.activeElement, p.$('notify-btn'));
+});
+
+test('a tapped alert goes there through visit: an unsent answer still asks first', async () => {
+  const b = browser(), p = await open(b);
+  b.on.message({ data: { type: 'open', url: '/s/other' } }); await settle(p);
+  assert.equal(p.win.location.pathname, '/s/other');
+  p.win.CockpitReply.hasDraft = () => true;
+  b.on.message({ data: { type: 'open', url: '/s/third' } }); await settle(p);
+  assert.equal(p.win.location.pathname, '/s/other');
+  assert.match(p.$('notice').innerHTML, /unsent answer/);
+});
+
+test('a message that is not one of our own addresses moves nothing', async () => {
+  const b = browser(), p = await open(b), n = p.streams.length;
+  for (const data of [null, 'x', {}, { type: 'open' }, { type: 'go', url: '/' }, ...['https://evil.example/s/a', '//evil.example', '/\\evil.example', 'javascript:alert(1)', '/api/push', '/s/a/b', '/s/a\\b', 5].map(url => ({ type: 'open', url }))]) b.on.message({ data });
+  await settle(p);
+  assert.deepEqual([p.win.location.pathname, p.streams.length], ['/s/abc', n]);
+});
+
+test('opening the page, and coming back to it, clears the alerts on screen', async () => {
+  let closed = 0;
+  const n = () => ({ close: () => closed++ });
+  const b = browser({ shown: [n(), n()] }), p = await open(b);
+  assert.equal(closed, 2);
+  const seenNow = async hidden => { p.doc.hidden = hidden; p.doc.on.visibilitychange.forEach(fn => fn()); await settle(p); };
+  await seenNow(true); assert.equal(closed, 2);
+  await seenNow(false); assert.equal(closed, 4);
+});

@@ -448,6 +448,8 @@ test('a reply that could not be saved is acted on again by the next one', async 
   assert.equal(r.saved().devices[0].wrongKey, undefined);
   await r.push.test(MOZILLA + 'x');
   assert.equal(r.saved().devices[0].wrongKey, true);
+  assert.deepEqual(r.push.check(MOZILLA + 'x'), { on: true, wrongKey: true });
+  assert.deepEqual(r.push.check(MOZILLA + 'y'), { on: false, wrongKey: false });
   answer = { status: 410 };
   failOnce(t);
   await r.push.test(MOZILLA + 'x');

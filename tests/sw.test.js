@@ -55,6 +55,17 @@ test('a tap opens only a path on our own address', async () => {
   assert.equal(w.opened.at(-1), ORIGIN + '/s/a%20b');
 });
 
+test('a push that carries a foreign address opens nothing but our own', async () => {
+  const bad = ['https://evil.example/s/a', '//evil.example/s/a', '/\\evil.example/s/a', '\\\\evil.example\\s\\a', 'javascript:alert(1)', 'data:text/html,x', '/s/a/../../api/push', '/s/a?next=//evil.example'];
+  for (const url of bad) {
+    const w = worker();
+    await w.push(json({ kind: 'question', url }));
+    assert.match(w.shown[0].data, /^\/(s\/a)?$/, url);
+    await w.tap(w.shown[0].data);
+    assert.ok([ORIGIN + '/', ORIGIN + '/s/a'].includes(w.opened[0]), url + ' opened ' + w.opened[0]);
+  }
+});
+
 test('a tap focuses an open cockpit window: the one on that session, else any, which is asked to go there', async () => {
   const other = page('/s/x'), same = page('/s/abc'), w = worker([other, same]);
   await w.tap('/s/abc');

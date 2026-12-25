@@ -76,7 +76,7 @@ function renderTop() {
     $('waiting-age').textContent = 'For ' + dur(now() - (ask || st.waiting).t) + how;
   }
   else { w.style.display = 'none'; put($('waiting-text'), ''); }
-  $('recap-btn').hidden = !curMission() || Core.missionState(st, curMission()) !== 'done';
+  $('share-btn').hidden = $('recap-btn').hidden = !curMission() || Core.missionState(st, curMission()) !== 'done';
   setFavicon(Core.iconState(st));
   renderNotify();
   document.title = (st.waiting ? '⚠ Waiting · ' : '') + 'Mission Cockpit';
@@ -747,7 +747,19 @@ window.addEventListener('resize', function () { dirty = true; });
 // Live events only: the init replay applies history with Core.apply directly, so past
 // missions don't each fire a liftoff when the page loads.
 // Notify here too: requestAnimationFrame stops in a background tab, but stream events still arrive (#60).
-function feed(ev) { var m = st.mission; Core.apply(st, ev); dirty = true; notifyNew(); if (st.mission > m) Launch.liftoff(st.mission); }
+function feed(ev) { var m = st.mission, was = m && Core.missionState(st, m); Core.apply(st, ev); dirty = true; notifyNew(); if (st.mission > m) Launch.liftoff(st.mission); finishedNow(m, was); }
+// The last task of mission m just finished: it draws itself once (share.js). A replay shows its picture only when asked.
+var drawn = null;
+function finishedNow(m, was) {
+  var ms = st.missions[m - 1];
+  if (!ms || demo === 'replay' || was === 'done' || drawn === ms || Core.missionState(st, m) !== 'done') return;
+  drawn = ms;
+  CockpitShare.finish(CockpitShare.model(st, m), ms.label, $('share-btn'));
+}
+$('share-btn').addEventListener('click', function () {
+  var from = demo === 'replay' ? truth : st, m = curMission(), pic = CockpitShare.model(from, m); // a replay squeezes the time
+  if (pic) CockpitShare.open(pic, from.missions[m - 1].label, this);
+});
 
 /* ---------- launch board (1.3.0) ---------- */
 var Launch = (function () {

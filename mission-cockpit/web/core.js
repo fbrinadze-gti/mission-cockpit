@@ -32,6 +32,7 @@
       agentOrder: [],
       realIds: {},         // Claude Code agent_id -> our agent key
       log: [],
+      answers: [],         // [{t, task, mission}]: the user answered a question, or approved or sent back a plan
       story: [],           // what happened, for people: see storyAdd
       storyId: 0,
       storyOpen: {},       // 'kind:who' -> its item still going on
@@ -664,6 +665,8 @@
         pushLog(st, t, who, ev.ok === false ? 'err' : 'tool', ev.ok === false ? failText : (ev.name || 'tool') + '  ' + trunc(ev.summary || '', 140));
         if (ev.ok === false) pushMark(st, t, 'err', failText, null, who);
         loopTrack(st, t, ev, who);
+        // These two succeed only once the user has answered, on the page or in the terminal.
+        if (ev.ok !== false && (ev.name === 'AskUserQuestion' || ev.name === 'ExitPlanMode')) answered(st, t, ev, who);
         break;
       }
       case 'findings': {
@@ -687,6 +690,7 @@
       }
       case 'plan': {
         st.plan = { version: ev.version, decision: ev.decision, t: t };
+        if (ev.decision === 'sentback') answered(st, t, ev, who);
         pushLog(st, t, ev.decision === 'shown' ? 'main' : 'user', 'sys', PLAN_DECISIONS[ev.decision] + ev.version);
         break;
       }
@@ -766,6 +770,11 @@
       if (tk.status === 'in_progress' && !tk.deleted && ownerKey(st, tk) === who && (!best || tk.started >= best.started)) best = tk;
     });
     return best ? best.key : soleTask(st.agents[who]);
+  }
+  // The task is the asker's at that moment, null when it was on none.
+  function answered(st, t, ev, who) {
+    var k = ev.agent && !agentKeyFor(st, ev.agent) ? null : storyTask(st, who) || null;
+    st.answers.push({ t: t, task: k, mission: k ? st.tasks[k].mission : st.mission });
   }
   function soleTask(ag) { return ag && ag.tasks.length === 1 ? ag.tasks[0] : null; }
   // An agent's assignment in its launcher's words, or null when there were none.
@@ -862,7 +871,9 @@
     var i = st.story.length - 1;
     if (st.mission === 1) i = 0;
     else while (i >= 0 && st.story[i].kind !== 'prompt') { if (st.story[i].kind === 'mission') return; i--; }
-    if (i >= 0) st.story.slice(i).forEach(function (it) { if (!it.task) it.mission = st.mission; });
+    if (i < 0) return;
+    st.story.slice(i).forEach(function (it) { if (!it.task) it.mission = st.mission; });
+    st.answers.forEach(function (a) { if (!a.task && a.t >= st.story[i].t) a.mission = st.mission; });
   }
 
   // Tasks this event started or finished, finished ones first.

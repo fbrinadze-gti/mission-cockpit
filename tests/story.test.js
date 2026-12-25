@@ -314,7 +314,28 @@ test('turns: a stop ends the turn until Claude moves again', () => {
   const ev = [[0, ask('one')], [1, edit('a.js')], [2, stop]];
   assert.deepEqual(brief(run(ev)), [['one', 0, 2, 'work']]);
   assert.deepEqual(brief(run([...ev, [3, edit('b.js')]])), [['one', 0, null, 'work work']]);
-  assert.deepEqual(brief(run([...ev, [3, { kind: 'session_end' }]])), [['one', 0, 3, 'work']]);
+  assert.deepEqual(brief(run([...ev, [3, { kind: 'session_end' }]])), [['one', 0, 2, 'work']]);
+});
+
+test('turns: a prompt sent mid-work starts its own work', () => {
+  const st = run([[0, ask('one')], [1, edit('a.js')], [2, ask('two')], [3, edit('b.js')], [4, edit('c.js')], [5, stop]]);
+  assert.deepEqual(brief(st), [['two', 2, 5, 'work'], ['one', 0, 2, 'work']]);
+  assert.deepEqual(Core.turns(st).map(u => u.items[0].edits), [2, 1]);
+});
+
+test('turns: what follows a stop without Claude doing anything keeps the stop time', () => {
+  const ev = [[0, ask('one')], [1, edit('a.js')], [2, stop]];
+  const end = more => brief(run([...ev, ...more]))[0][2];
+  assert.equal(end([[60, { kind: 'compact', trigger: 'manual' }], [61, { kind: 'session_start', source: 'compact' }]]), 2);
+  assert.equal(end([[60, { kind: 'session_start', source: 'resume' }]]), 2);
+  assert.equal(end([[9999, { kind: 'session_end' }]]), 2);
+  assert.equal(end([[60, { kind: 'compact' }], [9999, { kind: 'session_end' }]]), 2);
+});
+
+test('turns: an interrupt ends the turn at its own time', () => {
+  const ev = [[0, ask('one')], [1, edit('a.js')], [2, { kind: 'interrupt' }]];
+  assert.deepEqual(brief(run(ev)), [['one', 0, 2, 'work']]);
+  assert.deepEqual(brief(run([...ev, [50, ask('two')]]))[1], ['one', 0, 2, 'work']);
 });
 
 test('turns: work before the first prompt is a turn with asked null', () => {

@@ -874,7 +874,10 @@
     });
 
     switch (ev.kind) {
-      case 'prompt': storyAdd(st, t, 'prompt', 'main', { text: st.lastPrompt }); break;
+      case 'prompt':
+        storyClose(st, t, 'work', 'main'); // what follows belongs to this turn
+        storyAdd(st, t, 'prompt', 'main', { text: st.lastPrompt });
+        break;
       case 'compact': storyAdd(st, t, 'compact', 'main'); break;
       case 'plan':
         if (['shown', 'approved', 'sentback'].indexOf(ev.decision) < 0) break;
@@ -1088,11 +1091,12 @@
       if (it.kind === 'prompt') {
         if (cur && cur.end == null) cur.end = it.t;
         out.push(cur = { t: it.t, end: null, asked: it.text, items: [] });
-      } else if (it.kind === 'standby') { // closed by the next prompt: it stayed stopped
-        if (cur && (it.end == null || it.text === 'ended' || st.story.some(function (n) { return n.kind === 'prompt' && n.t === it.end; }))) cur.end = it.t;
+      } else if (it.kind === 'standby') { // the first one: a compaction, a resume or the session's end comes later
+        if (cur && cur.end == null) cur.end = it.t;
       } else {
         if (!cur) out.push(cur = { t: it.t, end: null, asked: null, items: [] });
         cur.items.push(it);
+        if (it.who === 'main' && it.kind !== 'compact') cur.end = null; // Claude moved again
       }
     });
     return out.reverse();

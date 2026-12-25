@@ -216,7 +216,7 @@ function tipFor(key, full) {
 function renderLanes() {
   var wrap = $('gantt-wrap'), svg = $('gantt'), t = now();
   wrap.className = 'lanes'; $('rows').hidden = true; placeSlot();
-  var r = Gantt.lanes(st, curMission(), { now: t, width: wrap.clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, running: TONES.work[1] });
+  var r = Gantt.lanes(st, curMission(), { now: t, width: wrap.clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, running: TONES.work[1], clock: true });
   var em = wrap.querySelector('.empty');
   if (!r) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, ''); renderLegend({});

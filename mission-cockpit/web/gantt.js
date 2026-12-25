@@ -64,9 +64,31 @@
       '" stroke="' + c + '" stroke-opacity=".5"' + (k === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' +
       '<rect x="' + (xm - 7) + '" y="' + (cy - 7) + '" width="14" height="14" fill="transparent"/>' + shape + '</g>';
   }
-  function tickStep(chartW, span) {
-    for (var i = 0; i < TICKS.length; i++) if (chartW / (span / TICKS[i]) >= 78) return TICKS[i];
-    return TICKS[TICKS.length - 1];
+  function tickStep(chartW, span, steps) {
+    for (var i = 0; i < steps.length; i++) if (chartW / (span / steps[i]) >= 78) return steps[i];
+    return steps[steps.length - 1];
+  }
+  // The clock axis goes on to 8 h, 12 h and a day, for a long mission on a narrow chart. The elapsed one stays as it was.
+  var CLOCK_TICKS = TICKS.filter(function (s) { return s >= 60e3; }).concat([28800e3, 43200e3, 86400e3]);
+  function zone(t) { return new Date(t).getTimezoneOffset() * 60e3; }
+  // The axis from lo to lo + span as [time, label] pairs. clock: round local times as this browser writes them, with
+  // the date in place of midnight; seconds only when the ticks are under a minute apart. Else: the time since t0.
+  function ticks(t0, lo, span, chartW, clock) {
+    var out = [], v;
+    if (!clock) {
+      var step = tickStep(chartW, span, TICKS);
+      for (v = t0; v - lo <= span; v += step) out.push([v, clockStr(v - t0).replace(/^T\+/, '+')]);
+      return out;
+    }
+    var fine = tickStep(chartW, span, TICKS), by = fine < 60e3 ? fine : tickStep(chartW, span, CLOCK_TICKS);
+    var time = new Intl.DateTimeFormat([], by < 60e3 ? { hour: 'numeric', minute: '2-digit', second: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
+    var day = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric' });
+    // Stepped on the wall clock and turned back one by one, so a clock change does not move the later ticks off the hour.
+    for (var w = Math.ceil((lo - zone(lo)) / by) * by; (v = w + zone(w + zone(lo))) - lo <= span; w += by) {
+      var d = new Date(v);
+      out.push([v, (d.getHours() || d.getMinutes() || d.getSeconds() ? time : day).format(v)]);
+    }
+    return out;
   }
   // MAIN, then this mission's sub-agents in launch order: {key, s, e}.
   function lanesOf(st, m, t) {
@@ -120,17 +142,15 @@
       '<marker id="arrG" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2c6e4f"/></marker></defs>');
 
     // time grid
-    var step = tickStep(chartW, span);
     out.push('<rect x="0" y="0" width="' + W + '" height="' + (top - 6) + '" fill="#0a0f14"/>');
-    // The page's axis is the clock on the wall, ticking at round local times; the board's counts from the start.
-    var clock = L && new Intl.DateTimeFormat([], step < 60e3 ? { hour: 'numeric', minute: '2-digit', second: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
-    var off = L ? new Date(lo).getTimezoneOffset() * 60e3 : 0, chw = L ? 7 : 0;
-    for (var v = L ? Math.ceil((lo - off) / step) * step + off : t0; v - lo <= span; v += step) {
-      var x = X(v), lbl = L ? clock.format(v) : clockStr(v - t0).replace(/^T\+/, '+');
+    // The page's axis is the clock on the wall; the board's counts from the start.
+    var chw = L ? 7 : 0;
+    ticks(t0, lo, span, chartW, !!L).forEach(function (tick) {
+      var x = X(tick[0]), lbl = tick[1];
       out.push('<line x1="' + x + '" y1="' + (top - 6) + '" x2="' + x + '" y2="' + H + '" stroke="#141c25"/>');
       // Not where the NOW flag would cover it.
       if (!L || L.over || x + 4 > X(t) + 20 || x + 4 + lbl.length * chw < X(t) - 20) out.push('<text x="' + (x + 4) + '" y="16" fill="#7b8a99" font-size="' + (L ? 12 : 11) + '">' + lbl + '</text>');
-    }
+    });
     if (!L) out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">TASK</text>');
     if (!L) out.push('<line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
 
@@ -226,7 +246,8 @@
     return { svg: th(out.join(''), opts.theme), width: W, height: H, sch: sch, fc: fc, kinds: kinds, pva: pva };
   }
 
-  // AGENTS view (#14): one lane per agent. Same opts as tasks(), but layout; opts.running recolours work under way.
+  // AGENTS view (#14): one lane per agent. Same opts as tasks(), but layout; opts.running recolours work under way,
+  // and opts.clock (the cockpit page) gives the axis clock times.
   // Returns null before the mission starts, else { svg, width, height, fc, kinds, pva }.
   function lanes(st, m, opts) {
     var ms = st.missions[m - 1];
@@ -241,12 +262,11 @@
     function X(v) { return labelW + (v - t0) / span * chartW; }
     lns.forEach(function (ln, i) { idx[ln.key] = i; });
     var out = ['<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#7b8a99" stroke-opacity=".35" stroke-width="2"/></pattern></defs>'];
-    var step = tickStep(chartW, span);
     out.push('<rect x="0" y="0" width="' + W + '" height="24" fill="#0a0f14"/>');
-    for (var v = 0; v <= span; v += step) {
-      var gx = X(t0 + v);
-      out.push('<line x1="' + gx + '" y1="24" x2="' + gx + '" y2="' + H + '" stroke="#141c25"/><text x="' + (gx + 4) + '" y="16" fill="#7b8a99" font-size="11">' + clockStr(v).replace(/^T\+/, '+') + '</text>');
-    }
+    ticks(t0, t0, span, chartW, opts.clock).forEach(function (tick) {
+      var gx = X(tick[0]);
+      out.push('<line x1="' + gx + '" y1="24" x2="' + gx + '" y2="' + H + '" stroke="#141c25"/><text x="' + (gx + 4) + '" y="16" fill="#7b8a99" font-size="' + (opts.clock ? 12 : 11) + '">' + tick[1] + '</text>');
+    });
     out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">AGENT</text><line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
     // busy at once (S6): how many agents were making tool calls at each moment
     var bao = Core.busyAtOnce(st, lns.map(function (l) { return l.key; }), t0, t1), sy = 30, sh = strip - 10, maxN = Math.max(1, lns.length);

@@ -115,3 +115,59 @@ test('the window needs a layout: the board draws the same with it or without', (
   const c = long(), o = { now: c.now, width: 1200, theme: 'dark' };
   assert.equal(Gantt.tasks(c.st, c.st.mission, { ...o, window: true }).svg, Gantt.tasks(c.st, c.st.mission, o).svg);
 });
+
+/* ---------- clock axis: every view, any length, any locale ---------- */
+const axis = svg => [...svg.matchAll(/<text x="([\d.]+)" y="16" fill="#7b8a99" font-size="(\d+)">([^<]*)</g)].map(m => ({ x: +m[1], size: +m[2], s: m[3].replace(/\s/g, ' ') }));
+const CLOCK = /^\d{1,2}:\d\d(:\d\d)?( [AP]M)?$/, DAY = /^[A-Z][a-z]{2} \d{1,2}$|^\d{1,2}\. [A-Z]/;
+function span(hours) {
+  const c = long();
+  c.now = T0 + hours * HOUR;
+  Core.apply(c.st, { t: c.now - MIN, kind: 'tool', tool: 'Read' });
+  return c;
+}
+function apart(labels, what) {
+  labels.slice(1).forEach((l, i) => assert.ok(l.x - labels[i].x >= labels[i].s.length * 6.6, what + ': ' + labels.map(x => x.s + '@' + Math.round(x.x))));
+}
+// What `new Intl.DateTimeFormat([])` gives a browser set to another locale.
+function inLocale(locale, run) {
+  const Real = Intl.DateTimeFormat;
+  Intl.DateTimeFormat = function (_, o) { return new Real(locale, o); };
+  try { return run(); } finally { Intl.DateTimeFormat = Real; }
+}
+
+test('Agents: with opts.clock the axis reads clock times at 12 px, without it it counts from the start', () => {
+  const c = long(), o = { now: c.now, width: 1200, theme: 'dark' };
+  const clock = axis(Gantt.lanes(c.st, c.st.mission, { ...o, clock: true }).svg);
+  assert.ok(clock.length > 1);
+  clock.forEach(l => { assert.match(l.s, CLOCK); assert.equal(l.size, 12); assert.match(l.s, /[05] [AP]M$/); });
+  assert.equal(axis(Gantt.lanes(c.st, c.st.mission, o).svg)[0].s, '+00:00');
+});
+
+for (const locale of ['en-US', 'de-DE']) {
+  test('clock labels stay apart and name the day at midnight, 9 h and 50 h, ' + locale, () => inLocale(locale, () => {
+    for (const hours of [9, 50]) for (const width of [340, 720, 1200]) {
+      const c = span(hours);
+      c.layout.left = width > 700 ? 300 : 0;
+      const views = {
+        tasks: axis(Gantt.tasks(c.st, c.st.mission, { now: c.now, width, theme: 'dark', layout: { ...c.layout, over: true } }).svg),
+        agents: axis(Gantt.lanes(c.st, c.st.mission, { now: c.now, width, theme: 'dark', clock: true }).svg)
+      };
+      for (const [view, l] of Object.entries(views)) {
+        const what = [view, hours, width].join(' ');
+        assert.ok(l.length >= 1, what);
+        l.forEach(x => assert.ok(CLOCK.test(x.s) || DAY.test(x.s), what + ': ' + x.s));
+        if (locale === 'de-DE') l.forEach(x => assert.doesNotMatch(x.s, /[AP]M/));
+        apart(l, what);
+        if (hours === 50) assert.ok(l.some(x => DAY.test(x.s)), what + ' names a day: ' + l.map(x => x.s));
+        assert.ok(!l.some(x => /^(12:00 AM|00:00)$/.test(x.s)), what + ': midnight shows the day');
+      }
+    }
+  }));
+}
+
+test('the legend says nothing of critical or forecast for a task the window leaves out', () => {
+  const c = long(), only = c.keys[0];
+  const r = draw(c, { window: true }), f = r.fc;
+  assert.ok(f.sch[only].e < c.now - 30 * MIN);
+  assert.ok(!f.sch[only].proj && !f.critical[only], 'only finished work ends before now, and that is neither');
+});

@@ -500,3 +500,10 @@ test('the timeline opens on Now, remembers Whole mission, and a finished mission
   emit(p, fin(1)); emit(p, fin(2));
   assert.equal(p.$('range-seg').hidden, true);
 });
+
+test('Agents reads the same clock as Tasks', async () => {
+  const p = await open(TWO, { store: { 'cockpit-view': 'agents' } });
+  const labels = [...p.$('gantt').innerHTML.matchAll(/<text x="[\d.]+" y="16"[^>]*font-size="12">([^<]*)</g)];
+  assert.ok(labels.length);
+  labels.forEach(m => assert.match(m[1], /^\d{1,2}:\d\d/));
+});

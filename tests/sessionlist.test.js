@@ -388,7 +388,17 @@ test('rows keep their order while the keyboard is on one, but not after a click 
   p.doc.activeElement = null; p.tick(); assert.deepEqual(inGroup(p, 'working'), ['b', 'a']);
   el.emit('pointerenter'); link(p, 'a').focus(); el.emit('pointerleave');
   put([W('a', 0), W('b', 5)]); assert.deepEqual(inGroup(p, 'working'), ['a', 'b'], 'the mouse has gone');
-  link(p, 'a').emit('keydown'); put([W('b', 0), W('a', 5)]); assert.deepEqual(inGroup(p, 'working'), ['a', 'b'], 'a key was pressed there');
+  link(p, 'a').emit('keydown', { key: 'j' }); press(p, 'j', { target: link(p, 'a') }); await arrive(p);
+  put([W('b', 0), W('a', 5)]); assert.deepEqual(inGroup(p, 'working'), ['b', 'a'], 'J after a click does not hold it either');
+  link(p, 'b').focus(); put([W('a', 0), W('b', 5)]); assert.deepEqual(inGroup(p, 'working'), ['b', 'a'], 'Tab to another row does');
+});
+for (const how of ['pointer', 'focus']) test('a session that finishes stays in sight with 30 earlier ones, held by the ' + how, async () => {
+  const old = Array.from({ length: 30 }, (_, i) => W('e' + i, 100 + i, 'turn'));
+  const p = await open({ list: [W('a', 1), ...old] }), a = link(p, 'a');
+  if (how === 'pointer') p.$('session-list').emit('pointerenter'); else a.focus();
+  now(p).emit('sessions', [W('a', 0, 'done'), ...old]); p.tick();
+  assert.equal(inGroup(p, 'earlier').length, 30); assert.equal(inGroup(p, 'earlier').pop(), 'a', 'last, but not behind Show all');
+  assert.ok(link(p, 'a') === a); if (how === 'focus') assert.ok(p.doc.activeElement === a);
 });
 test('a search sorts afresh, also with the pointer over the list', async () => {
   const p = await open({ list: [W('a', 1), W('b', 2), W('c', 3)] }), el = p.$('session-list'), find = el.querySelector('input');

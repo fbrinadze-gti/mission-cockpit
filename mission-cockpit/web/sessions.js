@@ -89,9 +89,8 @@
     ui.find.setAttribute('type', 'search'); ui.find.setAttribute('placeholder', 'Find a session'); ui.find.setAttribute('aria-label', 'Find a session');
     ui.find.addEventListener('input', function () { ui.fresh = true; redraw(); });
     el.addEventListener('pointerenter', function () { ui.over = true; });
-    // A click leaves the focus on its row: that holds the order only once a key is pressed there.
+    // A click leaves the focus on its row: that alone does not hold the order.
     el.addEventListener('pointerleave', function () { ui.over = false; ui.clicked = document.activeElement; redraw(); });
-    el.addEventListener('keydown', function () { ui.clicked = null; });
     el.appendChild(ui.find);
     GROUPS.forEach(function (x) {
       var g = ui.groups[x[0]] = { root: make('section', 'ses-group'), n: make('span'), rows: make('div') }, h = make('h2', '', x[1] + ' ');
@@ -139,9 +138,9 @@
     var g = group(match(list.map(function (s) {
       return asks[s.id] && NEEDS[viewOf(s).state] ? Object.assign({}, s, { view: Object.assign({}, s.view, { line: asks[s.id] }) }) : s;
     }), text), readLater());
+    if (!text && !ui.all) cut = g.earlier.splice(EARLIER).length;
     if (held(el, ui)) GROUPS.forEach(function (x) { asDrawn(g[x[0]], ui.groups[x[0]].rows); });
     ui.fresh = false;
-    if (!text && !ui.all) cut = g.earlier.splice(EARLIER).length;
     GROUPS.forEach(function (x) { g[x[0]].forEach(function (s) { seen[s.id] = 1; }); });
     Object.keys(ui.rows).forEach(function (id) { if (!seen[id]) { ui.rows[id].el.remove(); delete ui.rows[id]; } });
     GROUPS.forEach(function (x) {

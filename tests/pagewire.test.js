@@ -488,3 +488,56 @@ test('on a phone the choices are in the menu, which every page with tasks has', 
   const css = fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'index.html'), 'utf8');
   assert.match(css, /#waiting-text\{[^}]*overflow-wrap:anywhere/); assert.match(css, /\.tb \.ds\{[^}]*overflow-wrap:anywhere/);
 });
+
+/* ---------- a session without tasks (v1.14.0): the turns ---------- */
+const read = f => ({ kind: 'tool', name: 'Read', summary: f, file: f });
+const say = text => ({ kind: 'prompt', text });
+const CHAT = [{ kind: 'session_start', cwd: '/code/acme', source: 'startup' }, say('One <b>'), read('a.js'), { kind: 'stop' }, say('Two'), read('b.js'), { kind: 'stop' }, say('Three'), read('c.js')];
+const turnsOf = p => p.$('turns').querySelectorAll('section').map(s => s.querySelector('h2').textContent);
+const note = p => p.$('turns').querySelector('textarea');
+
+test('a session without tasks shows what happened, turn by turn, newest first', async () => {
+  const p = await open(CHAT);
+  assert.equal(p.$('turns').hidden, false); assert.equal(p.$('gantt-wrap').hidden, true);
+  assert.deepEqual(turnsOf(p), ['You asked: “Three”', 'You asked: “Two”', 'You asked: “One <b>”']);
+  assert.equal(p.$('turns').querySelectorAll('b').length, 0, 'text stays text');
+  assert.match(p.$('turns').querySelectorAll('section')[2].textContent, /Claude read a\.js/);
+  assert.doesNotMatch(p.$('cockpit').textContent, /NO FLIGHT PLAN FILED/);
+  feed(p, 'changes').click(); p.tick(); feed(p, 'story').click(); p.tick();
+  assert.equal(turnsOf(p).length, 3);
+  p.doc.querySelector('[data-view="agents"]').click(); p.tick();
+  assert.equal(p.$('turns').hidden, true); assert.equal(p.$('gantt-wrap').hidden, false);
+});
+
+test('work with no message before it is earlier work', async () => {
+  const p = await open([CHAT[0], read('a.js')]);
+  assert.deepEqual(turnsOf(p), ['Earlier work']);
+});
+
+test('a question on a session without tasks opens above the turns', async () => {
+  const p = await open([...CHAT, ASKED], { server: { cards: [Q()] } });
+  assert.ok(p.$('slot-home').contains(p.$('reply-slot')));
+  assert.match(p.$('reply-slot').textContent, /Where <b>now<\/b>/);
+  assert.equal(p.$('rows').children.length, 0);
+});
+
+test('the first task brings the timeline and keeps a half-typed note, with the cursor in it', async () => {
+  const p = await open(CHAT);
+  button(p.$('turns'), 'Write a note to Claude').click();
+  const box = note(p); box.value = 'half a'; box.emit('input'); box.focus();
+  emit(p, read('d.js'));
+  assert.equal(note(p), box, 'redraws leave it'); assert.equal(p.doc.activeElement, box);
+  emit(p, task(1));
+  assert.equal(p.$('turns').hidden, true); assert.equal(p.$('gantt-wrap').hidden, false);
+  assert.ok(row(p, '1:1'));
+  assert.ok(row(p, 'mission').contains(box)); assert.equal(row(p, 'mission').querySelector('.act').hidden, false);
+  assert.equal(box.value, 'half a'); assert.equal(p.doc.activeElement, box);
+});
+
+test('a session with no events still shows the first-run help', async () => {
+  for (const events of [[], [CHAT[0]]]) {
+    const p = await open(events);
+    assert.equal(p.$('turns').hidden, true);
+    assert.match(p.$('gantt-wrap').textContent, /NO FLIGHT PLAN FILED.*\/cockpit demo/);
+  }
+});

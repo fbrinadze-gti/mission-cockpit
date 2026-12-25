@@ -481,12 +481,41 @@ $('changes-go').addEventListener('click', function () {
 // Something for Claude that has not been sent: this page then never leaves by itself.
 function unsent() { return CockpitReply.hasDraft() || CockpitReview.hasDraft($('changes')); }
 
+// A session without tasks (v1.14.0): what happened, turn by turn, in place of the timeline. True when it drew them.
+// A session with nothing to tell yet keeps the timeline's first-run help.
+function renderTurns(m, t) {
+  var box = $('turns'), slot = $('turns-note');
+  var turns = view === 'tasks' && !st.order.some(function (k) { return !st.tasks[k].deleted; }) ? Core.turns(st) : [];
+  var on = turns.length > 0, was = !box.hidden;
+  box.hidden = !on; $('gantt-wrap').hidden = on;
+  if (!on) {
+    // The first task: a half-typed note goes on in the Mission row, and so does the cursor.
+    if (was && typedIn(slot)) {
+      var a = document.activeElement, typing = slot.contains(a);
+      userOpen.mission = true; $('rows').hidden = false; renderRows(m, t);
+      if (typing) a.focus({ preventScroll: true });
+    }
+    return false;
+  }
+  var rows = rowEls; rowEls = {}; placeSlot(); // no rows here, so a question opens above the turns
+  Object.keys(rows).forEach(function (k) { rows[k].el.remove(); });
+  var note = CockpitReply.noteButton(null);
+  if (slot.firstChild !== note) { slot.textContent = ''; if (note) slot.appendChild(note); }
+  put($('turns-list'), turns.map(function (u) {
+    var asked = u.asked == null ? 'Earlier work' : Core.storyText(st, { kind: 'prompt', who: 'main', text: u.asked }, t);
+    return '<section><h2>' + esc(asked) + '</h2>' + (u.items.length ? storyHtml(u.items, null, t) : '') + '</section>';
+  }).join(''));
+  put($('eta'), '—'); renderLegend({}); saidWords = null;
+  return true;
+}
+
 function renderGantt() {
   if (feedView === 'changes') { // the chart is out of sight: only the header needs its forecast
     if (Core.missionTasks(st, curMission()).length) renderEta(Core.forecast(st, curMission(), now()), pvaFor(curMission()), now());
     saidWords = null;
     return renderChanges();
   }
+  if (renderTurns(curMission(), now())) return;
   if (view === 'agents') return renderLanes();
   var wrap = $('gantt-wrap'), svg = $('gantt'), t = now(), m = curMission();
   $('rows').hidden = false;

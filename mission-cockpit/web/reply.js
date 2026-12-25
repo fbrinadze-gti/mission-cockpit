@@ -824,7 +824,7 @@
     show();
   }
 
-  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, push: push, turnOn: turnOn, showing: showing, failed: failed, showFor: showFor, carry: carry, watch: watch,
+  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, push: push, turnOn: turnOn, showing: showing, failed: failed, showFor: showFor, carry: carry, watch: watch, arm: arm,
     paired: function () { return paired; }, // true, false, or null until the server has said
     heldUp: heldUp, taskOf: taskOf, rank: rank, asks: asks, toPicks: toPicks, problem: problem,
     joinComments: joinComments, quoteOf: quoteOf, original: original, hunks: hunks, commands: commands, countdown: countdown };

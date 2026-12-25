@@ -213,7 +213,7 @@ test('an empty Flight Plan explains what will appear, outside demo and replay (#
 
 test('desktop notifications are opt-in and guarded; permission is asked only by the Alerts panel (#60)', () => {
   const alerts = fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'alerts.js'), 'utf8');
-  assert.match(html, /id="notify-btn"[^>]*>Alerts</);
+  assert.match(html, /id="notify-btn"[^>]*>.*?<span>Alerts</);
   assert.match(html, /cockpit-notify/);
   assert.match(html, /Core\.alertsFor\(/);
   assert.equal((html.match(/new Notification\(/g) || []).length, 1);

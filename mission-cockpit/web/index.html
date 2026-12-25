@@ -190,9 +190,9 @@ main{flex:1;min-width:0;padding-bottom:24px}
 #gantt-panel{position:relative;margin-top:8px}
 #gantt-wrap{position:relative}
 #gantt-wrap:before{content:"";position:absolute;inset:26px 0 0;border-radius:var(--r-group);background:var(--panel)}
-#gantt-wrap.none:before,#gantt-wrap.lanes:before{top:0}
+#gantt-wrap.none:before{top:0}
 #gantt{display:block;position:absolute;left:0;top:0}
-#gantt-wrap.lanes{overflow-x:auto} #gantt-wrap.lanes #gantt{position:relative}
+#gantt-wrap.lanes #gantt{position:relative}
 #rows{position:relative;z-index:1;padding-top:26px;pointer-events:none}
 #gantt-wrap.none #rows{padding-top:0}
 .task{transition:background-color .25s} /* not positioned: rowLayout in page.js measures from #rows */
@@ -237,6 +237,9 @@ main{flex:1;min-width:0;padding-bottom:24px}
 .trk{fill:var(--hover)} .bar{pointer-events:auto}
 .next{opacity:.4} .ghost{stroke:var(--dim);stroke-opacity:.7;stroke-dasharray:3 3}
 .nowm{fill:var(--ink);opacity:.55}
+/* the agents chart (deskLanes in gantt.js) */
+.ln{font-size:15px;font-weight:600;fill:var(--ink)} .ls{font-size:13px;font-weight:400;fill:var(--dim)} .ls .wd{font-weight:600;fill:var(--s,var(--dim))}
+.life{fill:var(--line2)} .load{fill:var(--work);opacity:.4} .call{fill:var(--ink);opacity:.55} .sep{stroke:var(--line)} .lane .row-bg{rx:14px}
 .row-bg{fill:transparent}
 .row.lane:hover .row-bg{fill:var(--hover)}
 .dim{opacity:.18;transition:opacity .15s}
@@ -257,6 +260,9 @@ main{flex:1;min-width:0;padding-bottom:24px}
 #tip .files div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tip .files .ed{font-weight:600}
 #tip td:first-child{color:var(--dim)}
+/* the page's key, pasted (page.js) */
+.paste{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1 1 100%}
+#paste{flex:1 1 220px;min-width:0;min-height:44px;padding:8px 12px;border:0;border-radius:10px;background:var(--fill);font-size:16px}
 #notice{position:fixed;right:16px;bottom:16px;z-index:70;max-width:calc(100vw - 32px);padding:8px 8px 8px 18px;border-radius:var(--r-group);background:var(--panel);box-shadow:var(--float),0 0 0 1px var(--line);display:none;flex-wrap:wrap;gap:4px 10px;align-items:center}
 #toast{position:fixed;z-index:80;top:12px;left:50%;padding:11px 20px;border-radius:99px;background:#000;color:#fff;font-weight:600;white-space:nowrap;box-shadow:0 0 0 1px #fff3;visibility:hidden;transform:translate(-50%,-90px) scale(.6);transition:transform .55s var(--pop),visibility 0s .55s}
 #toast.show{visibility:visible;transform:translate(-50%,0);transition:transform .55s var(--pop)}
@@ -368,11 +374,11 @@ body.blank:not(.hangar) :is(#status,#crew){visibility:hidden} /* its events have
   .hangar #back-btn,body:not(.listed) #back-btn{display:none}
   #mission{padding:6px 0 18px}
   .title{flex-basis:100%}
-  #tabs{position:fixed;z-index:30;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));display:none;grid-template-columns:repeat(2,92px);gap:2px;padding:5px;border-radius:99px;background:var(--glass);-webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);box-shadow:var(--float),inset 0 0 0 1px var(--line);transform:translateX(-50%)}
+  #tabs{position:fixed;z-index:30;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));display:none;grid-auto-flow:column;grid-auto-columns:92px;gap:2px;padding:5px;border-radius:99px;background:var(--glass);-webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);box-shadow:var(--float),inset 0 0 0 1px var(--line);transform:translateX(-50%)}
   .listed.hangar #tabs{display:grid}
   #tabs:before{content:"";position:absolute;left:5px;top:5px;bottom:5px;width:92px;border-radius:99px;background:var(--hover);transition:transform .45s var(--move)}
   .clock #tabs:before{transform:translateX(94px)}
-  #tabs button{position:relative;min-height:50px;padding:0;border:0;background:none;font-size:12px;line-height:16px;font-weight:500;text-align:center;cursor:pointer} #tabs .ic{display:block;width:24px;height:24px;margin:0 auto 1px}
+  #tabs button{position:relative;min-height:50px;padding:0;border:0;border-radius:99px;background:none;font-size:12px;line-height:16px;font-weight:500;text-align:center;cursor:pointer} #tabs .ic{display:block;width:24px;height:24px;margin:0 auto 1px}
   #tabs [aria-current=true]{color:var(--cyan)}
   .listed.hangar #notice{bottom:calc(100px + env(safe-area-inset-bottom))}
   .listed.hangar:has(#notice:not(:empty)) :is(#page,#sessions){padding-bottom:calc(280px + env(safe-area-inset-bottom))} /* the last control scrolls clear of both */
@@ -397,20 +403,20 @@ body.blank:not(.hangar) :is(#status,#crew){visibility:hidden} /* its events have
   .tb .l{padding:4px 0}
 }
 
-/* alerts:start (alerts.js). The design's colours, with the page's own as fallback. */
-dialog.alerts{width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto;padding:0 20px 20px;color:var(--ink);background:var(--page,var(--bg));border:1px solid var(--line);border-radius:var(--radius-sheet,24px);box-shadow:var(--shadow-float,0 12px 40px var(--shadow));overflow-wrap:anywhere}
-dialog.alerts::backdrop{background:#0008}
+/* alerts:start (alerts.js) */
+dialog.alerts{width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto;padding:0 20px 20px;color:var(--ink);background:var(--bg);border:0;border-radius:24px;box-shadow:var(--float);overflow-wrap:anywhere}
+dialog.alerts::backdrop{background:#0006}
 .alerts h2{margin:0;font-size:22px;line-height:26px} .alerts h2:focus,.al-said:focus{outline:0}
 .alerts h3{margin:0 0 4px;font-size:15px;line-height:20px}
-.alerts section{margin-bottom:12px;padding:16px;background:var(--surface,var(--panel));border-radius:var(--radius-group,14px)}
-.alerts p,.alerts ol{margin:0 0 12px;color:var(--muted,var(--dim))} .alerts ol{padding-left:22px} .alerts .al-state,.alerts li{color:var(--ink)}
+.alerts section{margin-bottom:12px;padding:16px;background:var(--panel);border-radius:var(--r-group)}
+.alerts p,.alerts ol{margin:0 0 12px;color:var(--dim)} .alerts ol{padding-left:22px} .alerts .al-state,.alerts li{color:var(--ink)}
 .al-head,.al-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px} .al-head{position:sticky;top:0;z-index:1;justify-content:space-between;padding:16px 0 12px;background:inherit}
 .alerts .al-said{flex:1 1 100%;margin:0;font-weight:600;color:var(--ink)} .al-said:empty{display:none}
-.alerts .btn{min-height:44px} .alerts .al-go{background:var(--action,var(--cyan));border-color:var(--action,var(--cyan));color:var(--on-action,var(--onaccent));font-weight:600}
+.alerts .btn{min-height:44px} .alerts .al-go{padding:0 20px;background:var(--act);color:var(--onact);font-weight:600}
 .alerts[aria-busy=true] .al-act .btn{opacity:.6}
 .al-qr{width:200px;margin-bottom:12px;background:#fff;border-radius:10px} .al-qr svg{display:block;width:100%}
 @media (min-width:1050px) and (pointer:fine){.alerts .btn{min-height:38px}}
-@media (max-width:720px){#notify-btn span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}} /* the header stays on one line; still read out */
+@media (max-width:720px){.hangar #notify-btn span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}} /* beside the title; still read out */
 /* alerts:end */
 </style>
 <link rel="stylesheet" href="review.css">
@@ -436,7 +442,7 @@ dialog.alerts::backdrop{background:#0008}
     <span class="stat" hidden>Cost <span id="cost">—</span></span></p></div>
   <div id="top">
     <div id="picker-cell"><button class="btn" id="replay-btn" title="Play this session back from the start">Replay</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">Copy summary</button><button class="btn" id="recap-btn" title="Save a picture of this mission's numbers" hidden>Save recap</button><button class="btn" id="share-btn" title="A picture of this finished mission to share" hidden>Share</button></div>
-    <button class="btn" id="notify-btn" aria-haspopup="dialog" hidden>Alerts</button>
+    <button class="btn" id="notify-btn" aria-haspopup="dialog" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/></svg><span>Alerts</span></button>
     <button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button>
     <div id="menu-tools"></div>
   </div>
@@ -477,7 +483,7 @@ dialog.alerts::backdrop{background:#0008}
 <footer id="foot"><span id="link" class="lamp"></span><span>Mission Cockpit</span> · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><span id="ver"></span><span id="team"></span><div id="demo">Demo, a simulated session <button class="btn" id="replay">Replay</button></div></footer>
 </div>
 </div>
-<nav id="tabs" aria-label="Pages"><button data-tab="sessions" aria-current="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Sessions</button><button data-tab="clock"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h9M8 12h12M5 18h8"/></svg>Clock</button></nav>
+<nav id="tabs" aria-label="Pages"><button data-tab="sessions" aria-current="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Sessions</button><button data-tab="clock"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h9M8 12h12M5 18h8"/></svg>Clock</button><button id="alerts-tab" aria-haspopup="dialog" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/></svg>Alerts</button></nav>
 <div id="live" class="sr" role="status"></div>
 <div id="toast" aria-hidden="true"></div>
 <div id="tip"></div>

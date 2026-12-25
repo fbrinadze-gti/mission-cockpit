@@ -12,11 +12,12 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 - **A finish moment, and a picture to share.** When a mission is done, its tasks draw as rings. **Share** copies or saves the picture. Names are off unless you add one, and nothing is uploaded.
 - **Keyboard.** J and K move between sessions, N opens the next one that needs you, A opens All sessions, / searches, ? lists the keys.
 - **On a phone** the page works like an app: questions open in a sheet, a swipe sets a session aside, and Sessions and Clock are tabs.
-- **Phone alerts.** A phone or a browser can be told when a question or a plan has waited 30 seconds, also with the page closed. Off until you turn it on under **Alerts** on a paired page. It sends the project's name, whether it is a question or a plan, and the session's page address, encrypted, through the browser maker's push service, never the text. `doctor` shows whether alerts are on. Claude Code only.
+- **Phone alerts.** A phone or a browser can be told when a question or a plan has waited 30 seconds, also with the page closed. Off until you turn it on under **Alerts** on a paired page: the bell, or the third tab on a phone. It sends the project's name, whether it is a question or a plan, and the session's page address, encrypted, through the browser maker's push service, never the text. `doctor` shows whether alerts are on. Claude Code only.
 
 ### Changed
 - New look in light and dark, with motion that follows your system's Reduce Motion setting.
 - The timeline opens on now. **Whole mission** shows all of it. A waiting task says what it waits for, and its arrows show when you point at it.
+- **The Agents chart matches the timeline.** Rounded bars in the same colours, each agent's state in words, and on a phone it fits the screen without scrolling sideways.
 - A session that has only gone quiet is no longer called stuck. After 5 minutes with nothing running it says "Your turn. Nothing has happened for 5 minutes". Red is kept for real loops.
 - **How long a mission took counts from your request**, not from its first task, to its last finished task. The page, the summary, the recap picture and `cli.js summary` all say the same, and write it in words ("47 sec", "3 h 10 min").
 - **API:** each session in `/api/v1/sessions` has a new `view` field with its state, one line and its expected finish. See [docs/api.md](docs/api.md).

@@ -233,6 +233,19 @@
     return { svg: th(out.join(''), opts.theme), width: W, height: H, sch: sch, fc: fc, kinds: kinds, pva: pva };
   }
 
+  // The cockpit page's axis: the clock on the wall, but not where "Now" would cover it. xn: where now is, or null.
+  function clockAxis(t0, lo, span, X, left, W, xn) {
+    var out = ['<g class="axis">'], nowX = xn === null ? null : Math.min(Math.max(xn, left + 14), W - 30), free = -Infinity;
+    ticks(t0, lo, span, W - left - 16, true).forEach(function (tick) {
+      var half = tick[1].length * 3.5, x = Math.min(Math.max(X(tick[0]), left + half), W - 16 - half);
+      if ((nowX !== null && Math.abs(x - nowX) < half + 22) || x - half < free) return;
+      free = x + half + GAP;
+      out.push('<text x="' + x + '" y="16" fill="#7b8a99" font-size="12">' + tick[1] + '</text>');
+    });
+    if (nowX !== null) out.push('<text x="' + nowX + '" y="16" class="now" font-size="12">Now</text>');
+    return out.join('') + '</g>';
+  }
+
   // The cockpit page's timeline (v1.14.0): one rounded track per row behind the rows the page lays out itself, which
   // say in words what each bar is. Solid is what happened, pale is the forecast, the upright mark is now. Colours are
   // the page's own, by class or in at.color. opts.window shows windowOf instead of the whole mission: bars are cut at
@@ -245,17 +258,7 @@
     function bar(name, cls, x, w, cy, more) { return '<rect x="' + x + '" y="' + (cy - bh / 2) + '" width="' + w + '" height="' + bh + '" ' + more + ' rx="8" class="' + cls + '" data-bar="' + Core.esc(name) + '"/>'; }
     out.push('<defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker></defs>');
 
-    // The clock on the wall, but not where "Now" would cover it.
-    out.push('<g class="axis">');
-    var nowX = Math.min(Math.max(xn, L.left + 14), W - 30), free = -Infinity;
-    ticks(d.t0, lo, span, chartW, true).forEach(function (tick) {
-      var half = tick[1].length * 3.5, x = Math.min(Math.max(X(tick[0]), L.left + half), W - 16 - half);
-      if ((!L.over && Math.abs(x - nowX) < half + 22) || x - half < free) return;
-      free = x + half + GAP;
-      out.push('<text x="' + x + '" y="16" fill="#7b8a99" font-size="12">' + tick[1] + '</text>');
-    });
-    if (!L.over) out.push('<text x="' + nowX + '" y="16" class="now" font-size="12">Now</text>');
-    out.push('</g>');
+    out.push(clockAxis(d.t0, lo, span, X, L.left, W, L.over ? null : xn));
 
     list.forEach(function (tk) { rows[tk.key] = L.rows[tk.key]; if (lines.indexOf(rows[tk.key].cy) < 0) lines.push(rows[tk.key].cy); });
     lines.forEach(function (cy) { out.push('<rect class="trk" x="' + L.left + '" y="' + (cy - bh / 2) + '" width="' + chartW + '" height="' + bh + '" rx="8"/>'); });
@@ -300,28 +303,28 @@
     return { svg: out.join(''), width: W, height: H, sch: sch, fc: d.fc, kinds: kinds, pva: pva };
   }
 
-  // AGENTS view (#14): one lane per agent. Same opts as tasks(), but layout; opts.running recolours work under way,
-  // and opts.clock (the cockpit page) gives the axis clock times.
+  // AGENTS view (#14): one lane per agent. Same opts as tasks(). opts.layout (the cockpit page) hands the drawing
+  // to deskLanes(), below: { phone, over (nothing is going on any more), tone(key) -> [word, colour, class] }.
   // Returns null before the mission starts, else { svg, width, height, fc, kinds, pva }.
   function lanes(st, m, opts) {
     var ms = st.missions[m - 1];
     if (!ms) return null;
-    var t = opts.now, runC = opts.running || '#ffb347', lns = lanesOf(st, m, t), fc = Core.forecast(st, m, t);
-    var W = Math.max(640, opts.width - 2), labelW = Math.min(300, Math.max(210, W * 0.26)), rightPad = 40, strip = 34, top = 30 + strip, rowH = 34;
-    var chartW = W - labelW - rightPad, t0 = ms.started, t1 = t0;
+    var t = opts.now, runC = '#ffb347', lns = lanesOf(st, m, t), fc = Core.forecast(st, m, t);
+    var t0 = ms.started, t1 = t0;
     lns.forEach(function (ln) { t1 = Math.max(t1, ln.e); });
     Core.missionTasks(st, m).forEach(function (tk) { if (fc.sch[tk.key]) t1 = Math.max(t1, fc.sch[tk.key].e); });
     t1 = Math.max(t1, t0 + 30e3);
+    if (opts.layout) return deskLanes(st, m, lns, opts, { fc: fc, t0: t0, t1: t1 });
+    var W = Math.max(640, opts.width - 2), labelW = Math.min(300, Math.max(210, W * 0.26)), rightPad = 40, strip = 34, top = 30 + strip, rowH = 34;
+    var chartW = W - labelW - rightPad;
     var span = (t1 - t0) * 1.03, H = top + lns.length * rowH + 14, kinds = { busy: 1 }, idx = {};
     function X(v) { return labelW + (v - t0) / span * chartW; }
     lns.forEach(function (ln, i) { idx[ln.key] = i; });
     var out = ['<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#7b8a99" stroke-opacity=".35" stroke-width="2"/></pattern></defs>'];
     out.push('<rect x="0" y="0" width="' + W + '" height="24" fill="#0a0f14"/>');
-    var free = -Infinity;
-    ticks(t0, t0, span, chartW, opts.clock).forEach(function (tick) {
-      var gx = X(tick[0]), fits = !opts.clock || gx >= free;
-      if (fits) free = gx + tick[1].length * 7 + GAP;
-      out.push('<line x1="' + gx + '" y1="24" x2="' + gx + '" y2="' + H + '" stroke="#141c25"/>' + (fits ? '<text x="' + (gx + 4) + '" y="16" fill="#7b8a99" font-size="' + (opts.clock ? 12 : 11) + '">' + tick[1] + '</text>' : ''));
+    ticks(t0, t0, span, chartW).forEach(function (tick) {
+      var gx = X(tick[0]);
+      out.push('<line x1="' + gx + '" y1="24" x2="' + gx + '" y2="' + H + '" stroke="#141c25"/><text x="' + (gx + 4) + '" y="16" fill="#7b8a99" font-size="11">' + tick[1] + '</text>');
     });
     out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">AGENT</text><line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
     // busy at once (S6): how many agents were making tool calls at each moment
@@ -372,6 +375,68 @@
     return { svg: th(out.join(''), opts.theme), width: W, height: H, fc: fc, kinds: kinds, pva: pvaFor(st, m, opts.truth) };
   }
 
-  return { tasks: tasks, windowOf: windowOf, lanes: lanes, lanesOf: lanesOf, pvaFor: pvaFor, th: th, LIGHT: LIGHT, PALETTE: PALETTE,
+  // An agent's name on the page: its type, without the plugin it comes from.
+  function agentName(st, key) {
+    return key === 'main' ? (st.meta.app === 'codex' ? 'Codex' : 'Claude') : String((st.agents[key] || {}).type || 'agent').split(':').pop();
+  }
+  // The cockpit page's agents chart (v1.14.0): the timeline's look, one row per agent. The upper bar is the time an agent
+  // was there, with its tasks on it; the thin line under it is when it made tool calls. Colours are the page's own. On a
+  // phone a row is 44 px: one line of text, and the bar under it. d: what lanes() worked out.
+  function deskLanes(st, m, lns, opts, d) {
+    var L = opts.layout, t = opts.now, W = opts.width, top = 26, rowH = L.phone ? 44 : 54, bh = L.phone ? 12 : 16;
+    var left = L.phone ? 16 : (W - 24) / 2.7 + 24, chartW = W - left - 16, span = (d.t1 - d.t0) * 1.03, H = top + (lns.length + 1) * rowH;
+    var xn = X(t), room = (L.phone ? W - 16 : left - 24) - 16, kinds = { busy: 1 }, idx = {}, tasks = Core.missionTasks(st, m);
+    function X(v) { return Math.max(left, Math.min(W - 16, left + (v - d.t0) / span * chartW)); }
+    function cyOf(i) { return top + i * rowH + (L.phone ? 31 : 25); }
+    function bar(cls, x, x2, cy, h, more) { x = Math.min(x, W - 16 - h / 2); return '<rect class="' + cls + '" x="' + x + '" y="' + (cy - h / 2) + '" width="' + Math.max(h / 2, x2 - x) + '" height="' + h + '" rx="' + h / 2 + '"' + (more || ''); }
+    // Cut short by an estimate of its width; the box it stands in cuts what a wide script needs beyond that.
+    function words(y, name, word, rest) {
+      var n = Core.trunc(name, Math.floor(room * (L.phone ? 0.5 : 1) / 8.5)), used = L.phone ? n.length * 8.5 + 8 : 0, w = word ? word + (rest ? '. ' : '') : '';
+      var sub = (word ? '<tspan class="wd">' + esc(w) + '</tspan>' : '') + esc(Core.trunc(rest, Math.max(1, Math.floor((room - used) / 7) - w.length)));
+      return '<svg x="16" y="' + y + '" width="' + room + '" height="' + (L.phone ? 24 : rowH) + '">' + (L.phone
+        ? '<text class="ln" x="0" y="17">' + esc(n) + '<tspan class="ls" dx="8">' + sub + '</tspan></text>'
+        : '<text class="ln" x="0" y="23">' + esc(n) + '</text><text class="ls" x="0" y="42">' + sub + '</text>') + '</svg>';
+    }
+    lns.forEach(function (ln, i) { idx[ln.key] = i + 1; });
+    var out = [clockAxis(d.t0, d.t0, span, X, left, W, L.over ? null : xn)];
+
+    // Busy at once (S6): how many agents were making tool calls at each moment.
+    var bao = Core.busyAtOnce(st, lns.map(function (l) { return l.key; }), d.t0, d.t1), low = cyOf(0) + bh / 2, high = bh + (L.phone ? 0 : 10);
+    out.push(words(top, 'Busy at once', '', bao.peak.n ? 'Most ' + bao.peak.n + ', at ' + new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).format(bao.peak.t) : 'Nobody yet') + bao.steps.map(function (p, i) {
+      var h = p[1] / lns.length * high, x = X(p[0]), next = bao.steps[i + 1];
+      return h ? '<rect class="load" x="' + x + '" y="' + (low - h) + '" width="' + Math.max(1, X(next ? next[0] : d.t1) - x) + '" height="' + h + '" rx="3"/>' : '';
+    }).join(''));
+
+    lns.forEach(function (ln) {
+      var y = top + idx[ln.key] * rowH, cy = cyOf(idx[ln.key]), name = agentName(st, ln.key), tone = L.tone(ln.key), b = Core.busyStats(st, ln.key, ln.s, ln.e);
+      var fill = ' fill="' + tone[1] + '"', mine = tasks.filter(function (tk) { return (tk.agentKey || 'main') === ln.key && tk.started; });
+      kinds[tone[2].slice(2)] = 1;
+      out.push('<path class="sep" d="M16,' + y + ' H' + W + '"/><g class="row lane ' + tone[2] + '" data-key="lane:' + Core.esc(ln.key) + '" tabindex="0" role="button" aria-label="' + esc(name + ', ' + tone[0].toLowerCase() + ', busy ' + b.pct + '%') + '">' +
+        '<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + rowH + '"/>' + words(y, name, tone[0], 'Busy ' + b.pct + '%' + (ln.key === 'main' || L.phone ? '' : '. ' + (st.agents[ln.key].desc || ''))) +
+        bar('trk', left, W - 16, cy, bh, '/>'));
+      if (mine.length) kinds.life = 1;
+      out.push(bar(mine.length ? 'life' : 'past', X(ln.s), X(ln.e), cy, bh, (mine.length ? '' : fill) + '/>'));
+      mine.forEach(function (tk) {
+        var over = tk.status === 'completed', x = X(tk.started), x2 = X(tk.done || t), f = d.fc.sch[tk.key], title = '><title>' + esc('#' + tk.id + ' ' + tk.subject) + '</title></rect>';
+        if (over) kinds.done = 1; else if (tk.status !== 'in_progress') return;
+        if (!over && f && X(f.e) > x2) { kinds.ahead = 1; out.push(bar('next', Math.max(x, x2 - bh / 2), X(f.e), cy, bh, fill + title)); }
+        out.push(bar('past', x, x2, cy, bh, (over ? ' fill="var(--good)"' : fill) + title));
+      });
+      ((st.busy[ln.key] || {}).iv || []).forEach(function (iv) {
+        if (iv[1] >= ln.s && iv[0] <= ln.e) out.push(bar('call', X(Math.max(iv[0], ln.s)), X(Math.min(iv[1], ln.e)), cy + bh / 2 + 4, 3, '/>'));
+      });
+      if (!L.over) out.push('<rect class="nowm" x="' + (xn - 1) + '" y="' + (cy - bh / 2 - 4) + '" width="2" height="' + (bh + 8) + '" rx="1"/>');
+      out.push('</g>');
+    });
+    st.marks.forEach(function (mk) {
+      if (mk.t < d.t0 || mk.t > d.t1) return;
+      kinds[mk.kind] = 1;
+      var cy = cyOf(idx[mk.agent] || 0);
+      out.push(markGlyph(mk, X(mk.t), L.phone ? cy : cy - 14, top, H, true).replace(/#ff5d5d/g, L.phone ? 'var(--ink)' : 'var(--dim)').replace(/#ffb347/g, 'var(--stuck)').replace(/#a78bfa/g, 'var(--violet)'));
+    });
+    return { svg: out.join(''), width: W, height: H, fc: d.fc, kinds: kinds };
+  }
+
+  return { agentName: agentName, tasks: tasks, windowOf: windowOf, lanes: lanes, lanesOf: lanesOf, pvaFor: pvaFor, th: th, LIGHT: LIGHT, PALETTE: PALETTE,
     color: color, ownerOf: ownerOf, shortType: shortType, sdur: sdur };
 });

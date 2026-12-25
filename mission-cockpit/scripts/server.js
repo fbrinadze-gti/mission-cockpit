@@ -79,18 +79,14 @@ const replies = Replies.create({ onChange: () => { closeWaits(); broadcast('repl
 
 // Phone alerts. Created only once this process owns the port: one that lost it could wipe every device from push.json.
 let push = null;
-// Tell them what a session waits for. ev: the event that just came in, if any.
-function watchWait(s, ev) {
+// Tell them what a session waits for.
+function watchWait(s) {
   if (!push) return;
-  const st = s.state, card = cardOf(s.id, st), v = card || st.waiting ? store.view(s) : null;
-  // A permission hides a question that has no card, so it says nothing about that question: leave its alert alone, or the
-  // question would alert again. It is over when its card is gone, or its call or the turn has ended.
-  // ponytail: known limit: a restart while a permission covers a question that already alerted can alert it once more,
-  // because the saved log only shows the newest wait. Fixing that needs the covered wait kept in core.js.
-  const ended = ev && ((ev.kind === 'tool' && Replies.TOOLS.has(ev.name)) || ev.kind === 'stop' || ev.kind === 'interrupt');
-  if (v && v.state === 'permission' && !s.carded && !ended) return;
-  s.carded = !!card;
-  push.watch(s.id, Core.visible(st.meta.project || ''), v && { t: v.since, state: v.state });
+  const st = s.state, v = st.waiting || cardOf(s.id, st) ? store.view(s) : null;
+  let w = v && { t: v.since, state: v.state };
+  // A permission may lie over an older question that is still open: that one is what the alert is about.
+  if (v && v.state === 'permission') w = Core.openWaits(st).map(x => ({ t: x.t, state: Core.asks({ waiting: x }) })).filter(x => x.state).pop();
+  push.watch(s.id, Core.visible(st.meta.project || ''), w);
 }
 function watchAll() { for (const s of store.values()) watchWait(s); }
 

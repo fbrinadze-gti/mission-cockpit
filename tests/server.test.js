@@ -1395,6 +1395,46 @@ test('phone alerts: a restarted server announces a wait that is still open, and 
   } finally { rmDir(dir); }
 });
 
+test('phone alerts: a permission over a question that alerted: a restart does not alert again, and the question over is over', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-alerts-')), asks = { sid: 'bare', kind: 'waiting', text: 'Claude needs your permission to use AskUserQuestion' };
+  try {
+    const one = await alertServer(dir);
+    try {
+      await one.api('POST', { action: 'add', subscription: device().subscription });
+      await start(one, 'bare'); await one.post(asks); await one.after(31e3);
+      assert.equal(one.sent.length, 1);
+      await permission(one, 'bare');
+      await until(() => /to use Bash/.test(fs.readFileSync(path.join(dir, 'sessions', 'bare.json'), 'utf8')));
+    } finally { await one.stop(); }
+    const two = await alertServer(dir);
+    try {
+      await sleep(300); await two.after(60e3);
+      await two.post({ sid: 'bare', kind: 'tool', name: 'Bash', agent: 'a9' }); // the question shows again
+      await two.after(31e3);
+      assert.equal(two.sent.length, 0);
+      // Claude itself asks for a permission: its question was answered before that.
+      await start(two, 'next'); await two.post({ ...asks, sid: 'next' });
+      await two.post({ sid: 'next', kind: 'waiting', text: 'Claude needs your permission to use Bash' });
+      await two.after(31e3);
+      assert.equal(two.sent.length, 0);
+    } finally { await two.stop(); }
+  } finally { rmDir(dir); }
+});
+
+test('phone alerts: a question that comes back from under a newer one alerts once; silence alone never does', () => withAlerts(async s => {
+  await s.api('POST', { action: 'add', subscription: device().subscription });
+  await start(s, 'two');
+  await s.post({ sid: 'two', kind: 'waiting', text: 'Claude asked you a question' });
+  await s.after(31e3);
+  assert.equal(s.sent.length, 1);
+  const newer = await s.ask('two', 'ExitPlanMode');
+  await s.after(31e3); await newer.esc(); await s.after(31e3);
+  assert.equal(s.sent.length, 1);
+  await start(s, 'quiet'); await s.post({ sid: 'quiet', kind: 'prompt', text: 'hi' });
+  await s.after(3600e3);
+  assert.equal(s.sent.length, 1);
+}));
+
 test('phone alerts: a page can add, test and remove a device, and is told what went wrong in plain words', () => withAlerts(async s => {
   const a = device(), b = device(), first = await s.api('GET');
   assert.deepEqual([first.status, first.enabled, first.devices, Buffer.from(first.publicKey, 'base64url').length], [200, true, 0, 65]);

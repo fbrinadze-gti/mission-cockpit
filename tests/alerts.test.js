@@ -47,7 +47,7 @@ function browser(o = {}) {
   return b;
 }
 // The server's side of /api/push: devices by endpoint. push.<action> overrides one answer.
-async function open(b, { paired = true, at = '/s/abc', push = {}, devices = [], remoteHost = HOST, ...o } = {}) {
+async function open(b, { paired = true, at = '/s/abc', cards = [], push = {}, devices = [], remoteHost = HOST, ...o } = {}) {
   const s = { devices: devices.slice(), push, locked: false, noHost: o.noHost, posts: [] };
   const api = (url, opt) => {
     const h = opt.headers || {};
@@ -55,7 +55,7 @@ async function open(b, { paired = true, at = '/s/abc', push = {}, devices = [], 
     if (url === '/api/phone') return h['x-cockpit'] === PAGE ? [200, { remoteHost }] : [403, null];
     if (url.startsWith('/api/pair')) return [200, { code: '123456', ticket: 't', cli: '/x/cli.js', state: 'waiting' }];
     if (h['x-cockpit-send'] !== SEND || s.locked) return [403, { ok: false }];
-    if (url === '/api/replies') return [200, { cards: [], notes: {} }];
+    if (url === '/api/replies') return [200, { cards, notes: {} }];
     if (url !== '/api/push') return [404, {}];
     if (opt.method !== 'POST') return s.push.get || [200, { enabled: true, publicKey: PUB, devices: s.devices.length }];
     const { action, subscription } = JSON.parse(opt.body), e = subscription && subscription.endpoint;
@@ -90,6 +90,18 @@ test('the Alerts button shows on both pages, and where Notification does not exi
   }
 });
 
+test('on a phone the Alerts tab opens the same panel, and gets the focus back', async () => {
+  const p = await open(browser(), { at: '/', phone: true }), tab = p.$('alerts-tab');
+  assert.equal(p.$('tabs').contains(tab), true); assert.equal(tab.hidden, false);
+  tab.focus(); tab.click(); await settle(p);
+  assert.match(words(p), /Phone alerts/); assert.equal(p.doc.querySelectorAll('dialog.alerts').length, 1);
+  assert.equal(p.doc.body.classList.contains('clock'), false, 'it is not a page');
+  panel(p).close(); await settle(p);
+  assert.equal(p.doc.activeElement, tab);
+  const demo = await open(browser(), { at: '/', phone: true, search: '?demo' });
+  assert.equal(demo.$('alerts-tab').hidden, true, 'the demo has none');
+});
+
 test('the demo has no Alerts button and touches no worker, manifest or icon', async () => {
   for (const o of [{ health: false, key: null }, { search: '?demo' }]) {
     const b = browser(), p = await open(b, o);
@@ -107,7 +119,8 @@ test('the demo has no Alerts button and touches no worker, manifest or icon', as
 test('the panel says what is sent before Turn on, and asks for permission only from that click', async () => {
   const b = browser(), p = await open(b);
   await bell(p);
-  assert.match(words(p), /project's name.*question or a plan.*Never the question's text[\s\S]*Turn on/);
+  assert.match(words(p), /project's name.*question or a plan.*session's address.*Never the question's text[\s\S]*Turn on/);
+  assert.match(words(p), /can see your device's address, the time, the size and your computer's IP address, not what it says/);
   assert.deepEqual([b.asked, b.log], [0, []]);
   button(p, 'Turn on phone alerts').focus(); await click(p, 'Turn on phone alerts');
   assert.deepEqual(b.log.slice(0, 2), ['asked', 'register /sw.js /'], 'the permission is asked inside the click');
@@ -331,7 +344,7 @@ test('a tapped alert goes there through visit: an unsent answer still asks first
   p.win.CockpitReply.hasDraft = () => true;
   b.on.message({ data: { type: 'open', url: '/s/third' } }); await settle(p);
   assert.equal(p.win.location.pathname, '/s/other');
-  assert.match(p.$('notice').innerHTML, /unsent answer/);
+  assert.match(p.$('notice').innerHTML, /have not sent/);
 });
 
 test('a message that is not one of our own addresses moves nothing', async () => {
@@ -361,9 +374,38 @@ test('a tapped alert closes an open panel first, so the question about an unsent
   d.close = () => { delete d.attrs.open; p.$('notify-btn').focus(); setImmediate(() => d.emit('close')); };
   b.on.message({ data: { type: 'open', url: '/s/other' } }); await settle(p);
   assert.deepEqual([d.hasAttribute('open'), said], [false, 1]);
-  assert.match(p.$('notice').innerHTML, /unsent answer/);
+  assert.match(p.$('notice').innerHTML, /have not sent/);
   assert.equal(p.doc.activeElement.id, 'leave-no');
   assert.equal(p.win.location.pathname, '/s/abc');
+});
+
+// A question card in a session, as the server lists it.
+const card = sid => ({ id: 'q-' + sid, sid, agent: null, tool: 'AskUserQuestion', t: Date.now(), questions: [{ question: 'Which?', header: 'Pick', options: [{ label: 'yes' }, { label: 'no' }] }] });
+const listed = sid => ({ id: sid, label: sid, project: 'acme', last: Date.now(), waiting: { t: Date.now(), text: 'Claude asked you a question', agent: null }, view: { state: 'question', line: 'Claude asks', since: Date.now(), holds: 0, start: Date.now(), finish: null } });
+
+test('a tapped alert closes the sheet a question is open in, and keeps what is typed there', async () => {
+  const b = browser(), p = await open(b, { at: '/', phone: true, cards: [card('one'), card('two')] });
+  p.stream.emit('sessions', [listed('one'), listed('two')]); await settle(p);
+  p.doc.querySelectorAll('.ses-ask')[0].click(); await settle(p);
+  assert.ok(p.win.CockpitMotion.sheetOpen());
+  const at = p.$('reply-slot').parentNode.className; assert.equal(at, 'sheet');
+  const has = p.win.CockpitReply.hasDraft; p.win.CockpitReply.hasDraft = () => true;
+  b.on.message({ data: { type: 'open', url: '/s/two' } }); await settle(p);
+  assert.equal(p.win.CockpitMotion.sheetOpen(), false, 'the question about it would lie inert behind the sheet');
+  assert.match(p.$('notice').innerHTML, /have not sent/); assert.equal(p.$('notice').hasAttribute('inert'), false);
+  assert.equal(p.win.location.pathname, '/'); p.$('leave-no').click(); p.win.CockpitReply.hasDraft = has;
+  b.on.message({ data: { type: 'open', url: '/s/two' } }); await settle(p);
+  assert.equal(p.win.location.pathname, '/s/two');
+  assert.equal(p.$('reply-slot').parentNode, p.$('slot-home'), 'the card is back on the page');
+});
+
+test('a tapped alert arms the card it opens or uncovers: a press already on its way does not answer', async () => {
+  const b = browser(), p = await open(b, { cards: [card('abc')] });
+  const main = () => p.$('reply-slot').querySelector('.rp-card').querySelector('[aria-disabled="true"]');
+  p.advance(5000); await settle(p); assert.equal(main(), null, 'ready');
+  b.on.message({ data: { type: 'open', url: '/s/abc' } }); await settle(p);
+  assert.ok(main(), 'it waits again, though the page did not change');
+  p.advance(5000); await settle(p); assert.equal(main(), null);
 });
 
 test('a worker that never gets ready: said after 10 seconds, with a way to try again', async () => {
@@ -416,6 +458,16 @@ test('a question or a plan is always told by the page, with the tag and address 
     assert.deepEqual([title, body], ['Claude needs you', text]);
     assert.deepEqual([tag, data, renotify], [push.tag, push.data, push.renotify], 'so the phone alert takes its place');
   }
+});
+
+test('a question that shows again from under a newer one that was dismissed is not told again', async () => {
+  const b = browser({ permission: 'granted', sub: MINE }), t = Date.now() - 60e3;
+  const p = await open(b, { devices: [MINE], store: { 'cockpit-key': PAGE, 'cockpit-send': SEND, 'cockpit-notify': '1' }, events: [{ kind: 'session_start', cwd: '/code/acme', t }, { kind: 'agent_launch', type: 'Explore', desc: 'look', bg: true, t: t + 1 }, { kind: 'agent_start', agent_id: 'a1', agent_type: 'Explore', t: t + 2 },
+    { kind: 'waiting', agent: 'a1', text: 'Claude asked you a question', t: t + 3 }, { kind: 'waiting', agent: null, text: 'Claude wants you to review a plan', t: t + 4 }] });
+  p.doc.hidden = true; p.doc.hasFocus = () => false;
+  p.stream.emit('ev', { kind: 'plan', version: 1, decision: 'sentback', t: t + 5 }); await settle(p);
+  p.stream.emit('ev', { kind: 'tool', name: 'Read', id: 'z', t: t + 6 }); await settle(p);
+  assert.deepEqual(b.shown, []);
 });
 
 test('whatever is wrong with the push, the page still tells', async () => {

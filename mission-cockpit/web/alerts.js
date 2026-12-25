@@ -7,8 +7,8 @@
 (function (root) {
   'use strict';
 
-  var SENT = 'An alert says that Claude needs you, the project\'s name, and whether it is a question or a plan. Never the question\'s text, a file name or a command. ' +
-    'It goes out when one has waited 30 seconds, encrypted, through the push service of your browser\'s maker (Apple, Google, Mozilla or Microsoft). They can see that something was sent and when, not what it says. The computer that runs the cockpit must be awake.';
+  var SENT = 'An alert says that Claude needs you, the project\'s name, whether it is a question or a plan, and the session\'s address on this cockpit. Never the question\'s text, a file name or a command. ' +
+    'It goes out when one has waited 30 seconds, encrypted, through the push service of your browser\'s maker (Apple, Google, Mozilla or Microsoft). They can see your device\'s address, the time, the size and your computer\'s IP address, not what it says. The computer that runs the cockpit must be awake.';
   var ua = navigator.userAgent || '';
   var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1); // an iPad says it is a Mac
   var phone = ios || /Android/.test(ua); // a page there can't show a notification of its own, nor scan its own screen

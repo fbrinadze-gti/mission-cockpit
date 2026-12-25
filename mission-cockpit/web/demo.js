@@ -1,6 +1,6 @@
 /*
  * Mission Cockpit — what the page's demo adds to Core.demoScript (v1.13.0): one question the visitor can answer,
- * the plan that follows from the answer, and sample changes. Data only: no DOM, no requests, so it also plays
+ * the plan that follows from the answer, sample changes, and three sample sessions for the list and the clock. Data only: no DOM, no requests, so it also plays
  * where there is no server (GitHub Pages) and Node tests can check it.
  */
 (function (root, factory) {
@@ -112,5 +112,16 @@
     return { sid: 'demo', files: files, groups: Core.changesByTask(st, files) };
   }
 
-  return { question: question, choice: choice, plan: plan, opening: opening, rest: rest, changes: changes, FILES: FILES };
+  // Other sessions beside the one that plays. t: now; they keep their distance from it.
+  function sessions(t) {
+    function s(id, label, project, branch, last, state, line, start, finish) {
+      return { id: id, label: label, project: project, branch: branch, last: t - last * 60e3,
+        view: { state: state, line: line, since: t - last * 60e3, holds: 0, start: t - start * 60e3, finish: finish ? t + finish * 60e3 : null } };
+    }
+    return [s('sample-1', 'Speed up the product search', 'acme-shop', 'faster-search', 0, 'working', 'Add an index for product names', 135, 50),
+      s('sample-2', 'Compare the March invoices with the ledger', 'acme-books', 'main', 24, 'turn', 'Your turn', 70),
+      s('sample-3', 'Fix the time zone in the weekly report', 'acme-reports', 'report-times', 95, 'done', 'Mission finished', 200)];
+  }
+
+  return { sessions: sessions, question: question, choice: choice, plan: plan, opening: opening, rest: rest, changes: changes, FILES: FILES };
 });

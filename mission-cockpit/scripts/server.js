@@ -52,7 +52,15 @@ function cardOf(sid, st) {
   const open = replies.pending().filter(c => c.sid === sid);
   return open.find(c => st.waiting && c.agent === st.waiting.agent) || open[0] || null;
 }
-const store = Sessions.create({ cfg, Core, History, cardOf });
+// A question closed in the terminal with Esc posts no event: only the hook beside it goes away, and its card with it. So
+// each card's own wait is over once the card is gone, unless the page handed the question to the terminal.
+const waits = new Map(); // open card -> the session's wait it announced
+const over = new WeakSet(); // waits whose card is gone
+function closeWaits() {
+  const open = new Set(replies.pending());
+  for (const [card, w] of waits) if (!open.has(card)) { waits.delete(card); over.add(w); }
+}
+const store = Sessions.create({ cfg, Core, History, cardOf, isOver: w => over.has(w) });
 const hangarClients = new Set();
 let lastActivity = Date.now();
 const findSession = store.find, getSession = store.get, sessionInfo = store.info, listSessions = store.list;
@@ -62,7 +70,7 @@ store.onChange((s, ev) => { for (const c of s.clients) send(c, 'ev', ev); });
 process.on('exit', () => store.flush());
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(0));
 // Pairing codes, open cards and notes. Pages are told only that something changed; they fetch /api/replies.
-const replies = Replies.create({ onChange: () => { broadcast('replies', {}); broadcastHangar(); } });
+const replies = Replies.create({ onChange: () => { closeWaits(); broadcast('replies', {}); broadcastHangar(); } });
 
 function openBrowser(url) {
   if (cfg.noBrowser) return false;
@@ -218,6 +226,8 @@ async function askRoute(req, res) {
   const agent = b.agent || null, w = getSession(b.sid).state.waiting;
   // Skipped only when this prompt's own notification got here a moment before.
   if (id && !(w && (w.agent || null) === agent && names(w.text, b.tool) && Date.now() - w.t < 5000)) handleEvent({ kind: 'waiting', sid: b.sid, agent, text: ASK_TEXT[b.tool], t: Date.now() });
+  const wait = id && getSession(b.sid).state.waiting;
+  if (wait) { waits.set(card, wait); over.delete(wait); }
   if (id && card.tool === 'ExitPlanMode') showPlan(card);
   return json(res, 200, await done);
 }
@@ -244,7 +254,9 @@ async function sendRoute(req, res, p) {
     // Whether a note can reach each open session: false until its first notes waiter (claude -p never has one).
     canNote: Object.fromEntries([...store.values()].filter(s => live(s.id)).map(s => [s.id, replies.canNote(s.id)])) });
   if (at === 'POST /api/reply') {
-    const b = JSON.parse(await readBody(req)), card = replies.pending().find(c => c.id === b.id), result = replies.reply(b.id, b.reply);
+    const b = JSON.parse(await readBody(req)), card = replies.pending().find(c => c.id === b.id);
+    if (b.reply && b.reply.kind === 'released') waits.delete(card); // "Answer in the terminal": still open there
+    const result = replies.reply(b.id, b.reply);
     const decision = { approve: 'approved', sendback: 'sentback' }[b.reply && b.reply.kind];
     if (result === 'ok' && decision) decidePlan(card.sid, card.agent, card.version, decision);
     return json(res, REPLY_STATUS[result], { ok: result === 'ok', result });

@@ -137,6 +137,20 @@ test('each task says its state in a word and what is happening in a sentence', (
   assert.match(head(on, 3).textContent, /Working/); assert.match(head(on, 3).textContent, /Claude is editing src\/b\.ts/);
 });
 
+// Task 1 is under way and the last event was 6 minutes ago. agent: a sub-agent has it, and is still running.
+const hush = agent => [{ kind: 'session_start', cwd: '/code/acme', source: 'startup' }, { kind: 'prompt', text: 'Go' }, { kind: 'task_create', id: '1', subject: 'Build it' },
+  ...(agent ? [{ kind: 'agent_launch', type: 'coder', desc: 'Build it (task #1)', bg: true }, { kind: 'agent_start', agent_id: 'a1', agent_type: 'coder' }] : []),
+  { kind: 'task_update', id: '1', status: 'in_progress', ...(agent && { agent: 'a1' }) }].map((e, i) => ({ t: Date.now() - 6 * 60e3 + i, ...e }));
+test('silence alone is never stuck: five quiet minutes with nothing running is your turn, and the recovery prompt stays', () => {
+  const p = open(hush()), copy = q => row(q, 1).querySelectorAll('button').find(b => b.textContent === 'Copy recovery prompt');
+  assert.match(head(p, 1).textContent, /Your turn.*Nothing has happened for 5 minutes/); assert.equal(p.$('status').textContent, 'Your turn');
+  assert.match(p.$('crew-btn').textContent, /Claude idle/); assert.ok(row(p, 1).classList.contains('s-quiet'));
+  assert.doesNotMatch(p.$('cockpit').textContent, /stuck|stalled/i); assert.doesNotMatch(p.$('gantt').innerHTML, /STALLED/);
+  assert.equal(copy(p).hidden, false); assert.equal(copy(p).parentNode.hidden, false);
+  const on = open(hush(true)); // an agent is still running, so it is not your turn either
+  assert.match(head(on, 1).textContent, /Working.*Nothing has happened for 5 minutes/); assert.notEqual(on.$('status').textContent, 'Your turn'); assert.equal(copy(on).hidden, false);
+});
+
 test('a task still open when the session ends is paused, not working', () => {
   const p = open(busy([{ kind: 'session_end' }]));
   assert.match(head(p, 3).textContent, /Paused/);
@@ -290,7 +304,7 @@ test('ALL SESSIONS keeps the reply slot under the header and hides the mission',
   p.stream.emit('sessions', []);
   assert.equal(p.$('cockpit').style.display, 'none');
   assert.equal(p.$('cockpit').contains(p.$('reply-slot')), false);
-  assert.match(p.$('hangar').textContent, /HANGAR EMPTY/);
+  assert.match(p.$('hangar').textContent, /No sessions yet/);
 });
 
 test('the page has no horizontal scroll at 390 px', () => {

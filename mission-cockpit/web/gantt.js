@@ -199,9 +199,9 @@
       if (tk.status === 'completed') {
         g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="#3ee08f" opacity=".78"/>');
       } else if (tk.status === 'in_progress') {
-        var xn = X(t), stalled = Core.isStalled(st, tk, t), run = L ? at.color : '#ffb347';
+        var xn = X(t), stalled = !L && Core.isStalled(st, tk, t), run = L ? at.color : '#ffb347';
         g.push('<rect x="' + xs + '" y="' + by + '" width="' + Math.max(3, xn - xs) + '" height="' + bh + '" fill="' + run + '"' + (stalled ? ' stroke="#ff5d5d" stroke-width="2" opacity=".55"' : '') + '/>');
-        var lp = own && own.key ? st.loops[own.key] : null; // STALLED wins: nothing is happening, so nothing is going round
+        var lp = own && own.key ? st.loops[own.key] : null; // the page's own row says it is quiet; on the board STALLED wins: nothing is happening, so nothing is going round
         if (stalled) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ff5d5d" font-size="11" letter-spacing="1">STALLED ' + esc(dur(t - Core.lastActivity(st, tk))) + '</text>');
         else if (lp) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ffb347" font-size="11" font-weight="700" letter-spacing="1"><title>' + esc(lp.text) + '</title>LOOPING</text>');
         if (xe > xn) g.push('<rect x="' + xn + '" y="' + by + '" width="' + (xe - xn) + '" height="' + bh + '" fill="url(#' + (L ? 'hatch' : 'hatchA') + ')" stroke="' + run + '" stroke-dasharray="3 2" stroke-opacity=".6"/>');

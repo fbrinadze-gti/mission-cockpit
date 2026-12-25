@@ -1069,3 +1069,39 @@ test('a running task gone quiet reaches an open page by the timed check, and the
     } finally { page.close(); }
   });
 });
+
+/* ---------- a question that is over with no event to say so (v1.14.0) ---------- */
+test('a question closed with Esc, or answered on the page, stops needing you at once; one handed to the terminal does not', async () => {
+  const send = { 'x-cockpit-send': require('../mission-cockpit/scripts/config').proof(TOKEN, 'send') }, key = { 'x-cockpit': TOKEN };
+  const cards = async sid => JSON.parse((await req('GET', '/api/replies', null, send)).body).cards.filter(c => c.sid === sid);
+  const state = async sid => JSON.parse((await req('GET', '/api/sessions', null, key)).body).find(s => s.id === sid).view.state;
+  const reply = (id, r) => req('POST', '/api/reply', { id, reply: r }, send);
+  const start = sid => req('POST', '/api/event', { sid, kind: 'prompt', text: 'hi' }, key);
+  // Claude asks: the hook's request stays open until it is answered; esc() drops it, as Claude Code does.
+  const ask = async sid => {
+    const body = JSON.stringify({ sid, tool: 'AskUserQuestion', input: { questions: [{ question: 'Which?', options: [{ label: 'yes' }] }] } });
+    const hook = http.request({ host: '127.0.0.1', port: PORT, path: '/api/ask', method: 'POST', headers: { ...key, 'content-length': Buffer.byteLength(body) } }, r => r.resume().on('error', () => {}));
+    hook.on('error', () => {}); hook.end(body); // dropped on purpose
+    for (let i = 0; i < 40; i++, await sleep(50)) {
+      const c = (await cards(sid))[0];
+      if (c) return { id: c.id, esc: async () => { hook.destroy(); while ((await cards(sid)).length) await sleep(20); } };
+    }
+    throw new Error('no card for ' + sid);
+  };
+  await start('esc'); const q = await ask('esc');
+  assert.equal(await state('esc'), 'question');
+  await q.esc(); assert.equal(await state('esc'), 'turn');
+  await ask('esc'); assert.equal(await state('esc'), 'question', 'the next one counts again');
+
+  await start('page');
+  assert.equal((await reply((await ask('page')).id, { kind: 'answer', picks: [{ options: [0] }] })).status, 200);
+  assert.equal(await state('page'), 'turn', "the tool's own event is late");
+
+  await start('term');
+  assert.equal((await reply((await ask('term')).id, { kind: 'released' })).status, 200);
+  assert.equal(await state('term'), 'question', 'still open in the terminal');
+
+  await start('perm'); const p = await ask('perm');
+  await req('POST', '/api/event', { sid: 'perm', kind: 'waiting', text: 'Claude needs your permission to use Bash' }, key);
+  await p.esc(); assert.equal(await state('perm'), 'permission', 'a permission that came after it stays');
+});

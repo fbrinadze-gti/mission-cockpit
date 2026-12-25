@@ -410,3 +410,161 @@ test('/ where the list is not on screen goes to All sessions first', async () =>
   Object.defineProperty(el, 'offsetParent', { get: () => (where(p) === '/' ? p.doc.body : null) });
   press(p, '/'); assert.equal(where(p), '/'); assert.ok(p.doc.activeElement === find);
 });
+
+/* ---------- the shared clock (v1.14.0) ---------- */
+const HOUR = 3600e3, MIN = 60e3, NOW = 1.8e12;
+const C = (id, state, start, last, finish = null, o = {}) => ({ id, label: 'Name ' + id, last: NOW - last, ...o, view: { state, line: 'Line ' + id, since: NOW - last, holds: 0, start: NOW - start, finish: finish === null ? null : NOW + finish } });
+const clk = (list, later) => Sessions.clock(list, NOW, later);
+test('clock: a lane for what was active in the last 6 hours or needs you; the rest is earlier', () => {
+  const c = clk([C('in', 'turn', 7 * HOUR, 6 * HOUR - MIN), C('out', 'done', 7 * HOUR, 6 * HOUR + MIN), C('older', 'turn', 30 * HOUR, 29 * HOUR), C('asks', 'question', 9 * HOUR, 8 * HOUR)]);
+  assert.deepEqual([ids(c.lanes), ids(c.earlier)], [['asks', 'in'], ['out', 'older']]);
+});
+test('clock: needs you comes first, then what was set aside, then the latest activity, whatever its state', () => {
+  const list = [C('done', 'done', HOUR, 2 * MIN), C('w', 'working', HOUR, 5 * MIN), C('late', 'plan', HOUR, 30 * MIN), C('first', 'question', HOUR, 40 * MIN), C('turn', 'turn', HOUR, MIN), C('aside', 'question', HOUR, HOUR)];
+  assert.deepEqual(ids(clk(list, { aside: NOW - HOUR }).lanes), ['first', 'late', 'aside', 'turn', 'done', 'w']);
+});
+test('clock: the axis runs from the earliest start, at most 6 hours ago, to the latest forecast, at least 30 minutes on', () => {
+  let c = clk([C('a', 'working', 2 * HOUR, 0, 10 * MIN), C('b', 'turn', HOUR, MIN)]);
+  assert.deepEqual([NOW - c.from, c.to - NOW], [2 * HOUR, 30 * MIN]);
+  c = clk([C('a', 'working', 20 * HOUR, 0, 3 * HOUR), C('b', 'stuck', HOUR, MIN, HOUR)]);
+  assert.deepEqual([NOW - c.from, c.to - NOW], [6 * HOUR, 3 * HOUR]);
+  c = clk([]); assert.deepEqual([c.lanes, c.earlier], [[], []]); assert.ok(c.from <= NOW && c.to > NOW);
+});
+test('clock: a session that began yesterday is cut at the left edge', () => {
+  const [a, b] = clk([C('a', 'working', 26 * HOUR, 0), C('b', 'working', HOUR, MIN)]).lanes;
+  assert.deepEqual([a.cut, NOW - a.start, NOW - a.end], [true, 6 * HOUR, 0]);
+  assert.deepEqual([b.cut, NOW - b.start, NOW - b.end], [false, HOUR, MIN]);
+  const old = clk([C('q', 'question', 9 * HOUR, 8 * HOUR)]).lanes[0]; assert.ok(old.start <= old.end, 'no negative width');
+});
+test('clock: no dashed part without a forecast, with one in the past, or when it is your turn', () => {
+  const c = clk([C('none', 'working', HOUR, 0), C('past', 'working', HOUR, 0, -10 * MIN), C('turn', 'turn', HOUR, 9 * MIN, 40 * HOUR), C('on', 'working', HOUR, 10 * MIN, HOUR)]);
+  assert.deepEqual(c.lanes.map(l => l.finish), [null, null, null, NOW + HOUR]); assert.equal(c.to, NOW + HOUR);
+});
+test('clock: a session with no start, no view or a clock that runs ahead still draws', () => {
+  const c = clk([{ id: 'bare', last: NOW }, { id: 'none' }, C('ahead', 'working', -5 * MIN, -9 * MIN)]);
+  assert.deepEqual([ids(c.lanes).sort(), ids(c.earlier)], [['ahead', 'bare'], ['none']]);
+  c.lanes.forEach(l => assert.ok(c.from <= l.start && l.start <= l.end && l.end <= NOW, l.id));
+});
+test('clock: on the day the clocks change bars keep their real length, and the labels show the clock on the wall', () => {
+  // New York, 8 March 2026: 1:59 AM is followed by 3:00 AM.
+  const out = require('child_process').execFileSync(process.execPath, ['-e', `const S = require(${JSON.stringify(require.resolve('../mission-cockpit/web/sessions.js'))});
+    const now = Date.parse('2026-03-08T05:30:00-04:00'), c = S.clock([{ id: 'a', last: now, view: { state: 'working', start: now - 9 * 36e5 } }, { id: 'b', last: now, view: { state: 'working', start: now - 3 * 36e5 } }], now);
+    console.log(JSON.stringify([(now - c.from) / 36e5, (now - c.lanes[1].start) / 36e5, S.clockTime(c.from, now), S.clockTime(c.lanes[1].start, now), S.clockTime(now, now)]))`], { env: { ...process.env, TZ: 'America/New_York', LC_ALL: 'en_US.UTF-8', LANG: 'en_US.UTF-8' }, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(out.replace(/\u202f/g, ' ')), [6, 3, 'Sat 10:30 PM', '1:30 AM', '5:30 AM']);
+});
+
+const L = (id, state, last, o = {}) => S(id, state, { last: T - last, ...o, view: { start: T - 2 * HOUR, since: T - last, ...o.view } });
+const lanes = p => p.$('shared-clock').querySelector('.clk-lanes').querySelectorAll('.clk');
+const older = p => p.$('shared-clock').querySelector('.clk-old').querySelectorAll('.clk');
+const names = l => l.map(e => e.getAttribute('data-id'));
+const lane = (p, id) => p.$('shared-clock').querySelector(`[data-id="${id}"]`);
+const CLOCK = [L('w', 'working', MIN, { view: { finish: T + 2 * HOUR } }), L('a', 'question', 5 * MIN), L('s', 'stuck', 2 * MIN), L('t', 'turn', 9 * MIN, { view: { line: 'Your turn' } }), L('old', 'done', 9 * HOUR)];
+test('All sessions: every lane is a link whose name says session, state and line; needs you is first and Tab goes in that order', async () => {
+  const p = await open({ path: '/', list: CLOCK });
+  assert.deepEqual([names(lanes(p)), names(older(p))], [['a', 'w', 's', 't'], ['old']]);
+  for (const [id, name] of [['a', 'Session a, Needs you. Line a'], ['w', 'Session w, Working. Line w'], ['s', 'Session s, Stuck. Line s'], ['t', 'Session t, Your turn'], ['old', 'Session old, Done. Line old']]) {
+    const e = lane(p, id); assert.equal(e.tag, 'a'); assert.equal(e.getAttribute('href'), '/s/' + id); assert.equal(e.getAttribute('tabindex'), null);
+    assert.ok(e.getAttribute('aria-label').startsWith(name + '. '), e.getAttribute('aria-label'));
+  }
+  assert.match(lane(p, 'w').getAttribute('aria-label'), /From .+ to .+, expected finish about /); assert.doesNotMatch(lane(p, 's').getAttribute('aria-label'), /finish/);
+  assert.equal(lane(p, 't').querySelector('.clk-text').textContent, 'Session tYour turn', 'not said twice');
+  click(p, lane(p, 'w')); await arrive(p); assert.equal(where(p), '/s/w'); assert.match(said(p), /Task of w/);
+});
+test('All sessions: a bar runs from start to last activity, with a dashed part only up to a forecast', async () => {
+  const p = await open({ path: '/', list: CLOCK }), at = (id, q) => lane(p, id).querySelector(q), pc = v => parseFloat(v);
+  assert.equal(at('w', 'i').style.left, '0%'); assert.ok(Math.abs(pc(at('w', 'i').style.width) - 119 / 240 * 100) < 0.2);
+  assert.ok(Math.abs(pc(at('w', 'u').style.left) + pc(at('w', 'u').style.width) - 100) < 0.05); assert.equal(at('w', 'u').hidden, false);
+  assert.equal(at('s', 'u').hidden, true); assert.ok(Math.abs(pc(at('s', 'em').style.left) - 50) < 0.1, 'now');
+  assert.match(p.$('shared-clock').querySelector('.clk-axis').textContent, /Now, \d/);
+});
+test('All sessions: a question is answered from this page, and its words show on a paired page', async () => {
+  const p = await open({ path: '/', list: CLOCK, cards: [Q('a')] });
+  assert.match(lane(p, 'a').textContent, /Needs you\. Where in a\?/);
+  p.advance(1100); const pick = p.$('reply-slot').querySelectorAll('input')[1]; pick.checked = true; pick.emit('change');
+  button(p.$('reply-slot'), 'Send answer').click(); await settle(p);
+  assert.deepEqual(p.calls.find(c => c.url === '/api/reply').body, { id: 'q-a', reply: { kind: 'answer', picks: [{ options: [1], text: '' }] } });
+  assert.equal(where(p), '/');
+});
+test('All sessions: the tab title counts what needs you, as the list does', async () => {
+  const p = await open({ path: '/', list: [...CLOCK, L('b', 'plan', MIN)] });
+  assert.equal(p.doc.title, '(2) Needs you · Mission Cockpit'); assert.equal(p.$('status').textContent, '4 active');
+  p.$('session-list').querySelector('[data-id="b"] .ses-later').click(); p.tick();
+  assert.equal(p.doc.title, '(1) Needs you · Mission Cockpit'); assert.deepEqual(names(lanes(p)).slice(0, 2), ['a', 'b']);
+  now(p).emit('sessions', [L('w', 'working', 0)]); assert.equal(p.doc.title, 'Mission Cockpit');
+});
+test('All sessions: an empty list says how to start, and a quiet day says so', async () => {
+  const p = await open({ path: '/', list: [] }), c = p.$('shared-clock');
+  assert.match(c.textContent, /No sessions yet\. Start Claude Code in a project/); assert.equal(c.querySelector('.clk-axis').hidden, true);
+  now(p).emit('sessions', [L('old', 'turn', 9 * HOUR)]);
+  assert.match(c.textContent, /Nothing has happened in the last 6 hours/); assert.deepEqual(names(older(p)), ['old']);
+});
+test('All sessions: a 300-character hostile name is text', async () => {
+  const bad = '<img src=x onerror=alert(1)>"\u202e' + 'x'.repeat(300);
+  const p = await open({ path: '/', list: [L('"><b>', 'working', MIN, { label: bad, view: { line: bad } })] });
+  const e = lanes(p)[0]; assert.equal(p.$('shared-clock').querySelectorAll('img').length, 0);
+  assert.match(e.querySelector('.clk-name').textContent, /^<img src=x onerror=alert\(1\)>"U\+202Ex{300}$/); assert.match(e.getAttribute('aria-label'), /U\+202E/);
+  assert.equal(e.getAttribute('href'), '/s/%22%3E%3Cb%3E');
+});
+test('All sessions: 65 sessions, 20 of them lanes; 30 earlier ones show, then Show all', async () => {
+  const list = Array.from({ length: 65 }, (_, i) => L('s' + i, i < 3 ? 'question' : i < 9 ? 'working' : 'turn', i < 20 ? (i + 1) * MIN : (7 + i) * HOUR));
+  const p = await open({ path: '/', list });
+  assert.deepEqual([lanes(p).length, older(p).length], [20, 30]); assert.match(p.$('shared-clock').textContent, /Earlier 45/);
+  button(p.$('shared-clock'), 'Show all, 15 more').click(); assert.equal(older(p).length, 45); assert.ok(p.doc.activeElement === lane(p, 's50'));
+});
+test('All sessions: a redraw keeps the focus on a lane and its place; new needs still come first', async () => {
+  const p = await open({ path: '/', list: CLOCK }), e = lane(p, 's'), put = l => { now(p).emit('sessions', l); p.tick(); };
+  e.focus();
+  put([L('t', 'question', 0), L('w', 'working', 3 * MIN), L('s', 'stuck', 0), L('a', 'question', 5 * MIN)]);
+  assert.ok(p.doc.activeElement === e && lane(p, 's') === e); assert.deepEqual(names(lanes(p)), ['a', 't', 'w', 's'], 'w and s hold still');
+  p.doc.activeElement = null; p.tick(); assert.deepEqual(names(lanes(p)), ['a', 't', 's', 'w']);
+  p.$('shared-clock').emit('pointerenter'); put([L('w', 'working', 0), L('s', 'stuck', MIN)]); assert.deepEqual(names(lanes(p)), ['s', 'w']);
+  p.$('shared-clock').emit('pointerleave'); p.tick(); assert.deepEqual(names(lanes(p)), ['w', 's']);
+});
+test('All sessions: nothing in the clock is wider than a 390 px page', () => {
+  const css = /\/\* shared clock:start([\s\S]*?)\/\* shared clock:end \*\//.exec(require('fs').readFileSync(require.resolve('../mission-cockpit/web/index.html'), 'utf8'))[1];
+  assert.match(css, /\.clk-name[^{]*\{[^}]*text-overflow:ellipsis/); assert.match(css, /\.clk-text\{[^}]*min-width:0/); assert.match(css, /\.clk-track\{[^}]*overflow:hidden/);
+  assert.deepEqual([...css.matchAll(/(?:^|[;{\s])(?:min-)?width:(\d+)px/g)].filter(m => +m[1] > 358), []);
+});
+
+/* ---------- a wait that is over with no event ---------- */
+test('when the list says a question is over, the banner, the title and the row say so too; one from before it does not count', async () => {
+  const wait = { kind: 'waiting', text: 'Claude asked you a question' }, p = await open({ ev: { a: events('a', [wait]) }, list: [S('a', 'question', { last: Date.now() + 1000 })] });
+  const banner = () => p.$('waiting').style.display;
+  assert.equal(banner(), 'flex'); assert.match(p.doc.title, /Waiting/);
+  now(p).emit('sessions', [S('a', 'turn', { last: T - HOUR })]); p.tick(); assert.equal(banner(), 'flex', 'an older list');
+  now(p).emit('sessions', [S('a', 'turn', { last: Date.now() + 1000 })]); p.tick();
+  assert.equal(banner(), 'none'); assert.equal(p.doc.title, 'Mission Cockpit'); assert.equal(p.$('status').textContent, 'Your turn');
+  p.$('rows').querySelectorAll('.txt').forEach(b => assert.doesNotMatch(b.textContent, /needs you/i));
+  now(p).emit('ev', { ...wait, t: Date.now() + 5000 }); p.tick(); assert.equal(banner(), 'flex', 'the next one counts');
+});
+test('All sessions: an unpaired page does not offer to answer a question that is over', async () => {
+  const ask = { waiting: { t: T, text: 'Claude asked you a question', agent: null } };
+  const q = openPage({ path: '/', api: () => [403, null] }), slot = () => q.$('reply-slot').querySelector('.rp-pair');
+  q.stream.onopen(); q.stream.emit('sessions', [S('a', 'turn', ask)]); await settle(q); assert.ok(!slot() || slot().hidden);
+  q.stream.emit('sessions', [S('a', 'question', ask)]); await settle(q); assert.equal(slot().hidden, false);
+});
+
+/* ---------- the demo's list and clock ---------- */
+test('the demo shows itself and three samples in the list and on the clock, opens no stream and asks no server', async () => {
+  for (const o of [{ search: '?demo' }, { protocol: 'https:', hostname: 'someone.github.io', path: '/mission-cockpit/', health: false, key: null }]) {
+    const p = openPage({ path: '/', store: { 'cockpit-later': '{"mine":5}' }, ...o }), path = where(p); p.advance(3000);
+    assert.equal(shown(p).length, 4); assert.equal(link(p, 'demo').getAttribute('aria-current'), 'page');
+    const sample = shown(p).find(i => i !== 'demo');
+    assert.match(link(p, sample).getAttribute('href'), /^\?demo#\/s\//, 'a new tab gets the demo, not a page that is not there');
+    assert.equal(click(p, link(p, sample)), true); assert.match(p.$('notice').textContent, /sample session/); assert.notEqual(p.$('cockpit').style.display, 'none');
+    assert.equal(click(p, p.$('hangar-btn')), true); p.tick();
+    assert.equal(p.$('hangar').style.display, 'block'); assert.equal(lanes(p).length, 4); assert.ok(!p.$('picker-cell').contains(p.$('hangar-btn')));
+    p.advance(60e3); assert.match(lane(p, 'demo').textContent, /Name|passkey|Working|Your turn|Done/i);
+    click(p, lane(p, 'demo')); p.tick(); assert.equal(p.$('hangar').style.display, 'none'); assert.equal(p.$('cockpit').style.display, ''); assert.notEqual(p.$('done-of').textContent, '—');
+    assert.deepEqual([p.streams.length, p.calls.length, where(p)], [0, 0, path]);
+    assert.equal(p.store['cockpit-later'], '{"mine":5}');
+  }
+});
+test('the demo question can be answered from the clock, and Later there leaves your own list alone', async () => {
+  const p = openPage({ path: '/', search: '?demo', store: { 'cockpit-later': '{"mine":5}' } });
+  for (let i = 0; i < 60 && !p.$('reply-slot').querySelector('textarea'); i++) p.advance(1000);
+  press(p, 'a'); p.tick(); assert.equal(names(lanes(p))[0], 'demo'); assert.match(p.doc.title, /\(1\) Needs you/);
+  assert.ok(p.$('slot-home').contains(p.$('reply-slot'))); assert.ok(p.$('reply-slot').querySelector('textarea'));
+  p.$('session-list').querySelector('[data-id="demo"] .ses-later').click(); p.tick();
+  assert.deepEqual(inGroup(p, 'later'), ['demo']); assert.equal(p.store['cockpit-later'], '{"mine":5}');
+});

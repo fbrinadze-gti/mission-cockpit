@@ -481,3 +481,23 @@ test('a request target that is no URL is answered 400', async () => {
   });
   assert.match(text, /^HTTP\/1\.1 400 /);
 });
+
+test("13: main's stop or interrupt leaves a sub-agent's card open", () => {
+  const R = require('../mission-cockpit/scripts/replies.js').create();
+  const input = { questions: [{ question: 'q?', options: [{ label: 'y' }] }] };
+  R.ask({ sid: 's', agent: 'bg1', tool: 'AskUserQuestion', input });
+  R.ask({ sid: 's', tool: 'AskUserQuestion', input });
+  for (const kind of ['stop', 'interrupt']) R.settle({ sid: 's', kind, t: Date.now() + 10 });
+  assert.deepEqual(R.pending().map(c => c.agent), ['bg1']);
+  R.settle({ sid: 's', kind: 'session_end' });
+  assert.deepEqual(R.pending(), []);
+});
+
+test("A: a background agent's interrupt leaves Claude's own question open", () => {
+  const R = require('../mission-cockpit/scripts/replies.js').create();
+  R.ask({ sid: 's', tool: 'AskUserQuestion', input: { questions: [{ question: 'q?', options: [{ label: 'y' }] }] } });
+  R.settle({ sid: 's', kind: 'interrupt', agent: 'bg1', t: Date.now() + 10 });
+  assert.equal(R.pending().length, 1);
+  R.settle({ sid: 's', kind: 'interrupt', t: Date.now() + 10 });
+  assert.equal(R.pending().length, 0);
+});

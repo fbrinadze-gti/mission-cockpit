@@ -129,7 +129,9 @@ test('the hook turns the new Claude Code events into cockpit events', () => {
   assert.equal(fail.error, 'Exit code 1 TOKEN=***');
   const agentFail = normalize({ ...base, hook_event_name: 'PostToolUseFailure', tool_name: 'Agent', tool_input: { description: 'Backend' }, error: 'boom' }, 'activity');
   assert.deepEqual([agentFail.kind, agentFail.ok], ['agent_result', false]);
-  assert.equal(normalize({ ...base, hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: {}, error: 'x', is_interrupt: true }, 'activity'), null);
+  // Esc ends the turn: its own small event, with no command, path or error in it.
+  assert.deepEqual(normalize({ ...base, hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'npm test' }, error: 'x', is_interrupt: true }, 'activity'), { kind: 'interrupt', agent: null });
+  assert.ok(require('../mission-cockpit/web/core.js').KINDS.includes('interrupt'));
 
   assert.deepEqual(normalize({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'tu9', tool_input: {} }, 'activity'), { kind: 'tool_start', id: 'tu9', agent: null });
   assert.equal(normalize({ ...base, hook_event_name: 'PreToolUse', tool_name: 'TaskUpdate', tool_use_id: 'tu8', tool_input: {} }, 'activity'), null);

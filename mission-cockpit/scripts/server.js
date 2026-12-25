@@ -137,7 +137,7 @@ function streamList() {
   }, Math.max(0, listAt + LIST_MS - Date.now()));
 }
 // "Stuck" and "your turn" come from time passing, with no event to say so.
-setInterval(streamList, 30e3).unref();
+setInterval(streamList, Math.max(100, Number(process.env.COCKPIT_CHECK_MS) || 30e3)).unref(); // the variable is for tests
 
 function handleEvent(raw) {
   const prev = raw && typeof raw.sid === 'string' && store.find(raw.sid);
@@ -198,7 +198,7 @@ function intake(raw) {
   if (raw) delete raw.planHash; // not for the log
   const res = handleEvent(raw);
   // The turn is over: a plan nobody approved was turned down. An event from before it was shown says nothing about it.
-  if (res.ok && ['prompt', 'stop', 'session_end'].includes(raw.kind)) {
+  if (res.ok && ['prompt', 'stop', 'interrupt', 'session_end'].includes(raw.kind) && !(raw.kind === 'interrupt' && raw.agent)) {
     for (const [k, o] of openPlans) if (o.sid === raw.sid && !(raw.t < o.t)) openPlans.delete(k);
   }
   // ExitPlanMode succeeds only once the user approves. If the page did that, the plan is already decided. Any other
@@ -334,7 +334,7 @@ const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port, cfg.remoteHost);
 // Scripts the page loads, served by basename from this fixed list so nothing else reaches the disk (v1.7.0).
 const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8'], ['plan.js', 'text/javascript; charset=utf-8'],
   ['reply.js', 'text/javascript; charset=utf-8'], ['reply.css', 'text/css; charset=utf-8'],
-  ['demo.js', 'text/javascript; charset=utf-8'], ['review.js', 'text/javascript; charset=utf-8'], ['review.css', 'text/css; charset=utf-8'], ['share.js', 'text/javascript; charset=utf-8']]);
+  ['demo.js', 'text/javascript; charset=utf-8'], ['motion.js', 'text/javascript; charset=utf-8'], ['review.js', 'text/javascript; charset=utf-8'], ['review.css', 'text/css; charset=utf-8'], ['share.js', 'text/javascript; charset=utf-8']]);
 
 const server = http.createServer(async (req, res) => {
   // DNS rebinding guard: a hostile site whose domain now resolves to 127.0.0.1 is same-origin
@@ -393,7 +393,7 @@ const server = http.createServer(async (req, res) => {
       return view ? json(res, 200, Object.assign({ id: s.id }, view)) : json(res, 404, { ok: false });
     }
     if (p === '/api/stream') {
-      sse(res); hangarClients.add(res); send(res, 'sessions', listSessions()); send(res, 'team', teamStatus());
+      sse(res); hangarClients.add(res); sendList(res, JSON.stringify(listSessions())); send(res, 'team', teamStatus());
       res.on('close', () => hangarClients.delete(res));
       return;
     }

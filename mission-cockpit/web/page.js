@@ -63,6 +63,7 @@ function renderTop() {
   s.className = 'num ' + status;
   s.textContent = demo && status === 'active' ? (demo === 'replay' ? 'Replay' : 'Demo') : STATUS[status] || '—';
   renderNotice();
+  $('waiting-go').textContent = hasTask() ? 'Show the task' : 'Show me';
   var w = $('waiting');
   // The text is an alert, so it is written once; its age ticks outside it.
   var ask = CockpitReply.showing(), paired = CockpitReply.paired();
@@ -143,7 +144,7 @@ $('waiting-go').addEventListener('click', function () {
   renderAll();
   var ask = CockpitReply.showing(), to = ask && ask.el.querySelector('input,.rp-scroll');
   if (to) { ask.el.scrollIntoView({ block: 'center' }); to.focus({ preventScroll: true }); return; }
-  var b = $('rows').querySelector('.s-needs button'); if (!b) return;
+  var b = $('turns').hidden ? $('rows').querySelector('.s-needs button') : waitingLine(); if (!b) return;
   b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'center' });
 });
 $('missions').addEventListener('change', function (e) { sel = +e.target.value || null; dirty = true; });
@@ -183,6 +184,17 @@ document.querySelectorAll('[data-view]').forEach(function (b) {
   b.addEventListener('click', function (e) { e.stopPropagation(); setView(b.getAttribute('data-view')); });
 });
 
+// Now, or the whole mission (gantt.js windowOf). A finished one always shows whole, so it has no switch.
+var range = 'now';
+try { if (localStorage.getItem('cockpit-range') === 'all') range = 'all'; } catch (e) {}
+function showRange() { document.querySelectorAll('[data-range]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-range') === range)); }); }
+document.querySelectorAll('[data-range]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    range = b.getAttribute('data-range'); try { localStorage.setItem('cockpit-range', range); } catch (e) {}
+    showRange(); dirty = true;
+  });
+});
+showRange();
 function lanesOf(m, t) { return Gantt.lanesOf(st, m, t); }
 function laneTip(key, full) {
   var m = curMission(), t = now(), ln = lanesOf(m, t).filter(function (x) { return x.key === key; })[0];
@@ -205,7 +217,7 @@ function tipFor(key, full) {
 function renderLanes() {
   var wrap = $('gantt-wrap'), svg = $('gantt'), t = now();
   wrap.className = 'lanes'; $('rows').hidden = true; placeSlot();
-  var r = Gantt.lanes(st, curMission(), { now: t, width: wrap.clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, running: TONES.work[1] });
+  var r = Gantt.lanes(st, curMission(), { now: t, width: wrap.clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, running: TONES.work[1], clock: true });
   var em = wrap.querySelector('.empty');
   if (!r) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, ''); renderLegend({});
@@ -481,12 +493,68 @@ $('changes-go').addEventListener('click', function () {
 // Something for Claude that has not been sent: this page then never leaves by itself.
 function unsent() { return CockpitReply.hasDraft() || CockpitReview.hasDraft($('changes')); }
 
+function hasTask() { return st.order.some(function (k) { return !st.tasks[k].deleted; }); }
+// Where "Show me" leads on the turns: the newest turn's last line about waiting.
+function waitingLine() {
+  var turn = $('turns-list').querySelector('section'), line = turn && [].slice.call(turn.querySelectorAll('.ask')).pop();
+  if (line) line.setAttribute('tabindex', '-1');
+  return line;
+}
+// One section per turn, kept across redraws like the rows, so the text stays put under whoever is reading it.
+// The turn with no prompt has a start that moves as a long session drops its oldest items, so it is not keyed by it.
+function drawTurns(turns, t) {
+  var list = $('turns-list'), old = {}, seen = {};
+  [].slice.call(list.children).forEach(function (el) { old[el.getAttribute('data-t')] = el; });
+  var keys = turns.slice().reverse().map(function (u) {
+    var k = u.asked == null ? 'earlier' : String(u.t);
+    while (seen[k]) k += '+'; // two prompts in the same millisecond
+    seen[k] = 1; return k;
+  }).reverse();
+  Object.keys(old).forEach(function (k) { if (!seen[k]) old[k].remove(); });
+  var at = list.firstChild;
+  turns.forEach(function (u, i) {
+    var el = old[keys[i]];
+    if (!el) { el = document.createElement('section'); el.setAttribute('data-t', keys[i]); }
+    var asked = u.asked == null ? 'Earlier work' : Core.storyText(st, { kind: 'prompt', who: 'main', text: u.asked }, t);
+    put(el, '<h2>' + esc(asked) + '</h2>' + (u.items.length ? storyHtml(u.items, null, t) : ''));
+    if (el === at) at = el.nextSibling; else list.insertBefore(el, at);
+  });
+}
+// A session without tasks (v1.14.0): what happened, turn by turn, in place of the timeline. True when it drew them.
+// A session with nothing to tell yet keeps the timeline's first-run help.
+function renderTurns(m, t) {
+  var box = $('turns'), slot = $('turns-note');
+  var turns = view === 'tasks' && !hasTask() ? Core.turns(st) : [];
+  var on = turns.length > 0;
+  box.hidden = !on; $('gantt-wrap').hidden = on;
+  $('gantt-panel').setAttribute('aria-label', on ? 'What happened' : 'Timeline');
+  if (!on) {
+    // The first task: a note being written goes on in the Mission row, and so does the cursor.
+    var a = document.activeElement, typing = slot.contains(a);
+    if (view === 'tasks' && (typing || typedIn(slot))) {
+      userOpen.mission = true; $('rows').hidden = false; renderRows(m, t);
+      slot.textContent = ''; // carried once
+      if (typing) a.focus({ preventScroll: true });
+    }
+    return false;
+  }
+  var rows = rowEls; rowEls = {}; placeSlot(); // no rows here, so a question opens above the turns
+  Object.keys(rows).forEach(function (k) { rows[k].el.remove(); });
+  var note = CockpitReply.noteButton(null);
+  if (slot.firstChild !== note) { slot.textContent = ''; if (note) slot.appendChild(note); }
+  drawTurns(turns, t);
+  put($('eta'), '—'); renderLegend({}); saidWords = null;
+  return true;
+}
+
 function renderGantt() {
+  if (feedView === 'changes' || view === 'agents') $('range-seg').hidden = true;
   if (feedView === 'changes') { // the chart is out of sight: only the header needs its forecast
     if (Core.missionTasks(st, curMission()).length) renderEta(Core.forecast(st, curMission(), now()), pvaFor(curMission()), now());
     saidWords = null;
     return renderChanges();
   }
+  if (renderTurns(curMission(), now())) return;
   if (view === 'agents') return renderLanes();
   var wrap = $('gantt-wrap'), svg = $('gantt'), t = now(), m = curMission();
   $('rows').hidden = false;
@@ -494,8 +562,9 @@ function renderGantt() {
   wrap.className = keys.length ? '' : 'none';
   // Once the work is over its chart ends there: a mission opened the next day keeps its bars.
   var done = Core.missionState(st, m) === 'done', over = done || st.meta.status === 'ended';
+  $('range-seg').hidden = !keys.length || over;
   var end = done ? Core.missionTasks(st, m).reduce(function (a, tk) { return Math.max(a, tk.done); }, 0) : over ? st.meta.last : t;
-  var r = keys.length ? Gantt.tasks(st, m, { now: end, width: $('rows').clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, layout: rowLayout(keys, over) }) : null;
+  var r = keys.length ? Gantt.tasks(st, m, { now: end, width: $('rows').clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, layout: rowLayout(keys, over), window: range === 'now' }) : null;
   if (!r) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, '');
     put($('eta'), '—');

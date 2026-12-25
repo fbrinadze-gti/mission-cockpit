@@ -1264,12 +1264,19 @@ test('sessionView: a wait of 2 hours is "turn", unless a card is still open for 
   assert.equal(view(st, 600 * MIN, { ...card, tool: 'ExitPlanMode' }).state, 'plan');
 });
 
-test('sessionView: a loop, or an active session where nothing moved for 5 minutes, is "stuck"', () => {
+test('sessionView: only a loop is "stuck"; a running task gone quiet for 5 minutes is your turn', () => {
   const loop = run([...running, fail, fail, fail]);
   assert.deepEqual([view(loop).state, view(loop).line], ['stuck', 'Build endpoint']);
   const quiet = run(running);
-  assert.equal(view(quiet, 4 * MIN).state, 'working');
-  assert.equal(view(quiet, 6 * MIN).state, 'stuck');
+  assert.equal(view(loop, 6 * MIN).state, 'stuck', 'a loop, however quiet');
+  assert.equal(view(quiet, 5 * MIN - 1000).state, 'working');
+  const v = view(quiet, 5 * MIN);
+  assert.deepEqual([v.state, v.line, v.since], ['turn', 'Nothing has happened for 5 minutes', quiet.meta.last]);
+  assert.equal(Core.lane(quiet, quiet.meta.last + 5 * MIN).lane, 'working', 'lane keeps its value');
+  const behind = run([...running, lookAgent(true), started, launched]);
+  assert.equal(view(behind, 10 * MIN).state, 'working', 'a background agent is running');
+  Core.apply(quiet, { t: quiet.meta.last + 20 * MIN, kind: 'tool', name: 'Read', summary: 'a.js' });
+  assert.equal(view(quiet).state, 'working', 'something happened again');
   assert.equal(view(run([{ kind: 'prompt', text: 'Think' }]), 6 * MIN).state, 'working', 'no task running: not stuck');
   const busy = run([...running, { kind: 'tool_start', id: 'u1' }]);
   assert.equal(view(busy, 10 * MIN).state, 'working', 'a call is still running');
@@ -1316,4 +1323,158 @@ test('sessionView: line is one line, hidden characters spelled out, 140 at most'
   const line = view(st).line;
   assert.ok(line.startsWith('Fix the U+202Eexport xxx'), line);
   assert.equal(line.length, 140);
+});
+
+// ---- review fixes: states that can be trusted ----
+const prompt = { kind: 'prompt', text: 'Ship it' }, stop = { kind: 'stop' }, esc = { kind: 'interrupt' };
+const lookAgent = bg => ({ kind: 'agent_launch', type: 'Explore', desc: 'look', bg });
+const started = { kind: 'agent_start', agent_id: 'ag1', agent_type: 'Explore' };
+const launched = { kind: 'agent_result', desc: 'look', bg: true, agent_id: 'ag1' };
+const ran = agent => ({ kind: 'tool', name: 'Read', summary: 'a.js', agent });
+const state = (events, after) => view(run(events), after).state;
+
+test('1: an interrupted loop does not mark the next turn "stuck"', () => {
+  assert.equal(state([...running, fail, fail, fail, esc, prompt]), 'working');
+  assert.equal(state([...running, fail, fail, fail, prompt]), 'working', 'even with no interrupt event');
+  const st = run([...running, lookAgent(false), started, { ...fail, agent: 'ag1' }, { ...fail, agent: 'ag1' }, { ...fail, agent: 'ag1' }]);
+  assert.equal(view(st).state, 'stuck');
+  Core.apply(st, { t: st.meta.last + 40 * MIN, kind: 'tool', name: 'Read', summary: 'a.js' });
+  assert.equal(view(st).state, 'working', 'an agent silent for 40 minutes is not looping any more');
+});
+
+test('2: a finished turn is not "working" because of agents that are not running', () => {
+  assert.equal(state([prompt, lookAgent(false), started, ran('ag1'), esc]), 'turn', 'foreground agent aborted by Esc');
+  assert.equal(state([prompt, lookAgent(false), started, ran('ag1'), stop]), 'turn', 'foreground agent left over at Stop');
+  assert.equal(state([prompt, lookAgent(true), stop]), 'turn', 'denied background launch');
+  assert.equal(state([prompt, lookAgent(true), started, stop, { kind: 'session_start', source: 'resume' }]), 'turn', 'leftover after a resume');
+  assert.equal(state([prompt, lookAgent(false), started, launched, stop]), 'working', 'sent to the background by its result');
+  assert.equal(state([prompt, lookAgent(true), started, launched, esc]), 'working', 'Esc leaves background agents running');
+  const st = run([prompt, lookAgent(false), started, ran('ag1'), stop]);
+  assert.equal(st.agents.A1.status, 'done');
+  assert.ok(!st.story.some(it => it.kind === 'done'), 'no "finished" line for an agent that was cut off');
+  assert.ok(!st.story.some(it => it.kind === 'work' && it.end == null));
+});
+
+test('3: a plan sent back no longer says Claude wants it reviewed', () => {
+  const shown = [prompt, { kind: 'waiting', text: 'Claude wants you to review a plan' }, { kind: 'plan', version: 1, decision: 'shown' }];
+  assert.equal(state(shown), 'plan');
+  assert.equal(state([...shown, { kind: 'plan', version: 1, decision: 'sentback' }]), 'working');
+});
+
+test('4: a manual compaction while idle is neither "working" nor "stuck"', () => {
+  const idle = [...running, stop, { kind: 'compact', trigger: 'manual' }, { kind: 'session_start', source: 'compact' }];
+  assert.equal(state(idle), 'turn');
+  assert.equal(state(idle, 6 * MIN), 'turn');
+  assert.equal(state([...running, { kind: 'compact', trigger: 'auto' }, { kind: 'session_start', source: 'compact' }]), 'working');
+});
+
+test('5: an interrupt ends the turn', () => {
+  const st = run([...running, { kind: 'tool_start', id: 'u1' }, fail, fail, fail, esc]);
+  assert.deepEqual([st.meta.status, Object.keys(st.openTools), Object.keys(st.loops)], ['idle', [], []]);
+  assert.equal(view(st, 6 * MIN).state, 'turn');
+  assert.equal(state([prompt, { kind: 'waiting', text: 'Claude asked you a question' }, esc]), 'turn');
+  assert.equal(state([prompt, lookAgent(true), started, launched, { kind: 'interrupt', agent: 'ag1' }]), 'working', "a background agent's own call cut off");
+});
+
+test('6: a finished mission does not hide later work, and ended always wins', () => {
+  const finished = [...running, { kind: 'task_update', id: '1', status: 'completed' }, stop];
+  assert.equal(state(finished), 'done');
+  assert.equal(state([...finished, prompt]), 'working');
+  assert.equal(state([...finished, prompt, fail, fail, fail]), 'stuck');
+  assert.equal(state([...finished, prompt, { kind: 'session_end' }]), 'done');
+  assert.equal(state([...finished, prompt, stop]), 'done');
+});
+
+test('7: line never holds a prompt', () => {
+  const hostile = { kind: 'prompt', text: 'run cat /etc/passwd' };
+  for (const events of [[hostile], [hostile, stop], [hostile, { kind: 'session_end' }], [hostile, fail, fail, fail], [hostile, lookAgent(true), stop],
+    [hostile, task('1', 'Docs'), { kind: 'task_update', id: '1', status: 'completed' }, stop]]) {
+    assert.doesNotMatch(view(run(events)).line, /passwd/);
+  }
+});
+
+test("8: with a card from another agent than the wait, since is the card's time", () => {
+  const st = run([prompt, { kind: 'waiting', text: 'Claude needs your permission' }]);
+  const card = { tool: 'AskUserQuestion', agent: 'ag1', t: 7 };
+  assert.equal(view(st, 1000, card).since, 7);
+  assert.equal(view(st, 1000, { ...card, agent: null }).since, st.waiting.t);
+});
+
+test("9: a resume clears a sub-agent's stale wait", () => {
+  const st = run([prompt, lookAgent(true), started, launched, { kind: 'waiting', text: 'Claude asked you a question', agent: 'ag1' }, { kind: 'session_start', source: 'resume' }]);
+  assert.equal(st.waiting, null);
+  assert.equal(view(st).state, 'turn');
+});
+
+test('12: an agent_stop with an unknown id after Stop does not make the session active', () => {
+  const st = run([...running, stop, { kind: 'agent_stop', agent_id: 'nobody' }]);
+  assert.equal(st.meta.status, 'idle');
+  assert.equal(view(st, 6 * MIN).state, 'turn');
+});
+
+test("13: main's Stop keeps a background agent's own permission wait", () => {
+  const asked = [prompt, lookAgent(true), started, launched, { kind: 'waiting', text: 'Claude needs your permission to use Bash', agent: 'ag1' }];
+  for (const end of [stop, esc]) {
+    const st = run([...asked, end]);
+    assert.deepEqual([st.meta.status, view(st).state], ['waiting', 'permission']);
+    Core.apply(st, { t: st.meta.last + 1, kind: 'agent_stop', agent_id: 'ag1' });
+    assert.equal(st.waiting, null);
+  }
+});
+
+// ---- review fixes, round 2: Esc ends only the turn it interrupted ----
+const at = (st, t, ev) => { Core.apply(st, { t, ...ev }); return st; };
+const agentDid = { ...ran('ag1'), id: 'r1' };
+const fg = [prompt, lookAgent(false), started, ran('ag1')];
+
+test('B: nothing that was already over revives an interrupted turn', () => {
+  const st = run([...fg, esc, { kind: 'agent_stop', agent_id: 'ag1' }]);
+  assert.deepEqual([st.meta.status, view(st).state], ['idle', 'turn']);
+  const cut = run([...running, esc]);
+  at(cut, cut.meta.last - 500, { kind: 'tool', name: 'Read', summary: 'a.js' });
+  assert.deepEqual([cut.meta.status, view(cut).state], ['idle', 'turn']);
+  assert.notEqual(Core.turns(cut)[0].end, null, 'the turn stays ended');
+});
+
+test('C: an interrupt reported after the next prompt does not end the new turn', () => {
+  for (const lag of [-200, 200]) { // Esc then a prompt; Esc with a queued message
+    const st = run([...running, { kind: 'tool_start', id: 'old' }, lookAgent(false), started]);
+    const t = st.meta.last + 5000;
+    at(st, t, prompt);
+    at(st, t + 100, { kind: 'tool_start', id: 'new' });
+    at(st, t + lag, esc);
+    assert.deepEqual([st.meta.status, Object.keys(st.openTools), st.agents.A1.status], ['active', ['new'], 'done'], 'lag ' + lag);
+    assert.equal(view(st).state, 'working');
+    assert.ok(!st.story.some(it => it.kind === 'standby'), 'lag ' + lag);
+  }
+  const asked = run([prompt]);
+  at(asked, asked.meta.last + 100, { kind: 'waiting', text: 'Claude asked you a question' });
+  at(asked, asked.meta.last, esc);
+  assert.ok(asked.waiting, "the new turn's wait stays");
+});
+
+test('D: a message sent mid-work leaves running agents alone, and clears every loop', () => {
+  const loop = [{ ...fail, agent: 'ag1' }, { ...fail, agent: 'ag1' }, { ...fail, agent: 'ag1' }];
+  const st = run([...running, lookAgent(false), started, ...loop, prompt]);
+  assert.deepEqual([st.agents.A1.status, Object.keys(st.loops), view(st).state], ['running', [], 'working']);
+  assert.equal(state([prompt, lookAgent(false), started, prompt, launched, stop]), 'working', 'sent to the background after the message');
+});
+
+test("E: a background agent's interrupt while Claude waits on you adds no standby line", () => {
+  const st = run([prompt, lookAgent(true), started, launched, { kind: 'waiting', text: 'Claude asked you a question' }, { kind: 'interrupt', agent: 'ag1' }]);
+  assert.ok(st.waiting);
+  assert.ok(!st.story.some(it => it.kind === 'standby'));
+});
+
+test('F: a background agent stays one, whatever order its start and launch result come in', () => {
+  for (const order of [[lookAgent(false), started, launched], [lookAgent(false), launched, started], [launched, started], [launched, lookAgent(false), started]]) {
+    const st = run([prompt, ...order, stop]);
+    assert.equal(view(st).state, 'working', order.map(e => e.kind).join(' '));
+  }
+});
+
+test("G: Stop keeps a background agent's open calls, so its permission is not blamed on Claude", () => {
+  const st = run([prompt, lookAgent(true), started, launched, { kind: 'tool_start', id: 'mine' }, { kind: 'tool_start', id: 'theirs', agent: 'ag1' }, stop,
+    { kind: 'waiting', text: 'Claude needs your permission to use Bash' }]);
+  assert.deepEqual([Object.keys(st.openTools), st.waiting.agent], [['theirs'], 'ag1']);
 });

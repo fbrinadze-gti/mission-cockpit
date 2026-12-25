@@ -28,7 +28,8 @@ function browser(o = {}) {
         return (b.sub = make('https://web.push.apple.com/new' + ++b.n, opt.applicationServerKey));
       }
     },
-    getNotifications: async () => b.shown
+    getNotifications: async () => b.shown,
+    showNotification: async (title, o) => { if (b.showFails) throw new Error('x'); b.shown.push({ title, close() {}, ...o }); }
   };
   class Notification {
     static get permission() { return b.permission; }
@@ -388,34 +389,103 @@ test('on an iPhone, no link from the cockpit offers Try again and names no butto
   assert.ok(buttons(p).includes('Copy link'));
 });
 
-// The page's own notifications while it is hidden, with one device signed up or not.
-test('with phone alerts on, a hidden page leaves a question or a plan to them, and nothing else', async () => {
-  const mine = 'https://web.push.apple.com/mine', Q = 'Claude asked you a question', PLAN = 'Claude wants you to review a plan', PERM = 'Claude needs your permission to use Bash';
-  const told = async (text, { hidden = true, sub = mine, devices = [mine], wrongKey = false, push = {} } = {}) => {
-    const b = browser({ permission: 'granted', sub }), list = [];
-    const N = b.win.Notification;
-    b.win.Notification = class { constructor(title, o) { list.push(o.body); } static get permission() { return N.permission; } };
-    const p = await open(b, { devices, push, store: { 'cockpit-key': PAGE, 'cockpit-send': SEND, 'cockpit-notify': '1' } });
-    p.server.wrongKey = wrongKey;
-    p.doc.hidden = hidden; p.doc.hasFocus = () => false;
-    p.stream.emit('ev', { kind: 'waiting', text, t: Date.now() }); await settle(p); await settle(p);
-    return list;
-  };
-  assert.deepEqual(await told(Q), []);
-  assert.deepEqual(await told(PLAN), []);
-  assert.deepEqual(await told(PERM), [PERM], 'phone alerts say nothing about a permission');
-  assert.deepEqual(await told(Q, { hidden: false }), [Q], 'in view beside another window');
-  // Whenever the phone alert might not come, the page's own does.
-  assert.deepEqual(await told(Q, { sub: null }), [Q]);
-  assert.deepEqual(await told(Q, { devices: [] }), [Q], 'removed from another device');
-  assert.deepEqual(await told(Q, { wrongKey: true }), [Q]);
-  assert.deepEqual(await told(Q, { push: { get: [500, {}] } }), [Q], 'not known');
+// The page's own notifications. A page signed up for phone alerts, or not, with an event arriving while nobody looks at it.
+const MINE = 'https://web.push.apple.com/mine', ASKED = 'Claude asked you a question', PLAN = 'Claude wants you to review a plan', PERM = 'Claude needs your permission to use Bash';
+async function told(text, { change = () => {}, hidden = true, sub = MINE, ...o } = {}) {
+  const b = browser({ permission: 'granted', sub }), own = [];
+  const N = b.win.Notification;
+  b.win.Notification = class { constructor(title, x) { own.push(title + ': ' + x.body); } static get permission() { return N.permission; } };
+  change(b);
+  const p = await open(b, { devices: [MINE], store: { 'cockpit-key': PAGE, 'cockpit-send': SEND, 'cockpit-notify': '1' }, ...o });
+  p.doc.hidden = hidden; p.doc.hasFocus = () => false;
+  p.stream.emit('ev', { kind: 'waiting', text, t: Date.now() }); await settle(p);
+  return { p, b, own, shown: b.shown };
+}
+
+test('a question or a plan is always told by the page, with the tag and address its phone alert uses', async () => {
+  // What the worker shows for the alert the server sends about this session.
+  let push; const on = {};
+  const self = { location: new URL('https://' + HOST + '/sw.js'), addEventListener: (k, fn) => { on[k] = fn; }, registration: { showNotification: async (title, x) => { push = { title, ...x }; } }, clients: {} };
+  require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'sw.js'), 'utf8'), { self, URL });
+  on.push({ data: { json: () => ({ title: 'Claude needs you', kind: 'question', url: '/s/' + encodeURIComponent('abc') }) }, waitUntil() {} });
+  for (const text of [ASKED, PLAN]) for (const hidden of [true, false]) {
+    const r = await told(text, { hidden });
+    assert.deepEqual(r.own, []);
+    assert.equal(r.shown.length, 1, text);
+    const { title, body, tag, data, renotify } = r.shown[0];
+    assert.deepEqual([title, body], ['Claude needs you', text]);
+    assert.deepEqual([tag, data, renotify], [push.tag, push.data, push.renotify], 'so the phone alert takes its place');
+  }
 });
 
-test('the panel says that a hidden page leaves questions to phone alerts', async () => {
-  const mine = 'https://web.push.apple.com/mine', p = await open(browser({ permission: 'granted', sub: mine }), { devices: [mine] });
+test('whatever is wrong with the push, the page still tells', async () => {
+  const wrong = { 'no network': [502, { ok: false }], refused: [400, { ok: false }], 'key refused': [403, { ok: false }], 'server error': [500, { ok: false }] };
+  for (const [what, answer] of Object.entries(wrong)) {
+    const r = await told(ASKED, { push: { get: answer, check: answer, test: answer } });
+    assert.equal(r.shown.length + r.own.length, 1, what);
+  }
+  const none = await told(ASKED, { devices: [] });
+  assert.equal(none.shown.length + none.own.length, 1);
+});
+
+test('the page shows it itself when the worker cannot', async () => {
+  const sw = b => b.win.navigator.serviceWorker, one = ['Claude needs you: ' + ASKED];
+  const cases = {
+    'no worker in this browser': b => { delete b.win.navigator.serviceWorker; },
+    'no registration': b => { sw(b).getRegistration = async () => undefined; },
+    'the registration is refused': b => { sw(b).getRegistration = async () => { throw new Error('x'); }; },
+    'showNotification fails': b => { b.showFails = true; }
+  };
+  for (const [what, change] of Object.entries(cases)) {
+    const r = await told(ASKED, { change });
+    assert.deepEqual([r.own, r.shown], [one, []], what);
+  }
+});
+
+test('a registration that does not answer: after 2 seconds the page shows it itself, and a late answer adds no second', async () => {
+  let answer; const reg = {}, late = [];
+  reg.showNotification = async () => { late.push(1); }; reg.getNotifications = async () => [];
+  const r = await told(ASKED, { change: b => { b.win.navigator.serviceWorker.getRegistration = () => new Promise(done => { answer = done; }); } });
+  assert.deepEqual(r.own, []);
+  r.p.advance(1900); await settle(r.p); assert.deepEqual(r.own, []);
+  r.p.advance(200); await settle(r.p); assert.deepEqual(r.own, ['Claude needs you: ' + ASKED]);
+  answer(reg); await settle(r.p); assert.deepEqual([r.own.length, late], [1, []]);
+});
+
+test('every other desktop notification stays the page\'s own', async () => {
+  const r = await told(PERM);
+  assert.deepEqual([r.own, r.shown], [['Claude needs you: ' + PERM], []]);
+});
+
+test('clearing removes nothing the page has shown since it began', async () => {
+  const r = await told(PERM), sw = r.b.win.navigator.serviceWorker, closed = [];
+  const old = { tag: '/s/old', close: () => closed.push('old') };
+  r.b.shown.push(old);
+  const real = sw.getRegistration, visible = h => { r.p.doc.hidden = h; r.p.doc.on.visibilitychange.forEach(fn => fn()); };
+  let go; const wait = new Promise(done => { go = done; });
+  sw.getRegistration = async s => { sw.getRegistration = real; await wait; return real(s); };
+  visible(false); // starts clearing, and the browser takes its time
+  r.p.stream.emit('ev', { kind: 'waiting', text: ASKED, t: Date.now() + 5000 }); await settle(r.p); // in view, another window has the focus
+  const mine = r.b.shown.find(n => n.tag === '/s/abc'); mine.close = () => closed.push('mine');
+  go(); await settle(r.p);
+  assert.deepEqual(closed, ['old']);
+  visible(true); visible(false); await settle(r.p);
+  assert.ok(closed.includes('mine'), 'the next look does clear it');
+});
+
+test('the panel says what an open page does, and only while both are on', async () => {
+  const p = await open(browser({ permission: 'granted', sub: MINE }), { devices: [MINE], store: { 'cockpit-key': PAGE, 'cockpit-send': SEND, 'cockpit-notify': '1' } });
   await bell(p);
-  assert.match(words(p), /While this page is hidden, a question or a plan comes only as a phone alert\./);
-  await click(p, 'Remove this device');
-  assert.doesNotMatch(words(p), /only as a phone alert/);
+  assert.match(words(p), /An open page also tells you, at once\. The phone alert should then take the place of that notification\./);
+  await click(p, 'Turn off');
+  assert.doesNotMatch(words(p), /An open page also tells you/);
+});
+
+test('a tap on the session already shown leaves a Share or Save recap dialog alone, and closes the panel', async () => {
+  const b = browser(), p = await open(b), tap = async url => { b.on.message({ data: { type: 'open', url } }); await settle(p); };
+  const d = p.doc.createElement('dialog'); d.className = 'share'; p.doc.body.appendChild(d); d.showModal();
+  await tap('/s/abc'); assert.ok(d.hasAttribute('open'));
+  await bell(p); await tap('/s/abc');
+  assert.deepEqual([d.hasAttribute('open'), panel(p).hasAttribute('open')], [true, false]);
+  await tap('/s/other'); assert.ok(!d.hasAttribute('open'));
 });

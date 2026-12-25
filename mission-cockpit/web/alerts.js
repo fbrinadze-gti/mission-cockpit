@@ -81,10 +81,6 @@
     if (s.mode === 'away') s.error = why(r.status === 200 ? c : r);
     return s;
   }
-  // Whether a phone alert would reach this browser now. Never rejects; false when that is not known.
-  async function live() {
-    try { return !!await subscription() && (await look()).mode === 'on'; } catch (e) { return false; }
-  }
   // Look again, then draw. A later look wins over one still under way.
   async function load() {
     var n = ++seq, s = await look();
@@ -109,7 +105,8 @@
     off: function () { return ['Off for ' + here + '.' + others(), 'Turn on phone alerts', turnOn]; },
     wrongKey: function () { return ['Alerts for ' + here + ' were turned on with a key that no longer fits, so none arrive. Turn alerts on again.', 'Turn on again', turnOn]; },
     gone: function () { return ['Alerts for ' + here + ' were removed, here or by the push service. Turn alerts on again if you want them.' + others(), 'Turn on again', turnOn]; },
-    on: function () { return ['On for ' + here + '.' + (S.devices > 1 ? ' ' + S.devices + ' devices in all.' : '') + ' While this page is hidden, a question or a plan comes only as a phone alert.']; }
+    on: function () { return ['On for ' + here + '.' + (S.devices > 1 ? ' ' + S.devices + ' devices in all.' : '') +
+      (O.desktop.on() ? ' An open page also tells you, at once. The phone alert should then take the place of that notification.' : '')]; }
   };
 
   /* ---------- actions ---------- */
@@ -265,5 +262,5 @@
     if (!busy) load();
   }
 
-  root.CockpitAlerts = { init: init, open: open, live: live };
+  root.CockpitAlerts = { init: init, open: open };
 })(window);

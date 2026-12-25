@@ -790,10 +790,24 @@ function notifyNew() {
     if (alertsSeen[a.key]) return;
     alertsSeen[a.key] = 1;
     if (quiet || typeof Notification === 'undefined') return;
-    if (!document.hidden || a.key[0] !== 'w' || !Core.asks(st)) return notify(a);
-    // A question or a plan: with phone alerts on in this browser, that alert comes too. If in doubt, tell it here.
-    CockpitAlerts.live().then(function (on) { if (!on) notify(a); });
+    if (a.key[0] === 'w' && Core.asks(st)) notifyAsWorker(a); else notify(a);
   });
+}
+// A question or a plan, shown the way its phone alert is (sw.js): same tag and address, so that the alert, if it comes, takes this
+// one's place. The page never waits for the alert: nobody can know that it will arrive. Any trouble here: the page's own way.
+var shownSince = [];         // tags shown since the last clearing began
+function notifyAsWorker(a) {
+  var url = urlOf(sessionId), over = false, sw = navigator.serviceWorker;
+  function own() { if (!over) { over = true; clearTimeout(timer); notify(a); } }
+  var timer = setTimeout(own, 2000);
+  if (!sw) return own();
+  sw.getRegistration('/').then(function (reg) {
+    if (over) return;
+    if (!reg) return own();
+    shownSince.push(url);
+    return reg.showNotification(a.title, { body: a.body, tag: url, data: url, renotify: true, icon: '/icon-180.png' })
+      .then(function () { over = true; clearTimeout(timer); });
+  }).catch(own);
 }
 function notify(a) {
   var n = new Notification(a.title, { body: a.body, tag: a.key });
@@ -815,14 +829,15 @@ function fromServer() {
   // A tapped alert: the worker brings this page to the front, and the page goes there itself, so an unsent answer is asked about.
   sw.addEventListener('message', function (e) {
     var d = e.data;
-    if (d && d.type === 'open' && /^\/(s\/[^/\\?#]+)?$/.test(d.url) && key && !noKeyShown) closeDialogs(function () { visit(d.url); });
+    if (d && d.type === 'open' && /^\/(s\/[^/\\?#]+)?$/.test(d.url) && key && !noKeyShown) closeDialogs(isShown(idOf(d.url)), function () { visit(d.url); });
   });
   if (sw.startMessages) sw.startMessages();
   clearShown();
 }
 // Nothing open may cover what comes next. A dialog reports its close a moment later, and may move the focus then: wait for that.
-function closeDialogs(then) {
-  var open = document.querySelectorAll('dialog[open]'), left = open.length;
+// stay: the page is there already, so only the Alerts panel goes, and what is typed in another dialog is kept.
+function closeDialogs(stay, then) {
+  var open = document.querySelectorAll(stay ? 'dialog.alerts[open]' : 'dialog[open]'), left = open.length;
   if (!left) return then();
   open.forEach(function (d) { d.addEventListener('close', function () { if (--left === 0) then(); }, { once: true }); d.close(); });
 }
@@ -830,8 +845,9 @@ function closeDialogs(then) {
 function clearShown() {
   var sw = navigator.serviceWorker;
   if (!served || document.hidden || !sw) return;
+  shownSince = [];
   sw.getRegistration('/').then(function (r) { return r ? r.getNotifications() : []; })
-    .then(function (list) { list.forEach(function (n) { n.close(); }); }).catch(function () {}); // no storage, no worker, no alerts
+    .then(function (list) { list.forEach(function (n) { if (shownSince.indexOf(n.tag) < 0) n.close(); }); }).catch(function () {}); // no storage, no worker, no alerts
 }
 document.addEventListener('visibilitychange', clearShown);
 

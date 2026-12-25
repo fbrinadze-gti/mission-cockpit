@@ -183,6 +183,17 @@ document.querySelectorAll('[data-view]').forEach(function (b) {
   b.addEventListener('click', function (e) { e.stopPropagation(); setView(b.getAttribute('data-view')); });
 });
 
+// Now, or the whole mission (gantt.js windowOf). A finished one always shows whole, so it has no switch.
+var range = 'now';
+try { if (localStorage.getItem('cockpit-range') === 'all') range = 'all'; } catch (e) {}
+function showRange() { document.querySelectorAll('[data-range]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-range') === range)); }); }
+document.querySelectorAll('[data-range]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    range = b.getAttribute('data-range'); try { localStorage.setItem('cockpit-range', range); } catch (e) {}
+    showRange(); dirty = true;
+  });
+});
+showRange();
 function lanesOf(m, t) { return Gantt.lanesOf(st, m, t); }
 function laneTip(key, full) {
   var m = curMission(), t = now(), ln = lanesOf(m, t).filter(function (x) { return x.key === key; })[0];
@@ -205,7 +216,7 @@ function tipFor(key, full) {
 function renderLanes() {
   var wrap = $('gantt-wrap'), svg = $('gantt'), t = now();
   wrap.className = 'lanes'; $('rows').hidden = true; placeSlot();
-  var r = Gantt.lanes(st, curMission(), { now: t, width: wrap.clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, running: TONES.work[1] });
+  var r = Gantt.lanes(st, curMission(), { now: t, width: wrap.clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, running: TONES.work[1], clock: true });
   var em = wrap.querySelector('.empty');
   if (!r) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, ''); renderLegend({});
@@ -482,6 +493,7 @@ $('changes-go').addEventListener('click', function () {
 function unsent() { return CockpitReply.hasDraft() || CockpitReview.hasDraft($('changes')); }
 
 function renderGantt() {
+  if (feedView === 'changes' || view === 'agents') $('range-seg').hidden = true;
   if (feedView === 'changes') { // the chart is out of sight: only the header needs its forecast
     if (Core.missionTasks(st, curMission()).length) renderEta(Core.forecast(st, curMission(), now()), pvaFor(curMission()), now());
     saidWords = null;
@@ -494,8 +506,9 @@ function renderGantt() {
   wrap.className = keys.length ? '' : 'none';
   // Once the work is over its chart ends there: a mission opened the next day keeps its bars.
   var done = Core.missionState(st, m) === 'done', over = done || st.meta.status === 'ended';
+  $('range-seg').hidden = !keys.length || over;
   var end = done ? Core.missionTasks(st, m).reduce(function (a, tk) { return Math.max(a, tk.done); }, 0) : over ? st.meta.last : t;
-  var r = keys.length ? Gantt.tasks(st, m, { now: end, width: $('rows').clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, layout: rowLayout(keys, over) }) : null;
+  var r = keys.length ? Gantt.tasks(st, m, { now: end, width: $('rows').clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, layout: rowLayout(keys, over), window: range === 'now' }) : null;
   if (!r) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, '');
     put($('eta'), '—');

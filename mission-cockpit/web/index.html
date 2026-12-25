@@ -336,6 +336,7 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
 <main id="cockpit">
   <div id="tools">
     <span class="seg vsw" role="group" aria-label="Timeline by"><button class="btn" data-view="tasks">Tasks</button><button class="btn" data-view="agents">Agents</button></span>
+    <span class="seg" id="range-seg" role="group" aria-label="Timeline range" hidden><button class="btn" data-range="now">Now</button><button class="btn" data-range="all">Whole mission</button></span>
     <span class="seg" id="feed-seg" role="group" aria-label="What happened, as"><button class="btn" data-feed="story" title="What happened, in plain sentences">Story</button><button class="btn" data-feed="details" title="The full activity log">Details</button><button class="btn" data-feed="changes" title="The files this session changed, by task">Changes</button></span>
     <button class="btn" id="nums-btn" aria-expanded="false" aria-controls="kpis">More numbers</button>
     <span class="legend" id="legend"></span>

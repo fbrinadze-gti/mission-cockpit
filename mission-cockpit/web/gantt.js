@@ -64,9 +64,31 @@
       '" stroke="' + c + '" stroke-opacity=".5"' + (k === 'compact' ? ' stroke-dasharray="6 3"' : '') + '/>' +
       '<rect x="' + (xm - 7) + '" y="' + (cy - 7) + '" width="14" height="14" fill="transparent"/>' + shape + '</g>';
   }
-  function tickStep(chartW, span) {
-    for (var i = 0; i < TICKS.length; i++) if (chartW / (span / TICKS[i]) >= 78) return TICKS[i];
-    return TICKS[TICKS.length - 1];
+  function tickStep(chartW, span, steps) {
+    for (var i = 0; i < steps.length; i++) if (chartW / (span / steps[i]) >= 78) return steps[i];
+    return steps[steps.length - 1];
+  }
+  // The clock axis goes on to 8 h, 12 h and a day, for a long mission on a narrow chart. The elapsed one stays as it was.
+  var CLOCK_TICKS = TICKS.filter(function (s) { return s >= 60e3; }).concat([28800e3, 43200e3, 86400e3]);
+  function zone(t) { return new Date(t).getTimezoneOffset() * 60e3; }
+  // The axis from lo to lo + span as [time, label] pairs. clock: round local times as this browser writes them, with
+  // the date in place of midnight; seconds only when the ticks are under a minute apart. Else: the time since t0.
+  function ticks(t0, lo, span, chartW, clock) {
+    var out = [], v;
+    if (!clock) {
+      var step = tickStep(chartW, span, TICKS);
+      for (v = t0; v - lo <= span; v += step) out.push([v, clockStr(v - t0).replace(/^T\+/, '+')]);
+      return out;
+    }
+    var fine = tickStep(chartW, span, TICKS), by = fine < 60e3 ? fine : tickStep(chartW, span, CLOCK_TICKS);
+    var time = new Intl.DateTimeFormat([], by < 60e3 ? { hour: 'numeric', minute: '2-digit', second: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
+    var day = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric' });
+    // Stepped on the wall clock and turned back one by one, so a clock change does not move the later ticks off the hour.
+    for (var w = Math.ceil((lo - zone(lo)) / by) * by; (v = w + zone(w + zone(lo))) - lo <= span; w += by) {
+      var d = new Date(v);
+      out.push([v, (d.getHours() || d.getMinutes() || d.getSeconds() ? time : day).format(v)]);
+    }
+    return out;
   }
   // MAIN, then this mission's sub-agents in launch order: {key, s, e}.
   function lanesOf(st, m, t) {
@@ -74,11 +96,20 @@
     return [{ key: 'main', s: ms.started, e: end }].concat(Core.missionAgents(st, m).map(function (a) { return { key: a.key, s: a.launched, e: a.stopped || t }; }));
   }
 
+  // What "Now" shows: from the present as far ahead as the forecast finish (`end`), and as far back again, at least
+  // 30 minutes and never before the mission's start.
+  function windowOf(t0, now, end) {
+    var ahead = Math.max(0, end - now);
+    return { from: Math.max(t0, now - Math.max(1800e3, ahead)), to: Math.max(end, now) };
+  }
+
   // TASKS view: one row per task. opts = { now, width (of the chart's box), theme, truth }.
   // opts.layout (the cockpit page, v1.13.0) draws the chart behind rows the page lays out itself: { left, height,
   // names, over (nothing is going on any more), rows: { task key: { y, h, cy, tone, color, fill,
   // folded (it shares a row with others: bar only) } } }. The page writes number, name and state; this draws
   // the bars at cy, in the row's state colour, from x = left. Without it the chart draws its own rows and labels.
+  // With a layout, the axis reads clock times, and opts.window shows windowOf instead of the whole mission: bars are
+  // cut at the left edge, and what ended before it is not drawn.
   // Returns null when the mission has no tasks, else { svg, width, height, sch, fc, kinds, pva }.
   function tasks(st, m, opts) {
     var list = Core.missionTasks(st, m);
@@ -94,8 +125,11 @@
     var pva = pvaFor(st, m, opts.truth); // ghosts only once the mission is done (P2)
     list.forEach(function (x) { t1 = Math.max(t1, sch[x.key].e); if (pva && pva.tasks[x.key]) t1 = Math.max(t1, x.started + x.predicted); });
     t1 = Math.max(t1, t, t0 + 30e3);
-    var span = (t1 - t0) * 1.03;
-    function X(v) { return labelW + (v - t0) / span * chartW; }
+    var win = L && opts.window && !L.over ? windowOf(t0, t, t1) : null;
+    var lo = win ? win.from : t0, hi = win ? win.to : t1;
+    var span = (hi - lo) * 1.03;
+    function X(v) { return labelW + (v - lo) / span * chartW; }
+    function cut(v) { return win ? Math.max(X(v), labelW) : X(v); }
     var H = L ? L.height : top + list.length * rowH + 14;
     var idx = {}; list.forEach(function (x, i) { idx[x.key] = i; });
     function row(i) { return L ? L.rows[list[i].key] : { y: top + i * rowH, h: rowH, cy: top + i * rowH + rowH / 2 }; }
@@ -108,14 +142,15 @@
       '<marker id="arrG" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2c6e4f"/></marker></defs>');
 
     // time grid
-    var step = tickStep(chartW, span);
     out.push('<rect x="0" y="0" width="' + W + '" height="' + (top - 6) + '" fill="#0a0f14"/>');
-    for (var v = 0; v <= span; v += step) {
-      var x = X(t0 + v), lbl = clockStr(v).replace(/^T\+/, '+');
+    // The page's axis is the clock on the wall; the board's counts from the start.
+    var chw = L ? 7 : 0;
+    ticks(t0, lo, span, chartW, !!L).forEach(function (tick) {
+      var x = X(tick[0]), lbl = tick[1];
       out.push('<line x1="' + x + '" y1="' + (top - 6) + '" x2="' + x + '" y2="' + H + '" stroke="#141c25"/>');
       // Not where the NOW flag would cover it.
-      if (!L || L.over || x + 4 > X(t) + 20 || x + 4 + lbl.length * 7 < X(t) - 20) out.push('<text x="' + (x + 4) + '" y="16" fill="#7b8a99" font-size="11">' + lbl + '</text>');
-    }
+      if (!L || L.over || x + 4 > X(t) + 20 || x + 4 + lbl.length * chw < X(t) - 20) out.push('<text x="' + (x + 4) + '" y="16" fill="#7b8a99" font-size="' + (L ? 12 : 11) + '">' + lbl + '</text>');
+    });
     if (!L) out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">TASK</text>');
     if (!L) out.push('<line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
 
@@ -124,6 +159,7 @@
       tk.blockedBy.forEach(function (bk) {
         if (idx[bk] == null) return;
         var b = st.tasks[bk], sb = sch[bk], s2 = sch[tk.key];
+        if (sb.e < lo || s2.e < lo) return; // one end is outside the window
         var x1 = X(sb.e), y1 = Y(idx[bk]), x2 = Math.max(X(s2.s), labelW + 4), y2 = Y(idx[tk.key]);
         var ok = b.status === 'completed';
         var d;
@@ -154,11 +190,12 @@
       var label = tk.status === 'in_progress' && tk.activeForm ? tk.activeForm : tk.subject;
       if (!L) g.push('<text x="' + (34 + (String(tk.id).length + 1) * 7) + '" y="' + (cy + 4) + '" fill="' + (tk.status === 'completed' ? '#8fa0b0' : '#e6edf3') + '" font-size="12">' + esc(Core.trunc(label, maxChars - String(tk.id).length)) + '</text>');
 
+      if (s.e < lo) { g.push('</g>'); out.push(g.join('')); return; } // over before the window: the row, no bar
       // queue wait
-      var xs = X(s.s), xe = Math.max(X(s.e), xs + 3), bh = L ? 20 : 14, by = cy - bh / 2;
+      var xs = cut(s.s), xe = Math.max(X(s.e), xs + 3), bh = L ? 20 : 14, by = cy - bh / 2;
       var pv = pva && pva.tasks[tk.key], xg = xe;
       if (pv) { xg = X(tk.started + (pv.shown != null ? pv.shown : pv.predicted)); g.push('<rect x="' + xs + '" y="' + (by - 3) + '" width="' + Math.max(3, xg - xs) + '" height="' + (bh + 6) + '" fill="none" stroke="#e6edf3" stroke-opacity=".7" stroke-dasharray="3 2"/>'); }
-      if (tk.started && tk.started - tk.created > 1000) g.push('<line x1="' + X(tk.created) + '" y1="' + cy + '" x2="' + X(tk.started) + '" y2="' + cy + '" stroke="#2b3743" stroke-dasharray="1 3"/>');
+      if (tk.started && tk.started - tk.created > 1000) g.push('<line x1="' + cut(tk.created) + '" y1="' + cy + '" x2="' + cut(tk.started) + '" y2="' + cy + '" stroke="#2b3743" stroke-dasharray="1 3"/>');
       if (tk.status === 'completed') {
         g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="#3ee08f" opacity=".78"/>');
       } else if (tk.status === 'in_progress') {
@@ -187,7 +224,7 @@
 
     // event marks: on the row of the task their agent was running, else on the axis strip (S7)
     st.marks.forEach(function (mk) {
-      if (mk.t < t0 || mk.t > t1) return;
+      if (mk.t < lo || mk.t > hi) return;
       var rk = Core.markRow(st, mk), ym = rk != null && idx[rk] != null ? (L ? Y(idx[rk]) - 14 : top + idx[rk] * rowH + 5) : top - 9.5;
       out.push(markGlyph(mk, X(mk.t), ym, top - 6, H, !!L));
     });
@@ -204,12 +241,13 @@
       if (sch[x.key].proj) kinds.forecast = 1;
       if (crit[x.key]) kinds.critical = 1;
     });
-    st.marks.forEach(function (mk) { if (mk.t >= t0 && mk.t <= t1) kinds[mk.kind] = 1; });
+    st.marks.forEach(function (mk) { if (mk.t >= lo && mk.t <= hi) kinds[mk.kind] = 1; });
     if (pva) kinds.ghost = 1;
     return { svg: th(out.join(''), opts.theme), width: W, height: H, sch: sch, fc: fc, kinds: kinds, pva: pva };
   }
 
-  // AGENTS view (#14): one lane per agent. Same opts as tasks(), but layout; opts.running recolours work under way.
+  // AGENTS view (#14): one lane per agent. Same opts as tasks(), but layout; opts.running recolours work under way,
+  // and opts.clock (the cockpit page) gives the axis clock times.
   // Returns null before the mission starts, else { svg, width, height, fc, kinds, pva }.
   function lanes(st, m, opts) {
     var ms = st.missions[m - 1];
@@ -224,12 +262,11 @@
     function X(v) { return labelW + (v - t0) / span * chartW; }
     lns.forEach(function (ln, i) { idx[ln.key] = i; });
     var out = ['<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#7b8a99" stroke-opacity=".35" stroke-width="2"/></pattern></defs>'];
-    var step = tickStep(chartW, span);
     out.push('<rect x="0" y="0" width="' + W + '" height="24" fill="#0a0f14"/>');
-    for (var v = 0; v <= span; v += step) {
-      var gx = X(t0 + v);
-      out.push('<line x1="' + gx + '" y1="24" x2="' + gx + '" y2="' + H + '" stroke="#141c25"/><text x="' + (gx + 4) + '" y="16" fill="#7b8a99" font-size="11">' + clockStr(v).replace(/^T\+/, '+') + '</text>');
-    }
+    ticks(t0, t0, span, chartW, opts.clock).forEach(function (tick) {
+      var gx = X(tick[0]);
+      out.push('<line x1="' + gx + '" y1="24" x2="' + gx + '" y2="' + H + '" stroke="#141c25"/><text x="' + (gx + 4) + '" y="16" fill="#7b8a99" font-size="' + (opts.clock ? 12 : 11) + '">' + tick[1] + '</text>');
+    });
     out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">AGENT</text><line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
     // busy at once (S6): how many agents were making tool calls at each moment
     var bao = Core.busyAtOnce(st, lns.map(function (l) { return l.key; }), t0, t1), sy = 30, sh = strip - 10, maxN = Math.max(1, lns.length);
@@ -279,6 +316,6 @@
     return { svg: th(out.join(''), opts.theme), width: W, height: H, fc: fc, kinds: kinds, pva: pvaFor(st, m, opts.truth) };
   }
 
-  return { tasks: tasks, lanes: lanes, lanesOf: lanesOf, pvaFor: pvaFor, th: th, LIGHT: LIGHT, PALETTE: PALETTE,
+  return { tasks: tasks, windowOf: windowOf, lanes: lanes, lanesOf: lanesOf, pvaFor: pvaFor, th: th, LIGHT: LIGHT, PALETTE: PALETTE,
     color: color, ownerOf: ownerOf, shortType: shortType, sdur: sdur };
 });

@@ -1046,7 +1046,7 @@ window.addEventListener('popstate', function (e) {
 /* ---------- live mode ---------- */
 /* page-key:start */
 // The key for the read routes (#50): the #k= of the link the cockpit opens, saved for later visits
-// (a bookmark, a hangar card) and dropped from the address bar. null when this browser never got one.
+// (a bookmark, a link in the list) and dropped from the address bar. null when this browser never got one.
 function pageKey() {
   var m = /^#k=([0-9a-f]{64})$/.exec(location.hash), k = null;
   try { if (m) localStorage.setItem('cockpit-key', m[1]); k = localStorage.getItem('cockpit-key'); } catch (e) {}

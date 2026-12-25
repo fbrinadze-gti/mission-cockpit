@@ -51,6 +51,8 @@ class El {
   constructor(tag, doc) {
     Object.assign(this, { tag, doc, attrs: {}, parentNode: null, style: {}, on: {}, value: '', scrollTop: 0, scrollHeight: 0, clientHeight: 0, clientWidth: 1200, offsetLeft: 0, offsetWidth: 0 });
     this._nodes = []; this.pending = this.drawn = null; this.writes = 0;
+    // With motion on: each animation is kept in doc.motion, and lasts until a test calls its onfinish.
+    if (doc.motion) this.animate = frames => { const a = { el: this, frames, cancel() {} }; doc.motion.push(a); return a; };
     const has = () => (this.attrs.class || '').split(/\s+/).filter(Boolean);
     const set = l => { this.attrs.class = l.join(' '); };
     this.classList = { contains: c => has().includes(c), add: c => { if (!has().includes(c)) set(has().concat(c)); }, remove: c => set(has().filter(x => x !== c)),
@@ -115,8 +117,6 @@ class El {
     return s.slice(0, s.indexOf(this)).reduce((n, c) => n + c.offsetHeight, 0) + this.parentNode.offsetTop;
   }
   getBoundingClientRect() { return { left: 0, top: this.doc.motion ? this.offsetTop : 0, bottom: 0, width: 0, height: 0 }; }
-  // With motion on: each animation is kept in doc.motion, and lasts until a test calls its onfinish.
-  get animate() { return this.doc.motion ? frames => { const a = { el: this, frames, cancel() {} }; this.doc.motion.push(a); return a; } : undefined; }
 }
 
 // A thenable that runs its callbacks at once. It does not catch: a throw in the page fails the test.

@@ -17,6 +17,8 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 - New look in light and dark, with motion that follows your system's Reduce Motion setting.
 - The timeline opens on now. **Whole mission** shows all of it. A waiting task says what it waits for, and its arrows show when you point at it.
 - A session that has only gone quiet is no longer called stuck. After 5 minutes with nothing running it says "Your turn. Nothing has happened for 5 minutes". Red is kept for real loops.
+- **How long a mission took counts from your request**, not from its first task, to its last finished task. The page, the summary, the recap picture and `cli.js summary` all say the same, and write it in words ("47 sec", "3 h 10 min").
+- **API:** each session in `/api/v1/sessions` has a new `view` field with its state, one line and its expected finish. See [docs/api.md](docs/api.md).
 - Codex support is no longer experimental. It has now been checked in a real Codex session.
 
 ### Fixed

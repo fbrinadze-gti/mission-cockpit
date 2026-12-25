@@ -1277,7 +1277,10 @@ test('sessionView: only a loop is "stuck"; a running task gone quiet for 5 minut
   assert.equal(view(behind, 10 * MIN).state, 'working', 'a background agent is running');
   Core.apply(quiet, { t: quiet.meta.last + 20 * MIN, kind: 'tool', name: 'Read', summary: 'a.js' });
   assert.equal(view(quiet).state, 'working', 'something happened again');
-  assert.equal(view(run([{ kind: 'prompt', text: 'Think' }]), 6 * MIN).state, 'working', 'no task running: not stuck');
+  const think = run([{ kind: 'prompt', text: 'Think' }]);
+  assert.deepEqual([view(think, 4 * MIN).state, view(think, 6 * MIN).state, view(think, 6 * MIN).line], ['working', 'turn', 'Nothing has happened for 5 minutes'], 'no task running either');
+  const fin = run([...running, { kind: 'task_update', id: '1', status: 'completed' }]); // and no Stop
+  assert.deepEqual([view(fin, 4 * MIN).state, view(fin, 6 * MIN).state, view(fin, 6 * MIN).line], ['working', 'done', 'Mission finished']);
   const busy = run([...running, { kind: 'tool_start', id: 'u1' }]);
   assert.equal(view(busy, 10 * MIN).state, 'working', 'a call is still running');
 });
@@ -1606,4 +1609,22 @@ test('missionTime: planned only when the tasks were filed first and the forecast
   assert.equal(planned([ask, ...filed, ...work]), null, 'a guess from the time gone by');
   const later = [3, 4, 5].flatMap(id => [M(10, task(String(id), 'L')), M(12, status(String(id), 'completed'))]);
   assert.equal(planned([prior, ask, ...filed, ...later, ...work].sort((a, b) => a.t - b.t)), null, 'most tasks came later');
+});
+
+test('sessionView: the count of a loop is its own, not a number in the command', () => {
+  const v = view(run([...running, ...Array(5).fill({ ...fail, summary: 'curl secret 9 times in x' })]));
+  assert.equal(v.line, 'The same command has failed 5 times');
+});
+
+test('an agent whose start was never seen asks and then stops: the session is not left waiting for nobody', () => {
+  const st = run([prompt, { kind: 'waiting', agent: 'ghost', text: 'Claude needs your permission to use Bash' }, { kind: 'agent_stop', agent_id: 'ghost' }]);
+  assert.deepEqual([st.waiting, st.meta.status], [null, 'active']);
+});
+
+test('a permission notice that lands after the session ended is ignored, until it is resumed', () => {
+  const late = { kind: 'waiting', text: 'Claude needs your permission to use Bash' }, st = run([...running, { kind: 'session_end' }, late]);
+  assert.deepEqual([st.meta.status, st.waiting, view(st).state], ['ended', null, 'done']);
+  assert.ok(!st.story.some(i => i.kind === 'waiting'));
+  const again = run([...running, { kind: 'session_end' }, late, { kind: 'session_start', source: 'resume' }, prompt, late]);
+  assert.equal(view(again).state, 'permission');
 });

@@ -70,6 +70,7 @@
   }
   // The clock axis goes on to 8 h, 12 h and a day, for a long mission on a narrow chart. The elapsed one stays as it was.
   var CLOCK_TICKS = TICKS.filter(function (s) { return s >= 60e3; }).concat([28800e3, 43200e3, 86400e3]);
+  var GAP = 7.99; // px at least between two clock labels, taken as 7 px a letter
   function zone(t) { return new Date(t).getTimezoneOffset() * 60e3; }
   // The axis from lo to lo + span as [time, label] pairs. clock: round local times as this browser writes them, with
   // the date in place of midnight; seconds only when the ticks are under a minute apart. Else: the time since t0.
@@ -246,11 +247,14 @@
 
     // The clock on the wall, but not where "Now" would cover it.
     out.push('<g class="axis">');
+    var nowX = Math.min(Math.max(xn, L.left + 14), W - 30), free = -Infinity;
     ticks(d.t0, lo, span, chartW, true).forEach(function (tick) {
       var half = tick[1].length * 3.5, x = Math.min(Math.max(X(tick[0]), L.left + half), W - 16 - half);
-      if (L.over || Math.abs(x - xn) > half + 22) out.push('<text x="' + x + '" y="16" fill="#7b8a99" font-size="12">' + tick[1] + '</text>');
+      if ((!L.over && Math.abs(x - nowX) < half + 22) || x - half < free) return;
+      free = x + half + GAP;
+      out.push('<text x="' + x + '" y="16" fill="#7b8a99" font-size="12">' + tick[1] + '</text>');
     });
-    if (!L.over) out.push('<text x="' + Math.min(Math.max(xn, L.left + 14), W - 30) + '" y="16" class="now" font-size="12">Now</text>');
+    if (!L.over) out.push('<text x="' + nowX + '" y="16" class="now" font-size="12">Now</text>');
     out.push('</g>');
 
     list.forEach(function (tk) { rows[tk.key] = L.rows[tk.key]; if (lines.indexOf(rows[tk.key].cy) < 0) lines.push(rows[tk.key].cy); });
@@ -313,9 +317,11 @@
     lns.forEach(function (ln, i) { idx[ln.key] = i; });
     var out = ['<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#7b8a99" stroke-opacity=".35" stroke-width="2"/></pattern></defs>'];
     out.push('<rect x="0" y="0" width="' + W + '" height="24" fill="#0a0f14"/>');
+    var free = -Infinity;
     ticks(t0, t0, span, chartW, opts.clock).forEach(function (tick) {
-      var gx = X(tick[0]);
-      out.push('<line x1="' + gx + '" y1="24" x2="' + gx + '" y2="' + H + '" stroke="#141c25"/><text x="' + (gx + 4) + '" y="16" fill="#7b8a99" font-size="' + (opts.clock ? 12 : 11) + '">' + tick[1] + '</text>');
+      var gx = X(tick[0]), fits = !opts.clock || gx >= free;
+      if (fits) free = gx + tick[1].length * 7 + GAP;
+      out.push('<line x1="' + gx + '" y1="24" x2="' + gx + '" y2="' + H + '" stroke="#141c25"/>' + (fits ? '<text x="' + (gx + 4) + '" y="16" fill="#7b8a99" font-size="' + (opts.clock ? 12 : 11) + '">' + tick[1] + '</text>' : ''));
     });
     out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">AGENT</text><line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
     // busy at once (S6): how many agents were making tool calls at each moment

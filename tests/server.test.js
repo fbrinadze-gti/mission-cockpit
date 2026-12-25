@@ -1020,8 +1020,8 @@ test('10: /api/stream sends an unchanged list once', async () => {
 
 test('11: the timed check delivers a state that time alone changed', async () => {
   await withServer({}, { COCKPIT_CHECK_MS: '200' }, async ({ port, token }) => {
-    // Silent for half an hour less 3 s: "working" now, "turn" 3 s on with no event at all.
-    await req('POST', '/api/event', { sid: 'tick', kind: 'prompt', text: 'hi', t: Date.now() - Core.HUNG_MS + 3000 }, { 'x-cockpit': token }, port);
+    // Silent for 5 minutes less 3 s, with no task: "working" now, "turn" 3 s on with no event at all.
+    await req('POST', '/api/event', { sid: 'tick', kind: 'prompt', text: 'hi', t: Date.now() - Core.STALL_MS + 3000 }, { 'x-cockpit': token }, port);
     const page = watch('/api/s/tick/stream', port, pageKey(token));
     try {
       await page.ready;
@@ -1162,4 +1162,22 @@ test("a sub-agent's permission comes back when the question over it is closed, a
   await begin('under-term', false); await reply(await ask('under-term', 'a1'), { kind: 'released' });
   await (await ask('under-term')).esc();
   assert.deepEqual(await seen('under-term'), ['question', 'a1'], 'handed to the terminal, so still open there');
+});
+
+test('a page that stops reading is not sent every list, and catches up when it reads again', async () => {
+  await withServer({}, { COCKPIT_CHECK_MS: '200' }, async ({ port, token }) => {
+    const post = ev => req('POST', '/api/event', ev, { 'x-cockpit': token }, port), text = 'x'.repeat(200), N = 250;
+    for (let i = 0; i < 100; i++) await post({ sid: 's' + i, kind: 'prompt', text });
+    let raw = '';
+    const res = await new Promise(r => http.get({ host: '127.0.0.1', port, path: '/api/stream?k=' + pageKey(token) }, r));
+    res.pause();
+    for (let i = 0; i < N; i++) await post({ sid: 's0', kind: 'prompt', text: text + i });
+    await post({ sid: 's0', kind: 'task_create', id: '1', subject: 'the last one' });
+    res.setEncoding('utf8'); res.on('data', c => { raw += c; }); res.resume();
+    const lists = () => raw.split('event: sessions\n').slice(1);
+    try {
+      await until(() => /"total":1/.test(lists().at(-1) || ''), 8000);
+      assert.ok(lists().length < N / 2, lists().length + ' lists for ' + N + ' events');
+    } finally { res.destroy(); }
+  });
 });

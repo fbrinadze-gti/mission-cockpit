@@ -364,3 +364,9 @@ test('turns: a mission a background agent opens after Stop does not reopen the t
   assert.equal(of(st, 'mission').length, 2, 'the agent opened a mission');
   assert.equal(brief(st)[0][2], 3000);
 });
+
+test('once the mission is finished its last line says so, not that it is your turn', () => {
+  const done = [[0, { kind: 'prompt', text: 'Go' }], [1, file('1', 'A')], [2, go('1')], [3, finish('1')], [4, { kind: 'stop' }]];
+  assert.equal(last(run(done)), 'Mission finished');
+  assert.equal(last(run([...agent('Explore', 'Look', 'x1', true), ...done])), 'Claude is waiting for the Explore agent to finish');
+});

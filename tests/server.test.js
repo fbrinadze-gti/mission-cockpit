@@ -1075,8 +1075,8 @@ test('a running task gone quiet reaches an open page by the timed check, and the
 const STUB = path.join(__dirname, 'fixtures', 'push-stub.js');
 const { device } = require(STUB);
 // A server whose alerts come here, on a clock moved with after(ms).
-async function alertServer(dir) {
-  const s = await serverOn(dir, { args: ['-r', STUB], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], extra: { PUSH_STUB: '1' } });
+async function alertServer(dir, more = []) {
+  const s = await serverOn(dir, { args: ['-r', STUB, ...more], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], extra: { PUSH_STUB: '1' } });
   const sent = [], send = { 'x-cockpit-send': cfg.proof(s.token, 'send') };
   s.srv.on('message', m => { if (m.to) sent.push(m); });
   const tell = m => new Promise(r => { const on = x => { if (x.done) { s.srv.off('message', on); r(); } }; s.srv.on('message', on); s.srv.send(m); });
@@ -1085,14 +1085,21 @@ async function alertServer(dir) {
   // Claude asks: resolves once the card is open. The hook's own request stays open until it is answered.
   const ask = async (sid, tool = 'AskUserQuestion') => {
     const input = tool === 'ExitPlanMode' ? { plan: '# zebraplan' } : { questions: [{ question: 'zebraquestion?', options: [{ label: 'yes' }] }] };
-    req('POST', '/api/ask', { sid, tool, input }, { 'x-cockpit': s.token }, s.port).catch(() => {}); // the server may stop first
+    const body = JSON.stringify({ sid, tool, input });
+    const hook = http.request({ host: '127.0.0.1', port: s.port, path: '/api/ask', method: 'POST', headers: { 'x-cockpit': s.token, 'content-length': Buffer.byteLength(body) } }, r => r.resume().on('error', () => {}));
+    hook.on('error', () => {}); // the server may stop first, and Esc drops it
+    hook.end(body);
     for (let i = 0; i < 40; i++) {
-      if (JSON.parse((await req('GET', '/api/replies', null, send, s.port)).body).cards.some(c => c.sid === sid)) return;
+      const card = (await cards()).find(c => c.sid === sid);
+      if (card) return { id: card.id, esc: async () => { hook.destroy(); while ((await cards()).some(c => c.id === card.id)) await sleep(20); } };
       await sleep(50);
     }
     throw new Error('no card for ' + sid);
   };
-  return { ...s, sent, tell, after: ms => tell({ advance: ms }), api, post, ask };
+  const cards = async () => JSON.parse((await req('GET', '/api/replies', null, send, s.port)).body).cards;
+  const reply = (id, r) => req('POST', '/api/reply', { id, reply: r }, send, s.port);
+  const state = async sid => JSON.parse((await req('GET', '/api/v1/sessions', null, send, s.port)).body).sessions.find(x => x.id === sid).view.state;
+  return { ...s, reply, state, sent, tell, after: ms => tell({ advance: ms }), api, post, ask };
 }
 const rmDir = dir => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 async function withAlerts(fn, before = () => {}) {
@@ -1156,6 +1163,70 @@ test('phone alerts: nothing goes out for an answered question or a permission', 
   await s.after(60e3);
   assert.equal(s.sent.length, 0);
 }));
+
+test('phone alerts: a question closed with Esc, or answered on the page, is over at once; the next one alerts', () => withAlerts(async s => {
+  await s.api('POST', { action: 'add', subscription: device().subscription });
+  await start(s, 'esc');
+  const q = await s.ask('esc');
+  assert.equal(await s.state('esc'), 'question');
+  await q.esc();
+  assert.equal(await s.state('esc'), 'turn');
+  await start(s, 'page');
+  assert.equal((await s.reply((await s.ask('page')).id, { kind: 'answer', picks: [{ options: [0] }] })).status, 200);
+  assert.equal(await s.state('page'), 'turn'); // the tool's own event is late
+  await s.after(31e3);
+  assert.equal(s.sent.length, 0);
+  await s.ask('esc');
+  assert.equal(await s.state('esc'), 'question');
+  await s.after(31e3);
+  assert.equal(s.sent.length, 1);
+}));
+
+test('phone alerts: a question handed to the terminal, and a permission left when a question closes, still need you', () => withAlerts(async s => {
+  await s.api('POST', { action: 'add', subscription: device().subscription });
+  await start(s, 'term');
+  assert.equal((await s.reply((await s.ask('term')).id, { kind: 'released' })).status, 200);
+  assert.equal(await s.state('term'), 'question');
+  await start(s, 'perm');
+  const q = await s.ask('perm');
+  await permission(s, 'perm');
+  await q.esc();
+  assert.equal(await s.state('perm'), 'permission');
+  await s.after(31e3);
+  assert.equal(s.sent.length, 1, 'only the one in the terminal');
+}));
+
+test('phone alerts: a project name cannot hide characters', () => withAlerts(async s => {
+  const phone = device();
+  await s.api('POST', { action: 'add', subscription: phone.subscription });
+  await s.post({ sid: 'bidi', kind: 'session_start', cwd: '/home/me/por\u202etal' });
+  await s.ask('bidi');
+  await s.after(31e3);
+  assert.equal(phone.read(s.sent[0].body).project, Core.visible('por\u202etal'));
+}));
+
+test('phone alerts: a hook that asks again before the saved sessions are loaded does not alert twice', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-alerts-')), slow = path.join(dir, 'slow.js');
+  // Loading reaches no session: only the hook's own request brings it in.
+  fs.writeFileSync(slow, `const S = require(${JSON.stringify(path.join(path.dirname(SERVER), 'sessions.js'))}), c = S.create; S.create = o => Object.assign(c(o), { loadAll() {} });`);
+  try {
+    const one = await alertServer(dir);
+    try {
+      await one.api('POST', { action: 'add', subscription: device().subscription });
+      await start(one, 'again');
+      await one.ask('again');
+      await one.after(31e3);
+      assert.equal(one.sent.length, 1);
+      await until(() => /asked you a question/.test(fs.readFileSync(path.join(dir, 'sessions', 'again.json'), 'utf8')));
+    } finally { await one.stop(); }
+    const two = await alertServer(dir, ['-r', slow]);
+    try {
+      await two.ask('again');
+      await two.after(31e3);
+      assert.equal(two.sent.length, 0);
+    } finally { await two.stop(); }
+  } finally { rmDir(dir); }
+});
 
 test('phone alerts: a permission on top of a question without a card leaves its one alert alone', () => withAlerts(async s => {
   const phone = device(), asks = { sid: 'bare', kind: 'waiting', text: 'Claude needs your permission to use AskUserQuestion' };

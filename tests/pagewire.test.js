@@ -476,7 +476,7 @@ test('Now hides no label of the clock', async () => {
   const p = await open(TWO, { paired: false });
   emit(p, { kind: 'prompt', text: 'go on' });
   const svg = p.$('gantt').innerHTML, at = +/<text x="([\d.]+)"[^>]*>Now</.exec(svg)[1];
-  for (const m of svg.matchAll(/<text x="([\d.]+)" y="16" fill[^>]*>([^<]*)</g)) assert.ok(+m[1] > at + 18 || +m[1] + m[2].length * 6.6 < at - 18, m[2]);
+  for (const m of svg.matchAll(/<text x="([\d.]+)" y="16" fill[^>]*>([^<]*)</g)) assert.ok(Math.abs(m[1] - at) > m[2].length * 3.3 + 18, m[2]); // both are centred on x
 });
 
 test('on a phone the choices are in the menu, which every page with tasks has', async () => {

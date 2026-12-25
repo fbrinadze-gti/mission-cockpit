@@ -360,6 +360,7 @@ for (const comment of [true, false]) test('a plan is where you left it when you 
 /* ---------- one page at a time, and the sheet (the Desk) ---------- */
 const pill = (p, id) => p.$('session-list').querySelector(`[data-id="${id}"] .ses-ask`);
 const sheet = p => p.doc.body.children.find(e => e.className === 'sheet');
+const shownCard = p => [...p.$('reply-slot').querySelectorAll('.rp-card')].find(c => !c.hidden);
 const inSheet = async (o = {}) => { const p = await open({ path: '/', phone: true, cards: [Q('a'), Q('b')], ...o }); pill(p, 'b').click(); return p; };
 const escape = p => p.doc.on.keydown.slice().forEach(f => f({ key: 'Escape', target: p.doc.body, preventDefault() {}, stopPropagation() {} }));
 
@@ -406,10 +407,68 @@ test('a sent answer closes the sheet and says so; so does Later', async () => {
   const q = await inSheet(); q.advance(1100); button([...q.$('reply-slot').querySelectorAll('.rp-card')].find(c => !c.hidden), 'Later').click();
   assert.ok(!sheet(q)); assert.deepEqual(inGroup(q, 'later'), ['b']);
 });
-test('moving to a session takes the card out of the sheet first', async () => {
-  const p = await inSheet(); p.win.history.pushState({ i: 5 }, '', '/s/b'); (p.win.confirm = () => true);
-  p.emitWin('popstate', { state: { i: 5 } });
-  assert.ok(!sheet(p)); assert.ok(p.$('slot-home').contains(p.$('reply-slot')));
+test('the browser\'s Back over a sheet closes the sheet and stays; a half-typed answer asks there, not in the notice behind it', async () => {
+  const p = await open({ path: '/s/c', phone: true, cards: [Q('a'), Q('b')] }); let yes = false, asked = 0; p.win.confirm = () => { asked++; return yes; };
+  p.$('back-btn').click(); await arrive(p); assert.equal(where(p), '/'); pill(p, 'b').click(); type(shownCard(p).querySelector('textarea'), 'half');
+  p.win.history.back(); assert.equal(where(p), '/'); assert.equal(asked, 1); assert.ok(sheet(p)); assert.doesNotMatch(p.$('notice').textContent, ASK);
+  yes = true; p.win.history.back(); assert.equal(where(p), '/'); assert.ok(!sheet(p)); assert.ok(p.$('slot-home').contains(p.$('reply-slot')));
+  p.win.history.back(); assert.match(p.$('notice').textContent, ASK, 'without a sheet the page asks as before');
+});
+test('an answer that arrives late does not close the sheet of another question', async () => {
+  const p = await inSheet(), out = holdBack(p, '/api/reply'); p.win.confirm = () => true; p.advance(1100);
+  const pick = shownCard(p).querySelectorAll('input')[0]; pick.checked = true; pick.emit('change'); button(shownCard(p), 'Send answer').click();
+  escape(p); pill(p, 'a').click(); assert.match(shownCard(p).textContent, /Where in a/);
+  p.server.cards = [Q('a')]; out[0](200, { ok: true }); await settle(p);
+  assert.ok(sheet(p)); assert.match(shownCard(p).textContent, /Where in a/); assert.notEqual(p.$('toast').textContent, 'Answer sent');
+});
+test('a sheet with no card left closes', async () => {
+  const p = await inSheet({ cards: [Q('b')] }); type(shownCard(p).querySelector('textarea'), 'half');
+  p.server.cards = []; now(p).emit('replies', {}); await settle(p); assert.ok(sheet(p)); assert.match(shownCard(p).textContent, /Already answered/);
+  p.advance(1100); button(shownCard(p), 'Dismiss').click(); assert.ok(!sheet(p)); assert.ok(p.$('slot-home').contains(p.$('reply-slot')));
+});
+test('a plan half read in a sheet is where it was when the sheet opens again, also where the page behind is not drawn', async () => {
+  const plan = { id: 'p1', sid: 'b', agent: null, tool: 'ExitPlanMode', t: T, plan: '# Plan\n\n1. One' };
+  const p = await inSheet({ cards: [plan] }), scroll = p.$('reply-slot').querySelector('.rp-scroll'); let top = 0;
+  Object.defineProperty(scroll, 'scrollTop', { get: () => top, set: v => { top = sheet(p) && sheet(p).contains(scroll) ? v : 0; } }); // display: none has no scroll
+  scroll.scrollTop = 240; escape(p); assert.ok(!sheet(p)); assert.equal(top, 0); p.advance(1100);
+  pill(p, 'b').click(); assert.equal(top, 240);
+});
+test('the next question in a sheet says whose it is when that is another session', async () => {
+  const p = await inSheet(), at = () => p.$('reply-slot').querySelector('.rp-where'); type(shownCard(p).querySelector('textarea'), 'half');
+  assert.equal(at().classList.contains('rp-other'), false);
+  p.server.cards = [Q('a')]; now(p).emit('replies', {}); await settle(p); p.advance(1100); button(shownCard(p), 'Next question').click();
+  assert.match(shownCard(p).textContent, /Where in a/); assert.equal(at().classList.contains('rp-other'), true); assert.match(at().textContent, /Session a/);
+});
+test('/ on the Clock tab goes to the Sessions tab first', async () => {
+  const p = await open({ path: '/', phone: true }); p.doc.querySelector('[data-tab="clock"]').click(); press(p, '/');
+  assert.equal(p.doc.body.classList.contains('clock'), false); assert.ok(p.doc.activeElement === p.$('session-list').querySelector('input'));
+});
+
+/* ---------- with motion on ---------- */
+const drag = (el, x0, x1) => [['pointerdown', x0, 0], ['pointermove', x1, 50], ['pointerup', x1, 100]].forEach(([k, x, t]) => el.emit(k, { type: k, clientX: x, isPrimary: true, button: 0, pointerId: 1, timeStamp: t }));
+test('a swipe from the edge goes back once the page is out of sight; opening another session first calls that off', async () => {
+  const p = await open({ phone: true, motion: true }), off = () => p.$('page').classList.contains('off');
+  drag(p.$('page'), 10, 200); assert.equal(off(), true); assert.equal(where(p), '/s/a');
+  p.advance(500); assert.equal(where(p), '/');
+  const q = await open({ phone: true, motion: true }); drag(q.$('page'), 10, 200);
+  press(q, 'j'); assert.equal(where(q), '/s/b'); await arrive(q); q.advance(600);
+  assert.equal(where(q), '/s/b'); assert.equal(q.$('page').classList.contains('off'), false);
+});
+test('a swipe on a row that needs you leaves its Later button in sight; Later glides the rows', async () => {
+  const p = await open({ path: '/', phone: true, motion: true }), face = p.$('session-list').querySelector('[data-id="a"] .ses-face');
+  drag(face, 200, 60); assert.equal(face.style.transform, 'translateX(-88px)');
+  p.doc.motion.length = 0; p.$('session-list').querySelector('[data-later="a"]').click();
+  assert.deepEqual(inGroup(p, 'later'), ['a']); assert.ok(p.doc.motion.some(m => m.el.getAttribute('data-id') === 'a' && /translateY/.test(m.frames[0].transform)));
+});
+test('a new order from the server glides the rows', async () => {
+  const p = await open({ path: '/', motion: true, list: [S('a', 'working'), S('b', 'working', { last: T - 5 })] }); p.doc.motion.length = 0;
+  now(p).emit('sessions', [S('a', 'working', { last: T - 9 }), S('b', 'working')]); p.tick();
+  assert.deepEqual(inGroup(p, 'working'), ['b', 'a']); assert.ok(p.doc.motion.some(m => m.el.getAttribute('data-id') === 'b'));
+});
+test('a session opened while a sheet still fades has its card at once', async () => {
+  const p = await inSheet({ motion: true }); escape(p); assert.ok(sheet(p), 'fading');
+  click(p, link(p, 'a')); assert.ok(!sheet(p)); await arrive(p);
+  assert.ok(p.$('page').contains(p.$('reply-slot'))); assert.match(shownCard(p).textContent, /Where in a/);
 });
 test('where the page is not paired, or for a permission, the row leads to the session', async () => {
   const p = await open({ path: '/', phone: true, store: {} }); pill(p, 'a').click();

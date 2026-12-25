@@ -114,7 +114,9 @@ class El {
     const s = this.parentNode.children;
     return s.slice(0, s.indexOf(this)).reduce((n, c) => n + c.offsetHeight, 0) + this.parentNode.offsetTop;
   }
-  getBoundingClientRect() { return { left: 0, top: 0, bottom: 0, width: 0, height: 0 }; }
+  getBoundingClientRect() { return { left: 0, top: this.doc.motion ? this.offsetTop : 0, bottom: 0, width: 0, height: 0 }; }
+  // With motion on: each animation is kept in doc.motion, and lasts until a test calls its onfinish.
+  get animate() { return this.doc.motion ? frames => { const a = { el: this, frames, cancel() {} }; this.doc.motion.push(a); return a; } : undefined; }
 }
 
 // A thenable that runs its callbacks at once. It does not catch: a throw in the page fails the test.
@@ -131,9 +133,10 @@ const failed = { then: () => failed, catch: fn => now(fn(new Error('no server'))
 // health: false is a host with no cockpit behind it (GitHub Pages); up() brings one back.
 // key: the saved page key, or null for a browser that never got one.
 // store: what localStorage already holds. phone: a narrow screen. search: the page's location.search.
+// motion: true is a browser without Reduce Motion; what moved is in doc.motion.
 // api: (path, options) => [status, body], for every request but the health check and the session list.
-function openPage({ api = null, phone = false, search = '', events = [], path: pathname = '/', protocol = 'http:', hostname = '127.0.0.1', health = true, key = 'a'.repeat(64), store: saved = {} } = {}) {
-  const doc = { activeElement: null, hidden: false, title: '', on: {} };
+function openPage({ api = null, motion = false, phone = false, search = '', events = [], path: pathname = '/', protocol = 'http:', hostname = '127.0.0.1', health = true, key = 'a'.repeat(64), store: saved = {} } = {}) {
+  const doc = { activeElement: null, hidden: false, title: '', on: {}, motion: motion ? [] : null };
   doc.lost = (el, self) => { const a = doc.activeElement; if (a && (self || a !== el) && el.contains(a)) doc.activeElement = null; };
   const root = new El('#root', doc);
   parse(fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'), root);
@@ -173,7 +176,7 @@ function openPage({ api = null, phone = false, search = '', events = [], path: p
     document: doc,
     location: { protocol, hostname, ...at },
     localStorage: storage, sessionStorage: storage, history, navigator: {},
-    matchMedia: q => ({ matches: /reduced-motion/.test(q) || (phone && /max-width:(720|1049)px/.test(q)), addEventListener() {} }),
+    matchMedia: q => ({ matches: (!motion && /reduced-motion/.test(q)) || (phone && /max-width:(720|1049)px/.test(q)), addEventListener() {} }),
     fetch: (url, o = {}) => {
       if (!health) return failed;
       const at = url.split('?')[0], known = at in answers;

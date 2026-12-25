@@ -6,7 +6,7 @@
  *
  * CockpitMotion:
  *   swap(el)                                    glide(container, redraw)                    calm() -> boolean
- *   sheet(content, opener, { guard, onClose })  -> { close() } | null                       sheetOpen() -> boolean
+ *   sheet(content, opener, { guard, onClose })  -> { close(), dismiss() } | null                       sheetOpen() -> boolean
  *   slide(svg, redraw) -> bars                  swipes(app, { back, later })
  */
 (function () {
@@ -171,7 +171,7 @@
     });
     made.forEach(function (e) { e.setAttribute('inert', ''); });
     current = { close: close, dismiss: dismiss };
-    return { close: close };
+    return current;
   }
 
   /*

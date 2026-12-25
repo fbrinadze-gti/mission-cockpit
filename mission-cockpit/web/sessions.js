@@ -80,7 +80,7 @@
     next[id] = since;
     if (last && last.opts.demo) mem = next; // the demo's sessions never push out your own
     else try { localStorage.setItem(LATER_KEY, JSON.stringify(next)); } catch (e) { mem = next; }
-    redraw();
+    if (last && O.glide) O.glide(last.el, redraw); else redraw();
   }
 
   // ---- page ----
@@ -290,6 +290,7 @@
     else if (k === '/') {
       e.preventDefault();
       if (last.el.closest('[inert]')) O.visit('/'); // a narrow page shows the list only there
+      if (O.showList) O.showList(); // and on its own tab
       last.el._ui.find.focus(); return;
     }
     else if (k === '?') return showKeys();

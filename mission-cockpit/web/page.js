@@ -159,7 +159,7 @@ var lastSch = null;
 // Only the kinds the current view shows (D10).
 var LEGEND = [['done', 'background:var(--good)', 'done'], ['work', 'background:var(--work)', 'working'], ['inflight', 'background:var(--work)', 'working'],
   ['needs', 'background:var(--need)', 'needs you'], ['stuck', 'background:var(--stuck)', 'stuck'], ['forecast', 'background:var(--quiet);opacity:.4', 'forecast'],
-  ['ghost', 'background:transparent;border:1px dashed var(--dim)', 'planned'], ['critical', 'background:var(--work);height:2px;vertical-align:3px', 'critical path'],
+  ['ghost', 'background:transparent;border:1px dashed var(--dim)', 'planned'],
   ['busy', 'background:var(--ink)', 'busy'], ['idle', 'background:repeating-linear-gradient(45deg,var(--line2) 0 2px,transparent 2px 4px)', 'idle'],
   ['err', 'background:var(--dim);width:9px;clip-path:polygon(0 0,100% 0,50% 100%)', 'failure'], ['loop', 'background:var(--stuck);width:9px;border-radius:50%', 'looping'],
   ['compact', 'background:var(--violet);width:9px;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)', 'compacted']];
@@ -945,7 +945,7 @@ function openSession(id, popped) {
 }
 function clearPage() {
   clearTimeout(backTimer); $('page').classList.remove('off');
-  if (sheet) { var s = sheet; s.close(); s.close(); } // at once: the card's place is needed
+  if (sheet) sheet.close(); // one still fading finishes at once: the card's place is needed
 }
 // The page that was opened comes in, and takes the focus where it covered the list or uncovered it.
 function arrive(id, was, over) {
@@ -987,10 +987,10 @@ window.addEventListener('scroll', function () { document.body.classList.toggle('
 // A question from the list, in a sheet over it. The one card moves in with what is typed in it, and always back.
 function askInSheet(id) {
   if (!CockpitReply.showFor(id)) return visit(urlOf(id)); // this page is not paired, or the answer is on its way
-  sheet = CockpitMotion.sheet(slotEl, function () { return [].filter.call($('session-list').querySelectorAll('.ses a'), function (a) { return idOf(a.getAttribute('href')) === id; })[0]; }, {
+  CockpitReply.carry(function () { sheet = CockpitMotion.sheet(slotEl, function () { return [].filter.call($('session-list').querySelectorAll('.ses a'), function (a) { return idOf(a.getAttribute('href')) === id; })[0]; }, {
     guard: function () { var c = CockpitReply.showing(); return !(c && typedIn(c.el)) || confirm('Your answer is not sent yet. Close anyway? It will still be here.'); },
-    onClose: function () { sheet = null; slotHome.appendChild(slotEl); }
-  });
+    onClose: function () { sheet = null; CockpitReply.carry(function () { slotHome.appendChild(slotEl); }); }
+  }); });
 }
 function endSheet(text) {
   if (!sheet) return;
@@ -1033,12 +1033,13 @@ window.addEventListener('popstate', function (e) {
   if (demo === true || !key) return;
   if (!e.state) { history.replaceState({ i: ++at }, '', location.pathname + location.search + location.hash); return; } // a #fragment typed by hand
   var id = idOf(location.pathname), by = e.state.i - at;
-  if (isShown(id) || !holds()) {
+  if (isShown(id) || (!holds() && !CockpitMotion.sheetOpen())) {
     at = e.state.i;
     if (!isShown(id)) openSession(id, true);
     return;
   }
   history.go(-by); // the address stays right while the page asks
+  if (CockpitMotion.sheetOpen()) return sheet.dismiss(); // the notice lies inert behind it
   leave(function () { history.go(by); });
 });
 
@@ -1120,7 +1121,7 @@ function cardLater(c) {
   CockpitSessions.setLater(c.sid, v && /^(question|plan|permission)$/.test(v.state) ? v.since : c.t);
   endSheet('Set aside');
 }
-CockpitSessions.init({ visit: visit, ask: askInSheet, redrawClock: renderHangar, answerLater: function () { $('live').textContent = 'Set aside until Claude asks something new'; } });
+CockpitSessions.init({ visit: visit, ask: askInSheet, redrawClock: renderHangar, glide: CockpitMotion.glide, showList: function () { showTab('sessions'); }, answerLater: function () { $('live').textContent = 'Set aside until Claude asks something new'; } });
 $('replay-btn').addEventListener('click', function () { if (recorded.length) leave(startReplay); });
 // Clipboard API where allowed, else a hidden textarea + execCommand (older browsers, denied permission).
 function copyText(text, done) {
@@ -1294,7 +1295,8 @@ function startReplay() {
 /* ---------- answering Claude (reply.js) ---------- */
 function shownSid() { return hangarMode ? null : demo === true ? 'demo' : sessionId; }
 CockpitReply.init({
-  slotFor: replySlot, moveOn: moveOn, later: cardLater, sent: function (said) { endSheet(said === 'Sent to Claude' ? 'Answer sent' : said); },
+  slotFor: replySlot, moveOn: moveOn, later: cardLater, empty: function () { if (CockpitMotion.sheetOpen()) sheet.close(); },
+  sent: function (said) { endSheet(said === 'Sent to Claude' ? 'Answer sent' : said); },
   state: function () { return st; },
   states: function () { // ALL SESSIONS: the list's items say who is waiting, for what and in which project
     var all = {}, sid = shownSid();

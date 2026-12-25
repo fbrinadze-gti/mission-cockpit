@@ -104,7 +104,7 @@
   .rp-actions:has(.rp-frees)>.rp-hint{display:none} /* the greyed button says it */
 }
 /* In a sheet the card is the sheet. */
-.sheet .rp-card{padding:0;background:none} .sheet .rp-where,.sheet .rp-nav{display:none}
+.sheet .rp-card{padding:0;background:none} .sheet .rp-where:not(.rp-other),.sheet .rp-nav{display:none} .sheet .rp-where{padding-left:0}
 .sheet .rp-opt,.sheet .rp-own,.sheet .rp-scroll,.sheet .rp-optbox{background:var(--panel)} .sheet .rp-own .rp-opt{background:none}
 .sheet .rp-opt:has(input:checked),.sheet .rp-own:has(input:checked){background:var(--sel)}
 .sheet .rp-main:disabled{background:var(--fill)}

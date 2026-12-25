@@ -80,6 +80,7 @@
   var NOTE_WORD = { queued: 'Queued', sent: 'Sent', picked: 'Picked up' };
   var SEND_KEY = 'cockpit-send', CODE_MS = 2 * 60e3, SAY_MS = 10e3, RETRY_MS = 5e3;
   var ARM_MS = 1000; // longer than any double click or double tap
+  var askedFor = null; // the session showFor() brought forward: in its sheet another one is named
   var O = null, box, where, holder, nav, count, status, pairUi;
   var paired = null;          // null until the first /api/replies answer
   var live = { cards: [], notes: {} };
@@ -229,13 +230,13 @@
     if (!v) { cur = ids[0] || null; v = views[cur]; if (v) arm(); }
     each(views, function (x) {
       if (!here(x)) {
-        if (x.root.parentNode && x.scroll) x.top = x.scroll.scrollTop;
+        if (x.root.parentNode && x.scroll) x.top = x.scroll.scrollTop || x.top;
         return x.root.remove();
       }
       if (!x.root.parentNode) holder.appendChild(x.root);
       setHidden(x.root, x !== v);
     });
-    if (v && v.top) { v.scroll.scrollTop = v.top; v.top = 0; } // back where the reader left it
+    if (v && v.top) { v.scroll.scrollTop = v.top; if (v.scroll.scrollTop) v.top = 0; } // back where the reader left it, once it is drawn
     if (v) headline(v);
     setHidden(nav, ids.length < 2);
     setText(count, (ids.indexOf(cur) + 1) + ' of ' + ids.length);
@@ -254,7 +255,8 @@
     if (status.textContent && now() > sayUntil && (!focusIn(status) || (!v && O.moveOn && O.moveOn()))) status.textContent = '';
     var ask = pairing(ids.length), rows = O.sid() != null || demoOn, sid = v ? v.card.sid : ask && ask.sid; // ALL SESSIONS has no task rows
     setText(where, sid != null && !rows ? 'Session: ' + sessionName(sid) : '');
-    if (!v && !ask) asking = null;
+    if (!v && !ask) { asking = null; if (O.empty) O.empty(); }
+    where.className = 'rp-where' + (v && askedFor != null && sid !== askedFor ? ' rp-other' : '');
     if (!v && !ask && box.parentNode) return;
     // It takes its row when it appears and stays there, even if Claude moves to another task.
     var about = v || ask && (asking = asking && asking.sid === ask.sid ? asking : ask), st = about && stateFor(sid);
@@ -265,9 +267,14 @@
     place = about && about.place || null;
     var slot = O.slotFor(place);
     if (!slot || box.parentNode === slot) return;
-    var top = v && v.scroll ? v.scroll.scrollTop : 0;
-    slot.appendChild(box);
-    if (top) v.scroll.scrollTop = top; // moving a node resets its scroll
+    carry(function () { slot.appendChild(box); });
+  }
+  // Moving a node resets its scroll: the card on screen gets its own back, now or when it is drawn again.
+  function carry(move) {
+    var v = views[cur], top = v && v.scroll ? v.scroll.scrollTop || v.top : 0;
+    move();
+    if (!top) return;
+    v.scroll.scrollTop = top; v.top = v.scroll.scrollTop ? 0 : top;
   }
   // How long a card has waited, and how many tasks its answer lets go on.
   function headline(v) {
@@ -300,11 +307,12 @@
   // ---- cards ----
   function submit(v, reply, done) {
     if (v.busy || v.closed) return;
-    if (v.demo) { drop(v); say(done); status.focus(); show(); v.demo(reply); return; }
+    if (v.demo) { drop(v); say(done); status.focus(); if (O.sent) O.sent(done); show(); v.demo(reply); return; }
     function busy(on) { v.busy = on; v.root.setAttribute('aria-busy', String(on)); }
     function failed(text) { v.fail = text; if (here(v)) sayFailed(text); } // else said when its session is back
     busy(true); v.fail = ''; say('Sending');
     sendCall('/api/reply', { id: v.card.id, reply: reply }).then(function (r) {
+      var up = cur === v.card.id; // still the card on screen: its sheet may close
       if (r.status === 200) {
         settled[v.card.id] = 1;
         v.done = reply.kind !== 'released';
@@ -319,9 +327,10 @@
         failed('Not sent. Turn on answering again, then send. Your answer is still here.');
       } else if (r.status === 400) failed('Claude Code can\'t take this answer. Answer it in the terminal.');
       else { v.tried = true; failed('Not sent: the cockpit didn\'t answer. Your answer is still here. Try again.'); }
+      if (r.status === 200 && up && O.sent) O.sent(done);
       sync(); // still busy, so a card that failed to send is kept
       busy(false);
-      if (r.status === 200) { if (O.sent) O.sent(done); refresh(); }
+      if (r.status === 200) refresh();
     });
   }
   function card(c, demo) {
@@ -743,7 +752,8 @@
   // Brings a session's card forward, on All sessions. False when it has none here.
   function showFor(sid) {
     var id = ordered().filter(function (i) { return views[i].card.sid === sid && !views[i].closed; })[0];
-    if (id && id !== cur) goTo(id);
+    if (id) askedFor = sid;
+    if (id && id !== cur) goTo(id); else show();
     return !!id;
   }
   // Demo: a card that sends nothing; onAnswer(reply) gets the pick. A new one replaces the last, null removes it.
@@ -755,7 +765,7 @@
     show();
   }
 
-  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing, showFor: showFor,
+  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing, showFor: showFor, carry: carry,
     paired: function () { return paired; }, // true, false, or null until the server has said
     heldUp: heldUp, taskOf: taskOf, rank: rank, asks: asks, toPicks: toPicks, problem: problem,
     joinComments: joinComments, quoteOf: quoteOf, original: original, hunks: hunks, commands: commands, countdown: countdown };

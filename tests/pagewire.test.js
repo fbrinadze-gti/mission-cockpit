@@ -485,6 +485,12 @@ test('a deleted task is not what the Mission row says', async () => {
   assert.doesNotMatch(row(p, 'mission').textContent, /Gone/);
 });
 
+test('an agent type is text wherever the page names it', async () => {
+  const p = await open([...TWO, { kind: 'agent_launch', type: 'x:<b>bold</b>', desc: '<b>d</b>', bg: true }, { kind: 'agent_start', agent_id: 'a1', agent_type: 'x:<b>bold</b>' }]);
+  p.$('crew-btn').click(); p.tick();
+  assert.match(p.$('agents').textContent, /<b>bold<\/b>/); assert.equal(p.$('agents').querySelectorAll('b').length, 0);
+  assert.equal(p.$('crew-btn').querySelectorAll('b').filter(b => b.textContent === 'bold').length, 0);
+});
 test('Now hides no label of the clock', async () => {
   const p = await open(TWO, { paired: false });
   emit(p, { kind: 'prompt', text: 'go on' });

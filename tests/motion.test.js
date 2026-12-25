@@ -13,6 +13,9 @@ const one = (el, s) => (s[0] === '.' ? el.className.split(' ').includes(s.slice(
 class El {
   constructor(tag, doc) { Object.assign(this, { tag, doc, childNodes: [], parentNode: null, attrs: {}, on: {}, className: '', style: {}, disabled: false, top: 0, anims: [] }); }
   setAttribute(k, v) { this.attrs[k] = String(v); }
+  removeAttribute(k) { delete this.attrs[k]; }
+  get children() { return this.childNodes; }
+  blur() { if (this.doc.activeElement === this) this.doc.activeElement = this.doc.body; }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   addEventListener(t, f, capture) { (this.on[t] = this.on[t] || []).push({ f, capture }); }
   removeEventListener(t, f) { this.on[t] = (this.on[t] || []).filter(x => x.f !== f); }
@@ -30,14 +33,14 @@ class El {
   animate(frames, o) { const a = { frames, ...o, cancelled: false, cancel() { this.cancelled = true; }, finish() { if (this.onfinish) this.onfinish(); } }; this.anims.push(a); return a; }
 }
 
-function load({ calm = false, wide = false } = {}) {
-  const doc = { on: {} };
+function load(media = {}) {
+  const doc = { on: {} }, watchers = [];
   doc.addEventListener = El.prototype.addEventListener; doc.removeEventListener = El.prototype.removeEventListener;
   doc.createElement = t => new El(t, doc);
   doc.body = doc.activeElement = new El('body', doc);
   // an event from a target up to the document; returns it, to see what was stopped
   doc.fire = (type, target, more) => {
-    const e = { type, target, button: 0, detail: 1, pointerId: 1, timeStamp: 0, stopped: false, prevented: false, ...more,
+    const e = { type, target, button: 0, detail: 1, pointerId: 1, isPrimary: true, timeStamp: 0, stopped: false, prevented: false, ...more,
       stopPropagation() { this.stopped = true; }, preventDefault() { this.prevented = true; } };
     const chain = [];
     for (let x = target; x; x = x.parentNode) chain.push(x);
@@ -47,21 +50,23 @@ function load({ calm = false, wide = false } = {}) {
     for (let i = 0; i < chain.length && !e.stopped; i++) run(chain[i], false);
     return e;
   };
-  const ctx = { document: doc, matchMedia: q => ({ matches: /reduced-motion/.test(q) ? calm : /min-width: ?1050px/.test(q) && wide }) };
+  const ctx = { document: doc, matchMedia: q => ({ matches: !!(/reduced-motion/.test(q) ? media.calm : /min-width: ?1050px/.test(q) && media.wide) }),
+    MutationObserver: class { constructor(f) { this.f = f; } observe() { watchers.push(this.f); } } };
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx, { filename: 'motion.js' });
   const el = (tag, parent = doc.body, attrs = {}) => { const e = parent.appendChild(doc.createElement(tag)); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
-  return { M: ctx.CockpitMotion, doc, el };
+  return { M: ctx.CockpitMotion, doc, el, media, redrawn: () => watchers.forEach(f => f()) };
 }
 
 /* ---------- sheet ---------- */
-function sheet(opts, guard) {
-  const p = load(opts), opener = p.el('button'), content = p.doc.createElement('div');
+function sheet(media, guard, onClose) {
+  const p = load(media), opener = p.el('button'), content = p.doc.createElement('div');
   const first = p.el('button', content), text = p.el('textarea', content), off = p.el('button', content), last = p.el('button', content);
   off.disabled = true;
   opener.focus();
-  const handle = p.M.sheet(content, opener, guard);
+  const closed = []; // for each onClose call: was the content still in the document?
+  const handle = p.M.sheet(content, opener, { guard, onClose: () => { closed.push(content.isConnected); if (onClose) onClose(); } });
   const part = c => p.doc.body.childNodes.find(e => e.className === c);
   const box = part('sheet'), scrim = part('sheet-scrim');
   const open = () => !!part('sheet') && part('sheet').style.pointerEvents !== 'none';
@@ -72,7 +77,7 @@ function sheet(opts, guard) {
     p.doc.fire('pointermove', grab, { clientX: 100, clientY: 100 + y, timeStamp: ms });
     p.doc.fire('pointerup', grab, { clientX: 100, clientY: 100 + y, timeStamp: ms });
   };
-  return { ...p, opener, content, first, text, off, last, handle, box, scrim, open, done, pull, part };
+  return { ...p, opener, content, first, text, off, last, handle, box, scrim, open, done, pull, part, closed };
 }
 const escape = s => s.doc.fire('keydown', s.doc.activeElement, { key: 'Escape' });
 
@@ -154,6 +159,109 @@ test('the sheet rises on a phone and grows on a computer', () => {
   assert.equal(wide.frames[0].scale, '0.94');
 });
 
+test('onClose runs once for every way of closing, with the content still in the document', () => {
+  for (const leave of [escape, s => s.doc.fire('click', s.scrim), s => s.pull(200), s => s.handle.close(), s => s.M.sheet(s.doc.createElement('div'), s.opener)]) {
+    const s = sheet();
+    leave(s);
+    s.done(); s.handle.close(); s.done();
+    assert.deepEqual(s.closed, [true]);
+  }
+});
+test('the content can be moved back by onClose and opened again while the old sheet is fading', () => {
+  let s, home;
+  s = sheet({}, null, () => home.appendChild(s.content));
+  home = s.el('div');
+  s.handle.close();
+  s.M.sheet(s.content, s.opener, { onClose: () => home.appendChild(s.content) });
+  assert.deepEqual(s.closed, [true]);
+  s.done();
+  assert.equal(s.content.parentNode.className, 'sheet', 'the old sheet does not take it back out of the new one');
+});
+test('a redrawn opener is found by the function given, at close', () => {
+  const p = load(), old = p.el('button'), content = p.doc.createElement('div');
+  p.el('button', content);
+  let now = old;
+  const h = p.M.sheet(content, () => now);
+  old.remove();
+  now = p.el('button');
+  h.close();
+  assert.equal(p.doc.activeElement, now);
+});
+test('with the opener gone, nothing in the fading sheet keeps focus', () => {
+  const s = sheet();
+  s.opener.remove();
+  s.text.focus();
+  escape(s);
+  assert.equal(s.doc.activeElement, s.doc.body);
+  assert.equal(s.box.getAttribute('inert'), '');
+});
+test('a second sheet asks the first one\'s guard and does not open when refused', () => {
+  const s = sheet({}, () => false);
+  assert.equal(s.M.sheet(s.doc.createElement('div'), s.opener), null);
+  assert.ok(s.open());
+  assert.equal(s.doc.body.childNodes.filter(e => e.className === 'sheet').length, 1);
+  assert.deepEqual(s.closed, []);
+});
+test('a second finger or another mouse button does not disturb a pull', () => {
+  const s = sheet(), grab = s.box.childNodes[0];
+  const at = (type, y, more) => s.doc.fire(type, grab, { clientY: y, timeStamp: 1000, ...more });
+  at('pointerdown', 100, { button: 2 });
+  at('pointermove', 300);
+  assert.equal(s.box.style.translate, undefined, 'a right button does not pull');
+  at('pointerdown', 100, { timeStamp: 0 });
+  at('pointermove', 150);
+  const other = { pointerId: 2, isPrimary: false };
+  at('pointerdown', 400, other); at('pointermove', 600, other); at('pointerup', 600, other);
+  assert.equal(s.box.style.translate, '0 50px');
+  assert.ok(s.open());
+  at('pointerup', 150);
+  assert.equal(s.box.style.translate, '');
+});
+test('a cancelled pull springs back and asks nothing', () => {
+  let asked = 0;
+  const s = sheet({}, () => { asked++; }), grab = s.box.childNodes[0];
+  s.doc.fire('pointerdown', grab, { clientY: 100 });
+  s.doc.fire('pointermove', grab, { clientY: 300 });
+  s.doc.fire('pointercancel', grab, { clientY: 300 });
+  assert.equal(s.box.style.translate, '');
+  assert.ok(s.open());
+  assert.equal(asked, 0);
+});
+test('after close() during a pull, letting go asks nothing', () => {
+  let asked = 0;
+  const s = sheet({}, () => { asked++; }), grab = s.box.childNodes[0];
+  s.doc.fire('pointerdown', grab, { clientY: 100 });
+  s.doc.fire('pointermove', grab, { clientY: 300 });
+  s.handle.close();
+  s.doc.fire('pointerup', grab, { clientY: 300, timeStamp: 1000 });
+  assert.equal(asked, 0);
+});
+test('Escape that ends an input method composition does not close', () => {
+  const s = sheet();
+  s.doc.fire('keydown', s.text, { key: 'Escape', isComposing: true });
+  assert.ok(s.open());
+});
+test('the rest of the page is inert while a sheet is open, then as it was', () => {
+  const p = load(), app = p.el('div'), already = p.el('div', p.doc.body, { inert: 'was' });
+  assert.equal(p.M.sheetOpen(), false);
+  const h = p.M.sheet(p.doc.createElement('div'), app);
+  assert.equal(p.M.sheetOpen(), true);
+  assert.equal(app.getAttribute('inert'), '');
+  assert.ok(p.doc.body.childNodes.filter(e => /^sheet/.test(e.className)).every(e => e.getAttribute('inert') === null));
+  h.close();
+  assert.equal(p.M.sheetOpen(), false);
+  assert.equal(app.getAttribute('inert'), null);
+  assert.equal(already.getAttribute('inert'), 'was');
+});
+test('Reduce Motion switched on while a sheet is open closes it at once', () => {
+  const s = sheet();
+  s.media.calm = true;
+  s.handle.close();
+  assert.equal(s.part('sheet'), undefined);
+  assert.equal(s.part('sheet-scrim'), undefined);
+  assert.deepEqual(s.closed, [true]);
+});
+
 /* ---------- swap and glide ---------- */
 test('swap fades and rises in 420 ms', () => {
   const p = load(), d = p.el('div');
@@ -208,11 +316,13 @@ test('swiping a row left shows Later, and pressing Later sets it aside', () => {
 });
 test('a swipe that turns vertical lets the page scroll', () => {
   const p = swiping();
-  const moved = p.drag(p.row, -10, 40);
+  p.doc.fire('pointerdown', p.row, { clientX: 200, clientY: 100 });
+  p.doc.fire('pointermove', p.row, { clientX: 190, clientY: 140 });
+  p.doc.fire('pointermove', p.row, { clientX: 60, clientY: 140 }); // the same finger, sideways after all
+  p.doc.fire('pointerup', p.row, { clientX: 60, clientY: 140 });
   assert.equal(p.row.style.transform, undefined);
   assert.equal(p.row.captured, undefined);
   assert.equal(p.app.captured, undefined);
-  assert.ok(!moved.prevented);
   p.press(p.answer);
   assert.equal(p.pressed(), 1, 'even the click that ends it is not swallowed');
 });
@@ -246,6 +356,67 @@ test('no swipes on a computer', () => {
   p.drag(p.row, -80); p.drag(p.inPage, 300, 0, 10);
   assert.equal(p.row.style.transform, undefined);
   assert.deepEqual(p.calls, []);
+});
+
+test('a second finger leaves a swipe and an edge drag alone', () => {
+  const other = { pointerId: 2, isPrimary: false };
+  for (const [target, x, end] of [['row', 200, -60], ['inPage', 10, 150]]) {
+    const p = swiping(), el = target === 'row' ? p.row : p.page;
+    p.doc.fire('pointerdown', p[target], { clientX: x, clientY: 100 });
+    p.doc.fire('pointermove', p[target], { clientX: x + end, clientY: 100, timeStamp: 1000 });
+    const held = el.style.transform;
+    p.doc.fire('pointerdown', p[target], { clientX: 5, clientY: 100, ...other });
+    p.doc.fire('pointermove', p[target], { clientX: 300, clientY: 100, ...other });
+    p.doc.fire('pointerup', p[target], { clientX: 300, clientY: 100, ...other });
+    assert.equal(el.style.transform, held);
+    p.doc.fire('pointerup', p[target], { clientX: x + end, clientY: 100, timeStamp: 1000 });
+    assert.equal(el.style.transform, target === 'row' ? 'translateX(-88px)' : '');
+    assert.deepEqual(p.calls, target === 'row' ? [] : ['back']);
+  }
+});
+test('a cancelled swipe puts the row or page back and does nothing', () => {
+  const p = swiping();
+  for (const [t, x, dx] of [[p.row, 200, -80], [p.inPage, 10, 300]]) {
+    p.doc.fire('pointerdown', t, { clientX: x, clientY: 100 });
+    p.doc.fire('pointermove', t, { clientX: x + dx, clientY: 100 });
+    p.doc.fire('pointercancel', t, { clientX: x + dx, clientY: 100 });
+  }
+  assert.equal(p.row.style.transform, '');
+  assert.equal(p.page.style.transform, '');
+  assert.deepEqual(p.calls, []);
+});
+test('a redraw keeps the Later row open, found by its key', () => {
+  const p = swiping();
+  p.drag(p.row, -60);
+  p.row.remove();
+  const row = p.el('div', p.app, { 'data-swipe': 's1' });
+  p.redrawn();
+  assert.equal(row.style.transform, 'translateX(-88px)');
+  assert.ok(p.tap(row).prevented, 'and a tap still only closes it');
+  assert.equal(row.style.transform, '');
+  p.redrawn();
+  assert.equal(row.style.transform, '', 'a closed row stays closed');
+});
+test('a row redrawn in the middle of its swipe ends up open', () => {
+  const p = swiping();
+  p.doc.fire('pointerdown', p.row, { clientX: 200, clientY: 100 });
+  p.doc.fire('pointermove', p.row, { clientX: 130, clientY: 100 });
+  p.row.remove();
+  const row = p.el('div', p.app, { 'data-swipe': 's1' });
+  p.redrawn();
+  p.doc.fire('pointerup', p.app, { clientX: 130, clientY: 100 });
+  assert.equal(row.style.transform, 'translateX(-88px)');
+});
+test('a press elsewhere closes the open row', () => {
+  const p = swiping(), outside = p.el('div');
+  for (const t of [p.inPage, outside]) {
+    p.drag(p.row, -60);
+    p.doc.fire('pointerdown', p.later, { clientX: 300, clientY: 100 });
+    assert.equal(p.row.style.transform, 'translateX(-88px)', 'not a press on Later');
+    p.doc.fire('pointerdown', t, { clientX: 200, clientY: 300 });
+    assert.equal(p.row.style.transform, '');
+    p.doc.fire('pointerup', t, { clientX: 200, clientY: 300 });
+  }
 });
 
 /* ---------- Reduce Motion ---------- */

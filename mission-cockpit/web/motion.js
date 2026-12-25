@@ -3,6 +3,11 @@
  * No CSS is assumed for the movement itself. The page's stylesheet lays the parts out:
  *   .sheet-scrim, .sheet, .sheet-grab   fixed layers; the grab handle is where a pull starts (at least 44 px high)
  *   [data-swipe], [data-back]           need `touch-action: pan-y`, so up and down still scrolls
+ *
+ * CockpitMotion:
+ *   swap(el)                                    glide(container, redraw)                    calm() -> boolean
+ *   sheet(content, opener, { guard, onClose })  -> { close() } | null                       sheetOpen() -> boolean
+ *   swipes(app, { back, later })
  */
 (function () {
   'use strict';
@@ -10,6 +15,7 @@
   var MOVE = 'cubic-bezier(0.32, 0.72, 0, 1)', REVEAL = 88, PULL = 110, EDGE = 40, FLICK = 0.5;
   var FOCUSABLE = 'a[href],button,input,select,textarea,[tabindex]';
   var current = null; // the open sheet
+  var leaving = null; // finishes off the sheet still fading out
 
   function calm() { return matchMedia('(prefers-reduced-motion: reduce)').matches; }
   function wide() { return matchMedia('(min-width: 1050px)').matches; }
@@ -33,14 +39,20 @@
   }
 
   /*
-   * content in a modal sheet (a centred dialog from 1050 px). Focus goes in, stays in, and returns to opener.
-   * guard, optional: called when the person tries to leave (Escape, a press outside, a pull down). Return false
-   * to stay open; ask here when an answer is half typed, e.g.
+   * content in a modal sheet (a centred dialog from 1050 px). Focus goes in and stays in, the rest of the
+   * page is inert, and focus returns to opener: an element, or a function returning one, asked at close.
+   * guard, optional: called when the person tries to leave (Escape, a press outside, a pull down) and before
+   * another sheet takes this one's place. Return false to stay open; the other sheet() then returns null.
+   * Ask here when an answer is half typed, e.g.
    *   function () { return !box.value.trim() || confirm('Close without sending?'); }
    * close() does not call it: that is the page's own decision, after sending for one.
+   * onClose, optional: called once however the sheet closes, when it has faded out (at once if calm, or if
+   * another sheet opens first). content is still in the document: move it back here.
    */
-  function sheet(content, opener, guard) {
-    if (current) current.close(); // one at a time
+  function sheet(content, opener, opts) {
+    var guard = opts && opts.guard, onClose = opts && opts.onClose;
+    if (current && !current.dismiss()) return null; // one at a time
+    if (leaving) leaving(); // before content is taken: it may be the same node
     var scrim = document.createElement('div'), box = document.createElement('div'), grab = document.createElement('div');
     var big = wide(), ms = big ? 420 : 500, from = null, y = 0, open = true;
     // translate and scale, not transform: the stylesheet stays free to centre the dialog with one.
@@ -63,9 +75,13 @@
         return !e.disabled && e.getAttribute('tabindex') !== '-1' && !e.closest('[hidden]');
       });
     }
+    function focusOpener() {
+      var el = typeof opener === 'function' ? opener() : opener;
+      if (el && el.isConnected) el.focus({ preventScroll: true });
+    }
     function enter() { (stops()[0] || box).focus({ preventScroll: true }); }
     function key(e) {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismiss(); }
+      if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); dismiss(); }
       if (e.key !== 'Tab') return;
       var list = stops(), end = e.shiftKey ? list[0] : list[list.length - 1], at = document.activeElement;
       if (at !== end && at !== box && box.contains(at)) return;
@@ -76,21 +92,40 @@
     function close() {
       if (!open) return;
       open = false;
-      current = null;
+      current = from = null;
       document.removeEventListener('keydown', key, true);
       document.removeEventListener('focusin', inside);
+      made.forEach(function (e) { e.removeAttribute('inert'); });
+      // so that Enter cannot act on a sheet that is fading, even with no opener to go back to
+      if (box.contains(document.activeElement)) document.activeElement.blur();
+      box.setAttribute('inert', '');
       scrim.style.pointerEvents = box.style.pointerEvents = 'none';
+      focusOpener();
+      var done = leaving = function () {
+        if (leaving !== done) return;
+        leaving = null;
+        if (onClose) onClose();
+        box.remove();
+        scrim.remove();
+        if (document.activeElement === document.body) focusOpener(); // onClose may have redrawn it
+      };
       var at = box.style.translate;
       var out = move(box, [at ? { translate: at } : here, away], ms);
-      var fade = move(scrim, [{ opacity: 1 }, { opacity: 0 }], ms);
+      if (!out) return done();
+      move(scrim, [{ opacity: 1 }, { opacity: 0 }], ms);
       // held at the end, or the sheet flashes back for a frame before it is removed
-      if (out) { box.style.translate = away.translate || ''; box.style.opacity = away.opacity === 0 ? '0' : ''; scrim.style.opacity = '0'; out.onfinish = function () { box.remove(); }; } else box.remove();
-      if (fade) fade.onfinish = function () { scrim.remove(); }; else scrim.remove();
-      if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+      box.style.translate = away.translate || '';
+      box.style.opacity = away.opacity === 0 ? '0' : '';
+      scrim.style.opacity = '0';
+      out.onfinish = out.oncancel = done;
     }
-    function dismiss() { if (!guard || guard() !== false) close(); }
+    function dismiss() {
+      if (guard && guard() === false) return false;
+      close();
+      return true;
+    }
     function release(e) {
-      if (!from) return;
+      if (!from || e.pointerId !== from.id) return;
       var pulled = e.type === 'pointerup' && (y >= PULL || y / (e.timeStamp - from.t + 1) > FLICK);
       from = null;
       if (pulled) dismiss();
@@ -99,13 +134,17 @@
         box.style.translate = '';
         if (at) move(box, [{ translate: at }, { translate: '0 0' }], ms);
       }
-      y = 0;
     }
 
     scrim.addEventListener('click', dismiss);
-    grab.addEventListener('pointerdown', function (e) { from = { y: e.clientY, t: e.timeStamp }; if (grab.setPointerCapture) grab.setPointerCapture(e.pointerId); });
+    grab.addEventListener('pointerdown', function (e) {
+      if (from || e.button > 0 || !e.isPrimary) return;
+      from = { id: e.pointerId, y: e.clientY, t: e.timeStamp };
+      y = 0;
+      if (grab.setPointerCapture) grab.setPointerCapture(e.pointerId);
+    });
     grab.addEventListener('pointermove', function (e) {
-      if (!from) return;
+      if (!from || e.pointerId !== from.id) return;
       y = e.clientY - from.y;
       box.style.translate = '0 ' + (y > 0 ? y : y / 6) + 'px';
     });
@@ -116,31 +155,55 @@
     move(box, [away, here], ms);
     move(scrim, [{ opacity: 0 }, { opacity: 1 }], ms);
     enter();
-    return (current = { close: close });
+    var made = Array.prototype.filter.call(document.body.children, function (e) {
+      return e !== box && e !== scrim && e.getAttribute('inert') === null;
+    });
+    made.forEach(function (e) { e.setAttribute('inert', ''); });
+    current = { close: close, dismiss: dismiss };
+    return { close: close };
   }
 
   /*
    * Phone gestures on app, below 1050 px.
    * A [data-back] page dragged from the left edge calls back().
    * A [data-swipe="key"] row dragged left stays open over its Later button; a press on [data-later="key"]
-   * calls later(key) at any width.
+   * calls later(key) at any width. The open row is known by its key, so it stays open through a redraw;
+   * a press anywhere else closes it.
    */
   function swipes(app, on) {
-    var g = null, shown = null, dragged = false;
+    var g = null, shown = null, dragged = false; // shown: the key of the row left open
 
     function settle(el, x) {
       el.style.transition = calm() ? 'none' : 'transform 500ms ' + MOVE;
       el.style.transform = x ? 'translateX(' + x + 'px)' : '';
     }
-    function shut() { if (shown) settle(shown, 0); shown = null; }
+    function keyOf(row) { return row && row.getAttribute('data-swipe'); }
+    function openRow() {
+      return shown === null ? null : Array.prototype.filter.call(app.querySelectorAll('[data-swipe]'), function (r) { return keyOf(r) === shown; })[0];
+    }
+    function shut() {
+      var row = openRow();
+      shown = null;
+      if (row) settle(row, 0);
+    }
+    // A redrawn row arrives closed: open it again before it is painted.
+    if (window.MutationObserver) new MutationObserver(function () {
+      var row = openRow();
+      if (row && !row.style.transform) { row.style.transition = 'none'; row.style.transform = 'translateX(' + -REVEAL + 'px)'; }
+    }).observe(app, { childList: true, subtree: true });
 
+    document.addEventListener('pointerdown', function (e) {
+      if (shown === null || (g && g.on) || e.target.closest('[data-later]') || keyOf(e.target.closest('[data-swipe]')) === shown) return;
+      shut();
+    }, true);
     app.addEventListener('pointerdown', function (e) {
+      if (g && (g.on || !e.isPrimary)) return; // another finger
       dragged = false;
       g = null;
       if (e.button > 0 || wide()) return;
       var page = e.target.closest('[data-back]'), row = e.target.closest('[data-swipe]');
       if (page && e.clientX - app.getBoundingClientRect().left < EDGE) g = { el: page, back: true };
-      else if (row) g = { el: row, start: row === shown ? -REVEAL : 0 };
+      else if (row) g = { el: row, start: keyOf(row) === shown ? -REVEAL : 0 };
       else return;
       g.id = e.pointerId; g.x = e.clientX; g.y = e.clientY; g.t = e.timeStamp;
     });
@@ -151,7 +214,7 @@
         if (Math.abs(x) < 6 && Math.abs(y) < 6) return;
         if (Math.abs(y) > Math.abs(x)) { g = null; return; } // a scroll, not a swipe
         g.on = dragged = true;
-        if (shown && shown !== g.el) shut();
+        if (shown !== keyOf(g.el)) shut();
         if (app.setPointerCapture) app.setPointerCapture(e.pointerId);
       }
       if (g.back) x = Math.max(0, x);
@@ -170,8 +233,8 @@
       if (!k.on) return;
       if (!k.back) {
         var keep = done && k.at < -REVEAL / 2;
-        settle(k.el, keep ? -REVEAL : 0);
-        shown = keep ? k.el : null;
+        shown = keep ? keyOf(k.el) : null;
+        settle(openRow() || k.el, keep ? -REVEAL : 0); // openRow: redrawn while the finger was on it
         return;
       }
       var go = done && (x > k.el.getBoundingClientRect().width * 0.35 || x / (e.timeStamp - k.t + 1) > FLICK);
@@ -188,7 +251,7 @@
     app.addEventListener('click', function (e) {
       var swiped = dragged && e.detail !== 0;
       dragged = false;
-      if (swiped || (shown && shown.contains(e.target) && !e.target.closest('[data-later]'))) {
+      if (swiped || (shown !== null && keyOf(e.target.closest('[data-swipe]')) === shown && !e.target.closest('[data-later]'))) {
         e.preventDefault();
         e.stopPropagation();
         if (!swiped) shut();
@@ -201,5 +264,5 @@
     }, true);
   }
 
-  window.CockpitMotion = { swap: swap, glide: glide, sheet: sheet, swipes: swipes, calm: calm };
+  window.CockpitMotion = { swap: swap, glide: glide, sheet: sheet, sheetOpen: function () { return !!current; }, swipes: swipes, calm: calm };
 })();

@@ -32,7 +32,8 @@ self.addEventListener('notificationclick', e => {
   e.waitUntil(open(own(e.notification.data)));
 });
 async function open(url) {
-  const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const pages = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+    .filter(c => !/[?&]demo\b/.test(new URL(c.url).search)); // the demo listens to nothing
   const there = pages.find(c => new URL(c.url).pathname === url), page = there || pages[0];
   if (page) {
     try {

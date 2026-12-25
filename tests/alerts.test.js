@@ -120,7 +120,7 @@ test('the panel says what is sent before Turn on, and asks for permission only f
   const b = browser(), p = await open(b);
   await bell(p);
   assert.match(words(p), /project's name.*question or a plan.*session's address.*Never the question's text[\s\S]*Turn on/);
-  assert.match(words(p), /can see your device's address, the time, the size and your computer's IP address, not what it says/);
+  assert.match(words(p), /can see that it comes from Mission Cockpit, your device's address, the time, the size and your computer's IP address, not what it says/);
   assert.deepEqual([b.asked, b.log], [0, []]);
   button(p, 'Turn on phone alerts').focus(); await click(p, 'Turn on phone alerts');
   assert.deepEqual(b.log.slice(0, 2), ['asked', 'register /sw.js /'], 'the permission is asked inside the click');
@@ -406,6 +406,17 @@ test('a tapped alert arms the card it opens or uncovers: a press already on its 
   b.on.message({ data: { type: 'open', url: '/s/abc' } }); await settle(p);
   assert.ok(main(), 'it waits again, though the page did not change');
   p.advance(5000); await settle(p); assert.equal(main(), null);
+});
+
+test('an alert tapped while the page is still connecting opens once it has, and its card waits for a new press', async () => {
+  const b = browser(), p = await open(b, { health: false, cards: [card('other')] }), n = p.streams.length;
+  for (const url of ['/s/other', '//evil.example', '/api/push']) b.on.message({ data: { type: 'open', url } });
+  await settle(p); assert.equal(p.streams.length, n, 'not connected yet');
+  p.up(); p.advance(5000); await settle(p);
+  assert.equal(p.win.location.pathname, '/s/other');
+  assert.match(p.stream.url, /^\/api\/s\/other\/stream/);
+  p.stream.init(); await settle(p);
+  assert.ok(p.$('reply-slot').querySelector('.rp-card').querySelector('[aria-disabled="true"]'));
 });
 
 test('a worker that never gets ready: said after 10 seconds, with a way to try again', async () => {

@@ -81,6 +81,15 @@ test('a tap focuses an open cockpit window: the one on that session, else any, w
   assert.deepEqual(stuck.opened, [ORIGIN + '/s/abc']);
 });
 
+test('a tap passes over a demo window, which listens to nothing', async () => {
+  const demos = [page('/?demo'), page('/?a=1&demo#/')], real = page('/s/x');
+  const w = worker([...demos, real]); await w.tap('/');
+  assert.deepEqual([real.got.length, w.opened.length], [1, 0]);
+  const alone = worker(demos); await alone.tap('/s/abc');
+  assert.deepEqual(alone.opened, [ORIGIN + '/s/abc']);
+  assert.deepEqual(demos.map(d => [d.focused, d.got.length]), [[0, 0], [0, 0]]);
+});
+
 test('the worker has no fetch handler and caches nothing', () => {
   assert.deepEqual(Object.keys(worker().on).sort(), ['activate', 'install', 'notificationclick', 'push']);
   assert.doesNotMatch(CODE, /\bcaches\b\s*\.|indexedDB|importScripts|fetch\(/);

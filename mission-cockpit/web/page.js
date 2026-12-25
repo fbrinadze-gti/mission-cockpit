@@ -854,19 +854,23 @@ CockpitAlerts.init({
   pageKey: function () { return noKeyShown ? null : key; },
   desktop: { on: notifyOn, set: function (on) { localStorage.setItem('cockpit-notify', on ? '1' : '0'); dirty = true; } }
 });
-// The bell and the worker behind phone alerts (sw.js), once the server has said it is a cockpit.
+// The bell, once the server has said it is a cockpit.
 function fromServer() {
   if (served) return;
   served = true; showBell();
+  clearShown();
+}
+// A tapped alert: the worker brings this page to the front, and the page goes there itself, so an unsent answer is asked about.
+function hearTaps() {
   var sw = navigator.serviceWorker;
   if (!sw) return;
-  // A tapped alert: the worker brings this page to the front, and the page goes there itself, so an unsent answer is asked about.
   sw.addEventListener('message', function (e) {
     var d = e.data;
-    if (d && d.type === 'open' && /^\/(s\/[^/\\?#]+)?$/.test(d.url) && key && !noKeyShown) closeDialogs(isShown(idOf(d.url)), function () { visit(d.url); CockpitReply.arm(); }); // a card that comes into view waits for a new press
+    if (!d || d.type !== 'open' || !/^\/(s\/[^/\\?#]+)?$/.test(d.url) || !key || noKeyShown) return;
+    if (!visits) return history.replaceState({ i: at }, '', d.url); // not connected yet: connect() opens the address, and a new card arms itself
+    closeDialogs(isShown(idOf(d.url)), function () { visit(d.url); CockpitReply.arm(); }); // a card that comes into view waits for a new press
   });
   if (sw.startMessages) sw.startMessages();
-  clearShown();
 }
 // Nothing open may cover what comes next. A dialog reports its close a moment later, and may move the focus then: wait for that.
 // stay: the page is there already, so only the Alerts panel goes, and what is typed in another dialog is kept.
@@ -1426,6 +1430,7 @@ function boot() {
   key = pageKey();
   at = history.state && history.state.i || 0;
   history.replaceState({ i: at }, '', location.pathname + location.search + location.hash);
+  if (key) hearTaps();
   connect();
 }
 // One try at the server. With a key this is a real cockpit that is away (asleep, a slow link): never the demo.

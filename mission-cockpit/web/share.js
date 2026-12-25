@@ -67,11 +67,15 @@
     return ms < 59500 ? Math.round(ms / 1000) + ' sec' : h ? h + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : m + ' min';
   }
   function count(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+  // A name as people see it: one line, nothing invisible.
+  function clean(name) {
+    var text = Core.segments(name).filter(function (x) { return !x.hidden; }).map(function (x) { return x.text; }).join('');
+    return text.replace(/[\p{Cs}\uFFFE\uFFFF]/gu, '').replace(/\s+/g, ' ').trim();
+  }
   // The mission's name on one line beside the dial.
   // ponytail: widths are guessed per letter, on the wide side, so it works without a canvas.
   function fitName(name) {
-    var text = Core.segments(name).filter(function (x) { return !x.hidden; }).map(function (x) { return x.text; }).join('');
-    var left = 560, out = '', all = Array.from(text.replace(/[\p{Cs}\uFFFE\uFFFF]/gu, '').replace(/\s+/g, ' ').trim());
+    var left = 560, out = '', all = Array.from(clean(name));
     for (var i = 0; i < all.length; i++) {
       var c = all[i];
       left -= c.codePointAt(0) >= 0x1100 ? 32 : /[mwMW@%]/.test(c) ? 28 : /[A-Z]/.test(c) ? 21 : /[iljtf.,:;' ]/.test(c) ? 10 : 18;
@@ -84,7 +88,8 @@
   function svg(m, opts) {
     var name = fitName(opts && opts.name), y = name ? 0 : 16, time = took(m.ms), n = m.rings.length;
     // Few rings are drawn wider, so one agent's mission fills the dial too.
-    var W = n === 1 ? 54 : n === 2 ? 42 : Math.min(30, 190 / n - 5), agents = m.agents ? count(m.agents, 'agent') + ', ' : '';
+    var W = n === 1 ? 54 : n === 2 ? 42 : Math.min(30, 190 / n - 5), agents = m.agents ? count(m.agents, 'agent') : '', answers = m.answers ? count(m.answers, 'answer') + ' from me' : '';
+    if (agents && answers) agents += ', ';
     var dial = m.rings.map(function (ring, i) {
       var R = OUTER - W / 2 - i * (W + 6), C = 2 * Math.PI * R;
       return '<circle r="' + R.toFixed(2) + '" fill="none" stroke="#1c1c1e" stroke-width="' + W + '"/>' + spread(ring, C).map(function (s, j) {
@@ -95,13 +100,13 @@
         return '<path class="arc" d="M' + (R - (W - len) / 2).toFixed(2) + ' 0H' + (R + (W - len) / 2 + .01).toFixed(2) + draw + '" stroke-width="' + len.toFixed(2) + '" transform="rotate(' + ((s[0] + s[1]) / 2 / C * 360).toFixed(3) + ')"/>';
       }).join('');
     }).join('');
-    var said = time + ', ' + count(m.tasks, 'task') + ' finished, ' + agents + count(m.answers, 'answer') + ' from me';
+    var said = time + ', ' + count(m.tasks, 'task') + ' finished' + (agents || answers ? ', ' + agents + answers : '');
     return '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="' + Core.esc((name ? name + ': ' : '') + said) + '">' +
       '<rect width="1200" height="630" fill="#000"/><g transform="translate(860 315) rotate(-90)">' + dial + '</g>' +
       '<g class="words" fill="#fff" font-family="' + FONT + '">' + (name ? '<text x="68" y="100" font-size="30" font-weight="600">' + Core.esc(name) + '</text>' : '') +
       '<text x="64" y="' + (236 + y) + '" font-size="' + (time.length > 10 ? 72 : time.length > 8 ? 84 : 104) + '" font-weight="700" letter-spacing="-4">' + time + '</text>' +
       '<text x="68" y="' + (296 + y) + '" font-size="38" font-weight="600">' + count(m.tasks, 'task') + ' finished</text>' +
-      '<text x="68" y="' + (344 + y) + '" font-size="28" fill="#a1a1a8">' + agents + '<tspan fill="#ffb340">' + count(m.answers, 'answer') + ' from me</tspan></text>' +
+      (agents || answers ? '<text x="68" y="' + (344 + y) + '" font-size="28" fill="#a1a1a8">' + agents + (answers && '<tspan fill="#ffb340">' + answers + '</tspan>') + '</text>' : '') +
       '<text x="68" y="542" font-size="26" font-weight="700">Mission Cockpit</text><text x="68" y="580" font-size="24" fill="#a1a1a8">' + REPO + '</text></g></svg>';
   }
 
@@ -123,10 +128,12 @@
       var img = new Image();
       img.onerror = no;
       img.onload = function () {
-        var c = document.createElement('canvas');
-        c.width = 1200; c.height = 630;
-        c.getContext('2d').drawImage(img, 0, 0, 1200, 630);
-        c.toBlob(function (b) { if (b) resolve(b); else no(); }, 'image/png');
+        try {
+          var c = document.createElement('canvas');
+          c.width = 1200; c.height = 630;
+          c.getContext('2d').drawImage(img, 0, 0, 1200, 630);
+          c.toBlob(function (b) { if (b) resolve(b); else no(); }, 'image/png');
+        } catch (e) { no(); }
       };
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
     });
@@ -145,12 +152,19 @@
     return e;
   }
 
+  // Share may be folded away or gone by now: then the first of the page's own controls that takes the focus.
+  function refocus(opener) {
+    [opener, document.getElementById('menu-btn'), document.getElementById('theme-btn')].some(function (e) { if (e) e.focus(); return e && document.activeElement === e; });
+  }
+
   // The dialog behind Share. The picture in it is the one that is copied or saved.
   function open(m, name, opener) {
-    var shown, pic = make('div', 'share-pic'), tick = document.createElement('input'), label = make('label', '', [tick]), said = make('p', 'share-said');
+    var shown, pic = make('div', 'share-pic'), tick = document.createElement('input'), label = make('label', '', [tick]), field = document.createElement('input'), said = make('p', 'share-said');
     var copy = button('Copy image', ' share-go', function () {
       // The promise goes in unsettled: Safari allows the clipboard only inside the click itself.
-      navigator.clipboard.write([new ClipboardItem({ 'image/png': png(shown) })]).then(function () { said.textContent = 'Image copied'; }, function () { said.textContent = 'The image could not be copied. Use Save image.'; });
+      var made = png(shown);
+      made.catch(function () {}); // a ClipboardItem that refuses a promise never looks at it; the message below covers both
+      new Promise(function (done) { done(navigator.clipboard.write([new ClipboardItem({ 'image/png': made })])); }).then(function () { said.textContent = 'Image copied'; }, function () { said.textContent = 'The image could not be copied. Use Save image.'; });
     });
     var save = button('Save image', '', function () {
       png(shown).then(function (blob) {
@@ -161,34 +175,50 @@
         said.textContent = 'Image saved';
       }).catch(function (e) { said.textContent = e.message; });
     });
-    var d = make('dialog', 'share', [pic, label, make('div', 'share-act', [copy, save, button('Close', '', function () { d.close(); })]), said]);
-    function show() { shown = svg(m, { name: tick.checked ? name : '' }); pic.innerHTML = shown; }
+    var naming = make('label', '', [document.createTextNode('Name on the picture'), field]);
+    var d = make('dialog', 'share', [pic, label, naming, make('div', 'share-act', [copy, save, button('Close', '', function () { d.close(); })]), said]);
+    function show() { naming.hidden = !tick.checked; shown = svg(m, { name: tick.checked ? field.value : '' }); pic.innerHTML = shown; }
     copy.hidden = typeof ClipboardItem === 'undefined' || !navigator.clipboard || !navigator.clipboard.write;
     tick.type = 'checkbox'; tick.checked = false;
     tick.addEventListener('change', show);
+    field.type = 'text'; field.value = clean(name); // the first words of a prompt: theirs to shorten or change
+    field.addEventListener('input', show);
     label.appendChild(document.createTextNode("Add the mission's name"));
     said.setAttribute('role', 'status');
     d.setAttribute('aria-label', 'Share this mission');
-    d.addEventListener('close', function () { d.remove(); if (opener) opener.focus(); });
+    d.addEventListener('close', function () { d.remove(); refocus(opener); });
     show();
     document.body.appendChild(d);
     d.showModal();
   }
 
   // The moment itself: a card in the corner that never takes the focus or blocks the page.
+  var moment = null; // {box, pic, opener} while it is there
   function finish(m, name, opener) {
-    var old = document.querySelector('.share-moment'), pic = make('div', 'share-pic');
-    if (old) old.remove();
-    function close() { var had = box.contains(document.activeElement); box.remove(); if (had && opener) opener.focus(); }
-    var box = make('section', 'share-moment', [pic, make('div', 'share-act', [
-      button('Share', ' share-go', function () { close(); open(m, name, opener); }), button('Close', '', close)])]);
-    box.setAttribute('role', 'status');
+    dismiss();
+    var pic = make('div', 'share-pic'), box = make('section', 'share-moment', [pic, make('div', 'share-act', [
+      button('Share', ' share-go', function () { dismiss(); open(m, name, opener); }), button('Close', '', dismiss)])]);
     box.setAttribute('aria-label', 'Mission finished');
     pic.innerHTML = svg(m, {});
     document.body.appendChild(box);
-    if (!document.hidden) return play(pic);
-    document.addEventListener('visibilitychange', function () { play(pic); }, { once: true }); // drawn when somebody can see it
+    moment = { box: box, pic: pic, opener: opener };
+    if (document.hidden) document.addEventListener('visibilitychange', seen); else play(pic); // drawn when somebody can see it
+  }
+  function seen() { document.removeEventListener('visibilitychange', seen); play(moment.pic); }
+  function dismiss() {
+    if (!moment) return;
+    var was = moment, had = was.box.contains(document.activeElement);
+    moment = null;
+    document.removeEventListener('visibilitychange', seen);
+    was.box.remove();
+    if (had) refocus(was.opener);
+  }
+  // Another session is on screen: nothing of this one's picture stays.
+  function clear() {
+    dismiss();
+    var d = document.querySelector('dialog.share');
+    if (d) d.remove();
   }
 
-  return { model: model, spread: spread, svg: svg, play: play, png: png, open: open, finish: finish };
+  return { model: model, spread: spread, svg: svg, play: play, png: png, open: open, finish: finish, dismiss: dismiss, clear: clear };
 });

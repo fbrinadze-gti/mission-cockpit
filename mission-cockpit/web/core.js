@@ -719,7 +719,7 @@
         if (ev.ok === false) pushMark(st, t, 'err', failText, null, who);
         loopTrack(st, t, ev, who);
         // These two succeed only once the user has answered, on the page or in the terminal.
-        if (ev.ok !== false && (ev.name === 'AskUserQuestion' || ev.name === 'ExitPlanMode')) answered(st, t, ev, who);
+        if (ev.ok !== false && !ev.unanswered && (ev.name === 'AskUserQuestion' || ev.name === 'ExitPlanMode')) answered(st, t, ev.agent || null);
         break;
       }
       case 'findings': {
@@ -743,7 +743,8 @@
       }
       case 'plan': {
         st.plan = { version: ev.version, decision: ev.decision, t: t };
-        if (ev.decision === 'sentback') answered(st, t, ev, who);
+        // The event names nobody: whoever is waiting on a plan asked. Before the wait is cleared, below.
+        if (ev.decision === 'sentback') answered(st, t, st.waiting && asks(st) === 'plan' ? st.waiting.agent : undefined);
         // A denied call never settles, so a plan sent back would otherwise wait for good.
         if (ev.decision === 'sentback' && st.waiting && asks(st) === 'plan' && t >= st.waiting.t) { st.waiting = null; st.meta.status = 'active'; }
         pushLog(st, t, ev.decision === 'shown' ? 'main' : 'user', 'sys', PLAN_DECISIONS[ev.decision] + ev.version);
@@ -842,9 +843,9 @@
     });
     return best ? best.key : soleTask(st.agents[who]);
   }
-  // The task is the asker's at that moment, null when it was on none.
-  function answered(st, t, ev, who) {
-    var k = ev.agent && !agentKeyFor(st, ev.agent) ? null : storyTask(st, who) || null;
+  // agent: the asker's id, null for main, undefined when unknown. The task is the asker's at that moment, null when it was on none.
+  function answered(st, t, agent) {
+    var who = agent === null ? 'main' : agentKeyFor(st, agent), k = who && storyTask(st, who) || null;
     st.answers.push({ t: t, task: k, mission: k ? st.tasks[k].mission : st.mission });
   }
   function soleTask(ag) { return ag && ag.tasks.length === 1 ? ag.tasks[0] : null; }
@@ -949,8 +950,9 @@
     if (st.mission === 1) i = 0;
     else while (i >= 0 && st.story[i].kind !== 'prompt') { if (st.story[i].kind === 'mission') return; i--; }
     if (i < 0) return;
+    var from = st.mission === 1 ? 0 : st.story[i].t;
     st.story.slice(i).forEach(function (it) { if (!it.task) it.mission = st.mission; });
-    st.answers.forEach(function (a) { if (!a.task && a.t >= st.story[i].t) a.mission = st.mission; });
+    st.answers.forEach(function (a) { if (!a.task && a.t >= from) a.mission = st.mission; });
   }
 
   // Tasks this event started or finished, finished ones first.

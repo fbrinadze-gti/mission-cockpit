@@ -34,7 +34,7 @@ test('one task, even one that took no time, still draws a ring', () => {
   assert.deepEqual(model([file(1), go(1, 0), fin(1, 24)]).rings, [[{ from: 0, to: 1, answered: false }]]);
   assert.deepEqual(model([file(1), fin(1, 0)]).rings, [[{ from: 0, to: 1, answered: false }]]);
   const s = Share.svg(model([file(1), go(1, 0), fin(1, 24)]), {});
-  assert.match(s, /24 min/); assert.match(s, /1 task finished/); assert.doesNotMatch(s, /agent/); assert.match(s, /0 answers from me/);
+  assert.match(s, /24 min/); assert.match(s, /1 task finished/); assert.doesNotMatch(s, /agent|answer|fill="#a1a1a8"><|, </);
   assert.doesNotMatch(s, /NaN|undefined|Infinity/);
 });
 
@@ -61,7 +61,7 @@ test('an answer is a question answered, a plan approved or a plan sent back, onc
   const m = model([file(1), file(2), go(1, 0), asked(2), asked(3, { ok: false }),
     at(3, { kind: 'waiting', text: 'Claude needs your permission to use Bash' }), at(4, { kind: 'tool', name: 'Bash', summary: 'ls' }), fin(1, 5),
     at(5.5, { kind: 'tool', name: 'ExitPlanMode' }), at(5.5, { kind: 'plan', version: 2, decision: 'approved' }),
-    go(2, 6), at(7, { kind: 'plan', version: 1, decision: 'sentback' }), fin(2, 9)]);
+    go(2, 6), at(6.5, { kind: 'waiting', text: 'Claude wants you to review a plan' }), at(7, { kind: 'plan', version: 1, decision: 'sentback' }), fin(2, 9)]);
   assert.equal(m.answers, 3);
   assert.deepEqual(m.rings[0].map(s => s.answered), [true, true]);
   assert.match(Share.svg(m, {}), /3 answers from me/);
@@ -72,6 +72,25 @@ test('answers before the first task belong to the mission they led to, not to th
   assert.equal(model(ev, 1).answers, 1);
   assert.equal(model(ev, 2).answers, 2);
   assert.equal(model(ev.slice(0, 7), 1).answers, 1, 'the finished one does not grow while the next is discussed');
+});
+
+test('an event marked unanswered is not an answer', () => {
+  assert.equal(model([file(1), go(1, 0), asked(1, { unanswered: true }), asked(2), fin(1, 5)]).answers, 1);
+});
+
+test('the first mission takes every answer that came before it, however much happened in between', () => {
+  const ev = [asked(0)];
+  for (let i = 0; i < 500; i++) ev.push(at(i / 100, { kind: 'compact' }));
+  assert.equal(model(ev.concat(at(10, { kind: 'plan', version: 1, decision: 'sentback' }), file(1, 11), fin(1, 12))).answers, 2);
+  assert.equal(model([asked(0), file(1, 1), fin(1, 2)]).answers, 1);
+});
+
+test("a sub-agent's plan sent back is not marked on main's task", () => {
+  const plan = who => model([file(1), file(2), ...agent(1, 0), go(1, 0), go(2, 0, 'x1'), at(2, { kind: 'waiting', text: 'Claude wants you to review a plan', agent: who }),
+    at(3, { kind: 'plan', version: 1, decision: 'sentback' }), fin(1, 5), fin(2, 5, 'x1')]);
+  assert.deepEqual(plan('x1').rings.map(r => r[0].answered), [false, true]);
+  assert.deepEqual(plan(null).rings.map(r => r[0].answered), [true, false]);
+  assert.equal(plan('x1').answers, 1);
 });
 
 test('a long mission keeps every answer, past what the story and the log keep', () => {
@@ -132,6 +151,65 @@ test('the moment plays once when the last task finishes, and does not take the f
   assert.equal(moment(p), null); assert.equal(p.plays, plays, 'once');
 });
 
+test('the moment stays away while Claude waits, a card is open or something is unsent, and leaves when a wait or a mission starts', () => {
+  const ASK = at(8, { kind: 'waiting', text: 'Claude asked you a question', agent: 'zz' });
+  let p = page(); ev(p, ASK); ev(p, fin(2, 9));
+  assert.equal(moment(p), null); assert.equal(p.$('share-btn').hidden, false, 'the button stays');
+  for (const [name, v] of [['showing', { sid: 'abc', tool: 'AskUserQuestion', t: T0, el: null }], ['hasDraft', true]]) {
+    p = page(); const was = p.win.CockpitReply[name];
+    p.win.CockpitReply[name] = () => v; p.stream.emit('ev', fin(2, 9));
+    assert.equal(moment(p), null, name);
+    p.win.CockpitReply[name] = was;
+  }
+  p = page(); ev(p, fin(2, 9)); assert.ok(moment(p));
+  ev(p, ASK); assert.equal(moment(p), null);
+  p = page(); ev(p, fin(2, 9)); ev(p, file(3, 10)); assert.equal(moment(p), null);
+  p = page(); ev(p, fin(2, 9)); p.win.CockpitReply.hasDraft = () => true; p.tick(); assert.equal(moment(p), null, 'typing started');
+});
+
+test('deleting the last open task is not finishing; a reopened task of an earlier mission is', () => {
+  let p = page(); ev(p, at(9, { kind: 'task_update', id: '2', status: 'deleted' }));
+  assert.equal(moment(p), null); assert.equal(p.$('share-btn').hidden, false);
+  p = page({}, { events: [...DONE, fin(2, 9), file(3, 10), go(2, 11)] });
+  ev(p, fin(2, 20)); assert.match(moment(p).innerHTML, />20 min</);
+});
+
+test('a reconnect does not play the moment again', () => {
+  const p = page(); ev(p, fin(2, 9)); named(p, 'Close').click();
+  p.stream.emit('init', { events: [...DONE, fin(2, 9), go(2, 10)], opts: {} }); p.tick();
+  ev(p, fin(2, 11)); assert.equal(moment(p), null);
+});
+
+test('the demo counts only what the visitor answered, and a restart clears the picture', () => {
+  const p = page({}, { path: '/', search: '?demo', events: [] });
+  let shown = []; p.win.CockpitShare.finish = m => { shown.push(m); };
+  let cleared = 0; const clear = p.win.CockpitShare.clear; p.win.CockpitShare.clear = () => { cleared++; clear(); };
+  for (let i = 0; i < 300 && !shown.length; i++) p.advance(1000);
+  assert.equal(shown[0].answers, 0);
+  p.$('replay').onclick(); assert.equal(cleared, 1);
+  for (let i = 0; i < 300 && shown.length < 2; i++) p.advance(1000);
+  assert.equal(shown.length, 2, 'a restarted demo plays it again');
+});
+
+test('clear() takes away the moment, the dialog and the wait for a hidden tab', () => {
+  const p = page(); p.doc.hidden = true; ev(p, fin(2, 9)); p.$('share-btn').click();
+  p.win.CockpitShare.clear();
+  assert.equal(moment(p), null); assert.equal(p.doc.querySelector('dialog'), null);
+  p.doc.hidden = false; p.doc.on.visibilitychange.forEach(fn => fn()); assert.equal(p.plays, 0);
+});
+
+test('a replay of an unfinished mission offers no picture', () => {
+  const p = page({}, { events: [...DONE, fin(2, 9), go(2, 10)], search: '?replay' }), seen = [];
+  for (let i = 0; i < 30; i++) { p.advance(400); seen.push(p.$('share-btn').hidden); }
+  assert.ok(seen.every(Boolean));
+});
+
+test('the card is a labelled section and says so in the live region', () => {
+  const p = page(); ev(p, fin(2, 9));
+  assert.equal(moment(p).getAttribute('role'), null); assert.equal(moment(p).getAttribute('aria-label'), 'Mission finished');
+  p.advance(1500); assert.match(p.$('live').textContent, /mission is finished/i);
+});
+
 test('no moment for a mission already finished when opened, or in a replay', () => {
   const p = page({}, { events: [...DONE, fin(2, 9)] });
   assert.equal(moment(p), null); assert.equal(p.$('share-btn').hidden, false);
@@ -166,9 +244,42 @@ test('Copy image is there only where the browser can; the name is off until tick
   const tick = d.querySelector('input'); assert.equal(tick.checked, false);
   tick.checked = true; tick.emit('change');
   assert.match(d.querySelector('svg').outerHTML, /Secret prompt/);
+  const field = d.querySelectorAll('input')[1];
+  assert.equal(field.value, 'Secret prompt <b>&"');
+  field.value = 'My release'; field.emit('input');
+  assert.match(d.querySelector('svg').outerHTML, /My release/); assert.doesNotMatch(d.innerHTML.replace(/value="[^"]*"/g, ''), /Secret/);
+  tick.checked = false; tick.emit('change'); assert.doesNotMatch(d.querySelector('svg').outerHTML, /My release/); assert.equal(field.parentNode.hidden, true);
   p.doc.activeElement = tick;
   d.close(); // what Escape does to a dialog
   assert.equal(p.doc.querySelector('dialog'), null); assert.equal(p.doc.activeElement, btn);
   p.win.ClipboardItem = function () {}; p.win.navigator.clipboard = { write() {} };
   btn.click(); assert.equal(named(p, 'Copy image').hidden, false);
+  const again = p.doc.querySelector('dialog').querySelectorAll('input');
+  assert.equal(again[0].checked, false); assert.equal(again[1].value, 'Secret prompt <b>&"', 'nothing is remembered');
+});
+
+test('focus goes to a visible control when Share is folded away', () => {
+  const p = page({}, { events: [...DONE, fin(2, 9)] }), btn = p.$('share-btn');
+  btn.click(); btn.focus = () => {};
+  p.doc.querySelector('dialog').close();
+  assert.equal(p.doc.activeElement, p.$('menu-btn'));
+});
+
+test('a picture that cannot be made or copied says so', async () => {
+  const p = page({}, { events: [...DONE, fin(2, 9)] }), settle = () => new Promise(r => setImmediate(r));
+  p.win.navigator.clipboard = { write() {} };
+  p.win.ClipboardItem = function () { throw new TypeError('no promises here'); };
+  let how = null;
+  p.win.Image = function () { const i = this; Object.defineProperty(i, 'src', { set() { setImmediate(() => i.onload()); } }); };
+  p.$('share-btn').click();
+  const said = () => p.doc.querySelector('.share-said').textContent;
+  named(p, 'Copy image').click(); await settle(); await settle();
+  assert.equal(said(), 'The image could not be copied. Use Save image.');
+  const El = Object.getPrototypeOf(p.doc.createElement('canvas'));
+  for (how of [() => null, () => ({ drawImage() {} }), () => { throw new Error('x'); }]) {
+    El.getContext = how; El.toBlob = () => { throw new Error('tainted'); };
+    named(p, 'Save image').click(); await settle(); await settle(); await settle();
+    assert.equal(said(), 'The picture could not be made.');
+    p.doc.querySelector('.share-said').textContent = '';
+  }
 });

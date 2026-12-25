@@ -77,7 +77,8 @@ function renderTop() {
     $('waiting-age').textContent = 'For ' + dur(now() - (ask || st.waiting).t) + how;
   }
   else { w.style.display = 'none'; put($('waiting-text'), ''); }
-  $('share-btn').hidden = $('recap-btn').hidden = !curMission() || Core.missionState(st, curMission()) !== 'done';
+  $('recap-btn').hidden = !curMission() || Core.missionState(st, curMission()) !== 'done';
+  $('share-btn').hidden = $('recap-btn').hidden || Core.missionState(shareFrom(), curMission()) !== 'done';
   setFavicon(Core.iconState(st));
   renderNotify();
   document.title = (st.waiting ? '⚠ Waiting · ' : '') + 'Mission Cockpit';
@@ -806,7 +807,7 @@ var shownStatus = '';
 var wasPaired = null, wasAsked = null;
 setInterval(function () {
   if (hangarMode) return;
-  renderClock();
+  renderClock(); clearForYou();
   // Pairing and cards change with no event of the session's own.
   var p = CockpitReply.paired(), ask = CockpitReply.showing(), el = ask && ask.el;
   if (p !== wasPaired || el !== wasAsked) { if (p && !wasPaired && feedView === 'changes') loadChanges(); wasPaired = p; wasAsked = el; dirty = true; }
@@ -816,17 +817,26 @@ window.addEventListener('resize', function () { dirty = true; });
 // Live events only: the init replay applies history with Core.apply directly, so past
 // missions don't each fire a liftoff when the page loads.
 // Notify here too: requestAnimationFrame stops in a background tab, but stream events still arrive (#60).
-function feed(ev) { var m = st.mission, was = m && Core.missionState(st, m); Core.apply(st, ev); dirty = true; notifyNew(); if (st.mission > m) Launch.liftoff(st.mission); finishedNow(m, was); }
-// The last task of mission m just finished: it draws itself once (share.js). A replay shows its picture only when asked.
-var drawn = null;
-function finishedNow(m, was) {
-  var ms = st.missions[m - 1];
-  if (!ms || demo === 'replay' || was === 'done' || drawn === ms || Core.missionState(st, m) !== 'done') return;
-  drawn = ms;
-  CockpitShare.finish(CockpitShare.model(st, m), ms.label, $('share-btn'));
+function feed(ev) { var m = st.mission, was = statuses(); Core.apply(st, ev); dirty = true; notifyNew(); if (st.mission > m) { Launch.liftoff(st.mission); CockpitShare.dismiss(); } finishedNow(was); clearForYou(); }
+function statuses() { var s = {}; st.order.forEach(function (k) { s[k] = st.tasks[k].status; }); return s; }
+// The last task of a mission just finished: it draws itself once (share.js), unless something here needs you. A replay
+// shows its picture only when asked. was: each task's status before the event.
+var drawn = {}; // session id and mission number
+function finishedNow(was) {
+  if (demo === 'replay') return;
+  var k = st.order.filter(function (k) { return st.tasks[k].status === 'completed' && was[k] !== 'completed'; })[0], m = k && st.tasks[k].mission, id = sessionId + ':' + m;
+  if (!k || drawn[id] || Core.missionState(st, m) !== 'done') return;
+  drawn[id] = 1;
+  if (needsYou()) return;
+  CockpitShare.finish(CockpitShare.model(st, m), st.missions[m - 1].label, $('share-btn'));
+  setTimeout(function () { $('live').textContent = 'The mission is finished. You can share a picture of it.'; }, 1000); // after the task's own line
 }
+// The finish card never lies over a question or something being typed.
+function needsYou() { return !!(st.waiting || CockpitReply.showing() || unsent()); }
+function clearForYou() { if (needsYou()) CockpitShare.dismiss(); }
+function shareFrom() { return demo === 'replay' ? truth : st; } // a replay squeezes the time
 $('share-btn').addEventListener('click', function () {
-  var from = demo === 'replay' ? truth : st, m = curMission(), pic = CockpitShare.model(from, m); // a replay squeezes the time
+  var from = shareFrom(), m = curMission(), pic = CockpitShare.model(from, m);
   if (pic) CockpitShare.open(pic, from.missions[m - 1].label, this);
 });
 
@@ -1067,6 +1077,7 @@ function hangar() {
 var demoTimers = [];
 function play(script, then) {
   demoTimers.forEach(clearTimeout); demoTimers = [];
+  CockpitShare.clear(); drawn = {};
   CockpitReply.demo(null); // a scripted or recorded session asks the server for nothing
   // Demo and REPLAY compress time, so a 60 s pause would never show as idle (#14).
   st = Core.createState(Object.assign({}, coreOpts, { idleMs: demo === 'replay' ? REPLAY_GAP_MS : 3000 })); sel = null; logSig = ''; dirty = true;
@@ -1117,8 +1128,10 @@ function demoAsk(card, text, then) {
   function end(reply) {
     if (over) return; over = true;
     demoUntil = 0;
-    feed({ kind: 'tool', name: card.tool, summary: '', t: now() }); // what Claude Code reports once it is answered
-    then(reply && reply.kind !== 'released' ? reply : null);
+    var said = reply && reply.kind !== 'released' ? reply : null;
+    // What Claude Code reports once it is answered. Nobody answered on a timeout, and a plan sent back counts by its own event.
+    feed({ kind: 'tool', name: card.tool, summary: '', unanswered: !said || said.kind === 'sendback', t: now() });
+    then(said);
   }
   function wait() {
     demoTimers.push(setTimeout(function () {

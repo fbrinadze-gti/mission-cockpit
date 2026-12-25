@@ -250,7 +250,8 @@ text{font-family:var(--mono)}
 dialog.share{width:min(760px,calc(100vw - 24px));padding:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line2);border-radius:18px}
 dialog.share::backdrop{background:var(--shadow)}
 .share-pic svg{display:block;width:100%;height:auto;border-radius:10px} .share-pic text{font-family:inherit} /* as in the saved image */
-.share label{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px;cursor:pointer} .share label input{width:20px;height:20px}
+.share label{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px;cursor:pointer} .share label [type=checkbox]{width:20px;height:20px}
+.share label [type=text]{flex:1;min-width:0;min-height:44px;padding:8px 10px;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line2);border-radius:6px}
 .share-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .btn.share-go{background:var(--cyan);border-color:var(--cyan);color:var(--onaccent);font-weight:600}
 .share-said{margin:8px 0 0;min-height:1.5em;color:var(--dim)}

@@ -44,6 +44,17 @@ test('question and plan text in a log saved by an older version is dropped on re
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a long log is thinned, but keeps every question and plan the user answered', () => {
+  const S = store();
+  S.handle({ sid: 'l', kind: 'tool', name: 'AskUserQuestion', t: B });
+  S.handle({ sid: 'l', kind: 'tool', name: 'ExitPlanMode', t: B + 1 });
+  const s = S.get('l');
+  for (let i = s.events.length; i < 20000; i++) s.events.push({ kind: 'tool', name: 'Bash', t: B + i });
+  S.handle({ sid: 'l', kind: 'tool', name: 'Bash', t: B + 20001 });
+  assert.equal(s.events.length, 15001);
+  assert.equal(Core.replay(s.events, {}).answers.length, 2);
+});
+
 test('which app a session runs in survives intake and the saved log', () => {
   const S = store();
   S.handle({ sid: 'c', kind: 'session_start', app: 'codex', t: B });

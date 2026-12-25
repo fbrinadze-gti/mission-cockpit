@@ -169,10 +169,10 @@ test('what belongs to no task is in the Mission row', () => {
   assert.match(m.textContent, /Mission/);
   m.querySelector('button').click(); p.tick();
   assert.match(m.textContent, /You asked: “Add passkeys”/);
-  // Before any task is filed the prompt still shows.
+  // Before any task is filed the prompt still shows, as a turn (v1.14.0).
   const early = open(busy().slice(0, 2));
-  assert.match(early.$('rows').textContent, /You asked: “Add passkeys”/);
-  assert.match(early.$('gantt-wrap').textContent, /Tasks appear here as Claude files them/);
+  assert.match(early.$('turns').textContent, /You asked: “Add passkeys”/);
+  assert.equal(early.$('gantt-wrap').hidden, true);
 });
 
 test('text typed in #reply-slot survives a redraw', () => {

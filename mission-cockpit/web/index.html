@@ -195,6 +195,11 @@ main{flex:1;padding:4px 24px 24px;min-width:0}
 .empty p{margin:4px 0}
 .empty .try{margin-top:12px;color:var(--ink)}
 
+/* a session without tasks: what happened, turn by turn */
+#turns-note .rp-note{max-width:640px;margin-bottom:12px}
+#turns-list section{border-top:1px solid var(--line);padding:10px 12px}
+#turns-list h2{margin:0 0 4px;font-size:16px;line-height:1.35;color:var(--hi);overflow-wrap:anywhere}
+
 /* gantt svg */
 .row-bg{fill:transparent}
 .row:hover .row-bg{fill:rgba(127,150,170,.07)}
@@ -360,7 +365,7 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
     <div id="changes-bar"><p id="changes-say"></p><button class="btn" id="changes-go"></button></div>
     <div id="changes"></div>
   </section>
-  <section id="gantt-panel" aria-label="Timeline"><div id="gantt-wrap"><div id="rows"></div><svg id="gantt"></svg></div></section>
+  <section id="gantt-panel" aria-label="Timeline"><div id="turns" hidden><div id="turns-note"></div><div id="turns-list"></div></div><div id="gantt-wrap"><div id="rows"></div><svg id="gantt"></svg></div></section>
 </main>
 <section id="hangar"></section>
 <footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><span id="ver"></span><span id="team"></span><div id="demo">Demo, a simulated session <button class="btn" id="replay">Replay</button></div></footer>

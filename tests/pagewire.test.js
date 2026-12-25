@@ -541,3 +541,74 @@ test('a session with no events still shows the first-run help', async () => {
     assert.match(p.$('gantt-wrap').textContent, /NO FLIGHT PLAN FILED.*\/cockpit demo/);
   }
 });
+
+const PERM = { kind: 'waiting', text: 'Claude needs your permission to use Bash' };
+const sections = p => p.$('turns').querySelectorAll('section');
+// By identity: a failing deepEqual on stub nodes takes minutes to print.
+const same = (got, want) => { assert.equal(got.length, want.length); got.forEach((n, i) => assert.ok(n === want[i], 'node ' + i)); };
+const agentsView = p => { p.doc.querySelector('[data-view="agents"]').click(); p.tick(); };
+const tasksView = p => { p.doc.querySelector('[data-view="tasks"]').click(); p.tick(); };
+
+test('"Show me" leads to the waiting line on a session without tasks', async () => {
+  const p = await open([...CHAT, PERM]);
+  assert.equal(p.$('waiting-go').textContent, 'Show me');
+  for (const before of [() => {}, () => agentsView(p)]) {
+    before(); p.doc.activeElement = null;
+    p.$('waiting-go').click();
+    const line = sections(p)[0].querySelectorAll('.ask').pop();
+    assert.ok(line); assert.ok(p.doc.activeElement === line); assert.equal(line.getAttribute('tabindex'), '-1');
+  }
+  assert.equal((await open([...TWO, PERM])).$('waiting-go').textContent, 'Show the task');
+});
+
+test('a turn that did not change keeps its node; new ones go on top', async () => {
+  const p = await open(CHAT);
+  const [three, two, one] = sections(p), writes = [two.writes, one.writes];
+  emit(p, read('d.js'));
+  assert.ok(sections(p)[0] === three); assert.match(three.textContent, /d\.js/);
+  emit(p, say('Four'));
+  assert.deepEqual(turnsOf(p).slice(0, 2), ['You asked: “Four”', 'You asked: “Three”']);
+  same(sections(p).slice(1), [three, two, one]);
+  assert.deepEqual([two.writes, one.writes], writes, 'not rewritten');
+});
+
+test('a long session drops its oldest turn and leaves the others in place', async () => {
+  const squeeze = n => Array(n).fill({ kind: 'compact' });
+  const p = await open([say('One'), say('Two'), ...squeeze(398)]);
+  const [two] = sections(p);
+  assert.equal(sections(p).length, 2);
+  emit(p, { kind: 'compact' });
+  same(sections(p), [two]);
+  emit(p, { kind: 'compact' }); // now "Two" itself is gone: what is left is earlier work
+  const [earlier] = sections(p);
+  assert.deepEqual(turnsOf(p), ['Earlier work']);
+  emit(p, { kind: 'compact' });
+  assert.ok(sections(p)[0] === earlier, 'its start moves with every event, the node stays');
+});
+
+test('the region says what it shows', async () => {
+  const p = await open(CHAT), name = () => p.$('gantt-panel').getAttribute('aria-label');
+  assert.equal(name(), 'What happened');
+  emit(p, task(1));
+  assert.equal(name(), 'Timeline');
+});
+
+test('an empty note box with the cursor in it is carried to the timeline', async () => {
+  const p = await open(CHAT);
+  button(p.$('turns'), 'Write a note to Claude').click();
+  const box = note(p); box.focus();
+  emit(p, task(1));
+  assert.ok(row(p, 'mission').contains(box)); assert.ok(p.doc.activeElement === box);
+});
+
+test('the Agents view moves no note; Tasks takes it along', async () => {
+  const p = await open(CHAT);
+  button(p.$('turns'), 'Write a note to Claude').click();
+  const box = note(p); box.value = 'half a'; box.emit('input');
+  agentsView(p);
+  assert.equal(p.$('rows').hidden, true); assert.ok(p.$('turns-note').contains(box));
+  emit(p, task(1));
+  assert.ok(p.$('turns-note').contains(box));
+  tasksView(p);
+  assert.ok(row(p, 'mission').contains(box)); assert.equal(box.value, 'half a');
+});

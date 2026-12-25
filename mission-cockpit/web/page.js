@@ -63,6 +63,7 @@ function renderTop() {
   s.className = 'num ' + status;
   s.textContent = demo && status === 'active' ? (demo === 'replay' ? 'Replay' : 'Demo') : STATUS[status] || '—';
   renderNotice();
+  $('waiting-go').textContent = hasTask() ? 'Show the task' : 'Show me';
   var w = $('waiting');
   // The text is an alert, so it is written once; its age ticks outside it.
   var ask = CockpitReply.showing(), paired = CockpitReply.paired();
@@ -143,7 +144,7 @@ $('waiting-go').addEventListener('click', function () {
   renderAll();
   var ask = CockpitReply.showing(), to = ask && ask.el.querySelector('input,.rp-scroll');
   if (to) { ask.el.scrollIntoView({ block: 'center' }); to.focus({ preventScroll: true }); return; }
-  var b = $('rows').querySelector('.s-needs button'); if (!b) return;
+  var b = $('turns').hidden ? $('rows').querySelector('.s-needs button') : waitingLine(); if (!b) return;
   b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'center' });
 });
 $('missions').addEventListener('change', function (e) { sel = +e.target.value || null; dirty = true; });
@@ -481,18 +482,47 @@ $('changes-go').addEventListener('click', function () {
 // Something for Claude that has not been sent: this page then never leaves by itself.
 function unsent() { return CockpitReply.hasDraft() || CockpitReview.hasDraft($('changes')); }
 
+function hasTask() { return st.order.some(function (k) { return !st.tasks[k].deleted; }); }
+// Where "Show me" leads on the turns: the newest turn's last line about waiting.
+function waitingLine() {
+  var turn = $('turns-list').querySelector('section'), line = turn && [].slice.call(turn.querySelectorAll('.ask')).pop();
+  if (line) line.setAttribute('tabindex', '-1');
+  return line;
+}
+// One section per turn, kept across redraws like the rows, so the text stays put under whoever is reading it.
+// The turn with no prompt has a start that moves as a long session drops its oldest items, so it is not keyed by it.
+function drawTurns(turns, t) {
+  var list = $('turns-list'), old = {}, seen = {};
+  [].slice.call(list.children).forEach(function (el) { old[el.getAttribute('data-t')] = el; });
+  var keys = turns.slice().reverse().map(function (u) {
+    var k = u.asked == null ? 'earlier' : String(u.t);
+    while (seen[k]) k += '+'; // two prompts in the same millisecond
+    seen[k] = 1; return k;
+  }).reverse();
+  Object.keys(old).forEach(function (k) { if (!seen[k]) old[k].remove(); });
+  var at = list.firstChild;
+  turns.forEach(function (u, i) {
+    var el = old[keys[i]];
+    if (!el) { el = document.createElement('section'); el.setAttribute('data-t', keys[i]); }
+    var asked = u.asked == null ? 'Earlier work' : Core.storyText(st, { kind: 'prompt', who: 'main', text: u.asked }, t);
+    put(el, '<h2>' + esc(asked) + '</h2>' + (u.items.length ? storyHtml(u.items, null, t) : ''));
+    if (el === at) at = el.nextSibling; else list.insertBefore(el, at);
+  });
+}
 // A session without tasks (v1.14.0): what happened, turn by turn, in place of the timeline. True when it drew them.
 // A session with nothing to tell yet keeps the timeline's first-run help.
 function renderTurns(m, t) {
   var box = $('turns'), slot = $('turns-note');
-  var turns = view === 'tasks' && !st.order.some(function (k) { return !st.tasks[k].deleted; }) ? Core.turns(st) : [];
-  var on = turns.length > 0, was = !box.hidden;
+  var turns = view === 'tasks' && !hasTask() ? Core.turns(st) : [];
+  var on = turns.length > 0;
   box.hidden = !on; $('gantt-wrap').hidden = on;
+  $('gantt-panel').setAttribute('aria-label', on ? 'What happened' : 'Timeline');
   if (!on) {
-    // The first task: a half-typed note goes on in the Mission row, and so does the cursor.
-    if (was && typedIn(slot)) {
-      var a = document.activeElement, typing = slot.contains(a);
+    // The first task: a note being written goes on in the Mission row, and so does the cursor.
+    var a = document.activeElement, typing = slot.contains(a);
+    if (view === 'tasks' && (typing || typedIn(slot))) {
       userOpen.mission = true; $('rows').hidden = false; renderRows(m, t);
+      slot.textContent = ''; // carried once
       if (typing) a.focus({ preventScroll: true });
     }
     return false;
@@ -501,10 +531,7 @@ function renderTurns(m, t) {
   Object.keys(rows).forEach(function (k) { rows[k].el.remove(); });
   var note = CockpitReply.noteButton(null);
   if (slot.firstChild !== note) { slot.textContent = ''; if (note) slot.appendChild(note); }
-  put($('turns-list'), turns.map(function (u) {
-    var asked = u.asked == null ? 'Earlier work' : Core.storyText(st, { kind: 'prompt', who: 'main', text: u.asked }, t);
-    return '<section><h2>' + esc(asked) + '</h2>' + (u.items.length ? storyHtml(u.items, null, t) : '') + '</section>';
-  }).join(''));
+  drawTurns(turns, t);
   put($('eta'), '—'); renderLegend({}); saidWords = null;
   return true;
 }

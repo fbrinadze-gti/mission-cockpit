@@ -16,7 +16,8 @@
   var here = phone ? 'this device' : 'this computer';
 
   var O = null, ui = null, from = null, giveBack = true; // giveBack: whether closing returns the focus
-  var seq = 0, busy = false, sure = false;               // sure: Remove all was clicked once
+  var seq = 0, busy = false, sure = false, late = false; // sure: Remove all was clicked once; late: the worker was not ready in time
+  var READY_MS = 10e3, NO_ACCESS = 'Phone access is off. It goes through Tailscale, your own private network. Type /cockpit phone in Claude Code to see how to turn it on.';
   // What the last look found. mode is what the phone part shows; see MODES.
   var S = { mode: 'loading', devices: 0, sub: null, publicKey: '', host: null, error: '' };
 
@@ -80,6 +81,10 @@
     if (s.mode === 'away') s.error = why(r.status === 200 ? c : r);
     return s;
   }
+  // Whether a phone alert would reach this browser now. Never rejects; false when that is not known.
+  async function live() {
+    try { return !!await subscription() && (await look()).mode === 'on'; } catch (e) { return false; }
+  }
   // Look again, then draw. A later look wins over one still under way.
   async function load() {
     var n = ++seq, s = await look();
@@ -93,15 +98,18 @@
     loading: function () { return ['Checking.']; },
     nokey: function () { return ['This page has no key for the cockpit yet. Close this and paste the link first.']; },
     disabled: function () { return ['']; },
-    ios: function () { return ['On an iPhone or iPad, alerts work in the Home Screen app (iOS 16.4 or later).', S.host && 'Copy link', copyLink]; },
+    ios: function () {
+      return S.host ? ['On an iPhone or iPad, alerts work in the Home Screen app (iOS 16.4 or later).', 'Copy link', copyLink]
+        : S.host === '' ? [NO_ACCESS] : ['The cockpit did not give the link that the Home Screen app needs.', 'Try again', again];
+    },
     unsupported: function () { return [ios ? 'Alerts need iOS 16.4 or later.' : 'This browser can\'t receive alerts while the page is closed.']; },
     unpaired: function () { return ['This page can only watch until you turn on answering. That takes one code. Then open Alerts again.', 'Turn on answering', pair]; },
-    away: function () { return [S.error, 'Try again', function () { act('Checking', load); }]; },
+    away: function () { return [S.error, 'Try again', again]; },
     denied: function () { return ['The browser blocks notifications from this page. Allow them in its settings, then open Alerts again.']; },
     off: function () { return ['Off for ' + here + '.' + others(), 'Turn on phone alerts', turnOn]; },
     wrongKey: function () { return ['Alerts for ' + here + ' were turned on with a key that no longer fits, so none arrive. Turn alerts on again.', 'Turn on again', turnOn]; },
     gone: function () { return ['Alerts for ' + here + ' were removed, here or by the push service. Turn alerts on again if you want them.' + others(), 'Turn on again', turnOn]; },
-    on: function () { return ['On for ' + here + '.' + (S.devices > 1 ? ' ' + S.devices + ' devices in all.' : '')]; }
+    on: function () { return ['On for ' + here + '.' + (S.devices > 1 ? ' ' + S.devices + ' devices in all.' : '') + ' While this page is hidden, a question or a plan comes only as a phone alert.']; }
   };
 
   /* ---------- actions ---------- */
@@ -115,21 +123,30 @@
     busy = false; ui.dialog.setAttribute('aria-busy', 'false');
     say(said || '');
   }
+  function again() { act('Checking', load); }
   function pair() {
     giveBack = false; // the code gets it
     ui.dialog.close();
     CockpitReply.turnOn();
   }
+  // The worker once it runs, or null after READY_MS: the browser's own wait has no end.
+  function worker() {
+    var timer, sw = navigator.serviceWorker;
+    return Promise.race([sw.register('/sw.js', { scope: '/' }).then(function () { return sw.ready; }),
+      new Promise(function (done) { timer = setTimeout(function () { done(null); }, READY_MS); })]).finally(function () { clearTimeout(timer); });
+  }
   function turnOn() {
     var asked = Notification.requestPermission(), key = S.publicKey; // inside the click: Safari allows it nowhere else
+    late = false;
     act('Turning on', async function () {
       var p = await asked;
       if (p === 'denied') return 'Not turned on: notifications were not allowed.';
       if (p !== 'granted') return 'Not turned on: the browser\'s question was closed.';
       var sub;
       try {
-        await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-        var reg = await navigator.serviceWorker.ready, old = await reg.pushManager.getSubscription();
+        var reg = await worker();
+        if (!reg) { late = true; return 'Not turned on: the browser was not ready in time.'; }
+        var old = await reg.pushManager.getSubscription();
         // One from before has another key, or the server dropped it. A browser won't take a new key beside it.
         if (old) {
           await CockpitReply.push({ action: 'remove', subscription: { endpoint: old.endpoint } });
@@ -197,7 +214,8 @@
     ui.dialog.id = 'alerts';
     ui.dialog.setAttribute('aria-labelledby', 'alerts-title');
     ui.dialog.addEventListener('close', function () { // also Escape, and page.js opening another session
-      if (giveBack && from && from.focus) from.focus();
+      var at = document.activeElement; // somebody else may have it by now: this comes a moment after the closing
+      if (giveBack && from && from.focus && (!at || at === document.body || ui.dialog.contains(at))) from.focus();
       from = null;
     });
     document.body.appendChild(ui.dialog);
@@ -220,15 +238,15 @@
 
     ui.phone.hidden = S.mode === 'disabled';
     text(ui.state, m[0]);
-    ui.steps.hidden = S.mode !== 'ios';
-    ui.go.hidden = !m[1]; text(ui.go, m[1] || '');
+    ui.steps.hidden = S.mode !== 'ios' || !S.host;
+    ui.go.hidden = !m[1]; text(ui.go, late && m[2] === turnOn ? 'Try again' : m[1] || '');
     ui.test.hidden = ui.remove.hidden = !on;
     ui.all.hidden = S.devices < (on ? 2 : 1); // alone, this device has its own button
     text(ui.all, !sure ? 'Remove all' : S.devices > 1 ? 'Yes, remove all ' + S.devices : 'Yes, remove it');
 
     ui.link.hidden = S.mode === 'disabled' || S.host === null || phone;
     ui.copy.hidden = ui.qr.hidden = !S.host;
-    text(ui.linkSay, !S.host ? 'Phone access is off. It goes through Tailscale, your own private network. Type /cockpit phone in Claude Code to see how to turn it on.'
+    text(ui.linkSay, !S.host ? NO_ACCESS
       : 'Point the phone\'s camera at this code, with Tailscale on. The code and the link hold your key, so show them to nobody else.');
     if (S.host && !ui.link.hidden) drawCode(); else ui.qr.textContent = '';
     // The button that was clicked may be gone.
@@ -240,12 +258,12 @@
     if (!O || !O.available()) return; // the demo, a replay, or a page no cockpit sent
     if (!ui) build();
     if (ui.dialog.hasAttribute('open')) return;
-    from = opener || document.activeElement; giveBack = true; sure = false;
+    from = opener || document.activeElement; giveBack = true; sure = late = false;
     if (!busy) { say(''); S = Object.assign({}, S, { mode: 'loading', devices: 0, host: null }); }
     render();
     ui.dialog.showModal(); ui.title.focus();
     if (!busy) load();
   }
 
-  root.CockpitAlerts = { init: init, open: open };
+  root.CockpitAlerts = { init: init, open: open, live: live };
 })(window);

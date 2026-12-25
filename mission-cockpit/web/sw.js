@@ -38,7 +38,8 @@ async function open(url) {
     try {
       await page.focus();
       // The page goes there itself: it knows whether an answer is still unsent. navigate() here could lose it.
-      if (!there) page.postMessage({ type: 'open', url });
+      // Always: client.url is where it was loaded, not where it has moved to since.
+      page.postMessage({ type: 'open', url });
       return;
     } catch (_) { /* it can't be focused: open a new one */ }
   }

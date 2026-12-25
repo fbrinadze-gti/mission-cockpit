@@ -35,7 +35,7 @@ function browser(o = {}) {
     static requestPermission() { b.asked++; b.log.push('asked'); b.permission = b.answer; return Promise.resolve(b.answer); }
   }
   const serviceWorker = {
-    ready: Promise.resolve(reg),
+    ready: o.stuck ? new Promise(() => {}) : Promise.resolve(reg),
     register: async (url, opt) => { b.log.push('register ' + url + ' ' + opt.scope); b.reg = reg; return reg; },
     getRegistration: async scope => (assert.equal(scope, '/'), b.sub || b.reg || b.shown.length ? reg : undefined),
     addEventListener: (k, fn) => { b.on[k] = fn; }, startMessages() {}
@@ -47,9 +47,10 @@ function browser(o = {}) {
 }
 // The server's side of /api/push: devices by endpoint. push.<action> overrides one answer.
 async function open(b, { paired = true, at = '/s/abc', push = {}, devices = [], remoteHost = HOST, ...o } = {}) {
-  const s = { devices: devices.slice(), push, locked: false, posts: [] };
+  const s = { devices: devices.slice(), push, locked: false, noHost: o.noHost, posts: [] };
   const api = (url, opt) => {
     const h = opt.headers || {};
+    if (url === '/api/phone' && s.noHost) return [500, null];
     if (url === '/api/phone') return h['x-cockpit'] === PAGE ? [200, { remoteHost }] : [403, null];
     if (url.startsWith('/api/pair')) return [200, { code: '123456', ticket: 't', cli: '/x/cli.js', state: 'waiting' }];
     if (h['x-cockpit-send'] !== SEND || s.locked) return [403, { ok: false }];
@@ -100,12 +101,6 @@ test('the demo has no Alerts button and touches no worker, manifest or icon', as
     assert.deepEqual([b.log, Object.keys(b.on)], [[], []]);
   }
   assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'index.html'), 'utf8'), /webmanifest|apple-touch|sw\.js/);
-});
-
-test('a page our server sent links the manifest and the icon', async () => {
-  const p = await open(browser());
-  assert.equal(p.doc.querySelector('link[rel="manifest"]').href, '/manifest.webmanifest');
-  assert.equal(p.doc.querySelector('link[rel="apple-touch-icon"]').href, '/icon-180.png');
 });
 
 test('the panel says what is sent before Turn on, and asks for permission only from that click', async () => {
@@ -353,4 +348,74 @@ test('opening the page, and coming back to it, clears the alerts on screen', asy
   const seenNow = async hidden => { p.doc.hidden = hidden; p.doc.on.visibilitychange.forEach(fn => fn()); await settle(p); };
   await seenNow(true); assert.equal(closed, 2);
   await seenNow(false); assert.equal(closed, 4);
+});
+
+test('a tapped alert closes an open panel first, so the question about an unsent answer is in view and has the focus', async () => {
+  const b = browser(), p = await open(b);
+  p.win.CockpitReply.hasDraft = () => true;
+  await bell(p);
+  // A browser says "close" a moment after close(), and gives the focus back at once.
+  const d = panel(p); let said = 0;
+  d.addEventListener('close', () => said++);
+  d.close = () => { delete d.attrs.open; p.$('notify-btn').focus(); setImmediate(() => d.emit('close')); };
+  b.on.message({ data: { type: 'open', url: '/s/other' } }); await settle(p);
+  assert.deepEqual([d.hasAttribute('open'), said], [false, 1]);
+  assert.match(p.$('notice').innerHTML, /unsent answer/);
+  assert.equal(p.doc.activeElement.id, 'leave-no');
+  assert.equal(p.win.location.pathname, '/s/abc');
+});
+
+test('a worker that never gets ready: said after 10 seconds, with a way to try again', async () => {
+  const b = browser({ stuck: true }), p = await open(b);
+  await bell(p); await click(p, 'Turn on phone alerts');
+  p.advance(9000); await settle(p);
+  assert.ok(!buttons(p).includes('Try again'));
+  p.advance(1500); await settle(p);
+  assert.match(words(p), /not ready in time/);
+  b.win.navigator.serviceWorker.ready = Promise.resolve(b.reg);
+  await click(p, 'Try again');
+  assert.ok(phoneOn(p)); assert.equal(p.server.devices.length, 1);
+});
+
+test('on an iPhone, no link from the cockpit offers Try again and names no button that is not there', async () => {
+  const p = await open(browser({ ua: IPHONE, without: ['PushManager'] }), { noHost: true });
+  await bell(p);
+  assert.doesNotMatch(words(p), /Tap Copy link/);
+  assert.ok(!buttons(p).includes('Copy link'));
+  p.server.noHost = false;
+  await click(p, 'Try again');
+  assert.match(words(p), /Tap Copy link/);
+  assert.ok(buttons(p).includes('Copy link'));
+});
+
+// The page's own notifications while it is hidden, with one device signed up or not.
+test('with phone alerts on, a hidden page leaves a question or a plan to them, and nothing else', async () => {
+  const mine = 'https://web.push.apple.com/mine', Q = 'Claude asked you a question', PLAN = 'Claude wants you to review a plan', PERM = 'Claude needs your permission to use Bash';
+  const told = async (text, { hidden = true, sub = mine, devices = [mine], wrongKey = false, push = {} } = {}) => {
+    const b = browser({ permission: 'granted', sub }), list = [];
+    const N = b.win.Notification;
+    b.win.Notification = class { constructor(title, o) { list.push(o.body); } static get permission() { return N.permission; } };
+    const p = await open(b, { devices, push, store: { 'cockpit-key': PAGE, 'cockpit-send': SEND, 'cockpit-notify': '1' } });
+    p.server.wrongKey = wrongKey;
+    p.doc.hidden = hidden; p.doc.hasFocus = () => false;
+    p.stream.emit('ev', { kind: 'waiting', text, t: Date.now() }); await settle(p); await settle(p);
+    return list;
+  };
+  assert.deepEqual(await told(Q), []);
+  assert.deepEqual(await told(PLAN), []);
+  assert.deepEqual(await told(PERM), [PERM], 'phone alerts say nothing about a permission');
+  assert.deepEqual(await told(Q, { hidden: false }), [Q], 'in view beside another window');
+  // Whenever the phone alert might not come, the page's own does.
+  assert.deepEqual(await told(Q, { sub: null }), [Q]);
+  assert.deepEqual(await told(Q, { devices: [] }), [Q], 'removed from another device');
+  assert.deepEqual(await told(Q, { wrongKey: true }), [Q]);
+  assert.deepEqual(await told(Q, { push: { get: [500, {}] } }), [Q], 'not known');
+});
+
+test('the panel says that a hidden page leaves questions to phone alerts', async () => {
+  const mine = 'https://web.push.apple.com/mine', p = await open(browser({ permission: 'granted', sub: mine }), { devices: [mine] });
+  await bell(p);
+  assert.match(words(p), /While this page is hidden, a question or a plan comes only as a phone alert\./);
+  await click(p, 'Remove this device');
+  assert.doesNotMatch(words(p), /only as a phone alert/);
 });

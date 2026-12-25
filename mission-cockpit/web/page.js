@@ -790,9 +790,14 @@ function notifyNew() {
     if (alertsSeen[a.key]) return;
     alertsSeen[a.key] = 1;
     if (quiet || typeof Notification === 'undefined') return;
-    var n = new Notification(a.title, { body: a.body, tag: a.key });
-    n.onclick = function () { window.focus(); n.close(); };
+    if (!document.hidden || a.key[0] !== 'w' || !Core.asks(st)) return notify(a);
+    // A question or a plan: with phone alerts on in this browser, that alert comes too. If in doubt, tell it here.
+    CockpitAlerts.live().then(function (on) { if (!on) notify(a); });
   });
+}
+function notify(a) {
+  var n = new Notification(a.title, { body: a.body, tag: a.key });
+  n.onclick = function () { window.focus(); n.close(); };
 }
 $('notify-btn').innerHTML = BELL + '<span>Alerts</span>';
 $('notify-btn').addEventListener('click', function () { CockpitAlerts.open(this); });
@@ -801,22 +806,25 @@ CockpitAlerts.init({
   pageKey: function () { return noKeyShown ? null : key; },
   desktop: { on: notifyOn, set: function (on) { localStorage.setItem('cockpit-notify', on ? '1' : '0'); dirty = true; } }
 });
-// The Home Screen app and the worker behind phone alerts (sw.js), once the server has said it is a cockpit.
+// The bell and the worker behind phone alerts (sw.js), once the server has said it is a cockpit.
 function fromServer() {
   if (served) return;
   served = true; showBell();
-  [['manifest', '/manifest.webmanifest'], ['apple-touch-icon', '/icon-180.png']].forEach(function (x) {
-    var l = document.createElement('link'); l.setAttribute('rel', x[0]); l.href = x[1]; (document.head || document.body).appendChild(l);
-  });
   var sw = navigator.serviceWorker;
   if (!sw) return;
   // A tapped alert: the worker brings this page to the front, and the page goes there itself, so an unsent answer is asked about.
   sw.addEventListener('message', function (e) {
     var d = e.data;
-    if (d && d.type === 'open' && /^\/(s\/[^/\\?#]+)?$/.test(d.url) && key && !noKeyShown) visit(d.url);
+    if (d && d.type === 'open' && /^\/(s\/[^/\\?#]+)?$/.test(d.url) && key && !noKeyShown) closeDialogs(function () { visit(d.url); });
   });
   if (sw.startMessages) sw.startMessages();
   clearShown();
+}
+// Nothing open may cover what comes next. A dialog reports its close a moment later, and may move the focus then: wait for that.
+function closeDialogs(then) {
+  var open = document.querySelectorAll('dialog[open]'), left = open.length;
+  if (!left) return then();
+  open.forEach(function (d) { d.addEventListener('close', function () { if (--left === 0) then(); }, { once: true }); d.close(); });
 }
 // Whoever is looking at the page needs no alert about it.
 function clearShown() {

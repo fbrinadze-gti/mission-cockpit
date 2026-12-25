@@ -99,6 +99,19 @@ test('the page carries a content policy that allows only its own scripts', async
   assert.match((await req('GET', '/s/page.js')).body, /CockpitCore/);
 });
 
+test('the server adds the Home Screen links to the page it sends, and changes nothing else in it', async () => {
+  const LINKS = '<link rel="manifest" href="/manifest.webmanifest">\n<link rel="apple-touch-icon" href="/icon-180.png">\n';
+  const disk = fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'index.html'), 'utf8');
+  assert.doesNotMatch(disk, /webmanifest|apple-touch-icon/, 'the demo on GitHub Pages has none');
+  for (const p of ['/', '/s/abc']) {
+    const r = await req('GET', p);
+    assert.ok(r.body === disk.replace('</head>', () => LINKS + '</head>'), p + ' is the file with the two links in it');
+    assert.ok(r.body.indexOf(LINKS) < r.body.indexOf('<body'));
+    if (r.headers['content-length']) assert.equal(+r.headers['content-length'], Buffer.byteLength(r.body), p);
+    assert.doesNotMatch(r.headers['content-security-policy'], /sha\d|nonce/, 'no hash that the added lines could break');
+  }
+});
+
 test('events without the x-cockpit header are refused', async () => {
   const r = await req('POST', '/api/event', { sid: 'x', kind: 'prompt', text: 'hi' });
   assert.equal(r.status, 403);

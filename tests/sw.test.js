@@ -69,7 +69,9 @@ test('a push that carries a foreign address opens nothing but our own', async ()
 test('a tap focuses an open cockpit window: the one on that session, else any, which is asked to go there', async () => {
   const other = page('/s/x'), same = page('/s/abc'), w = worker([other, same]);
   await w.tap('/s/abc');
-  assert.deepEqual([same.focused, same.got.length, other.focused, w.opened.length], [1, 0, 0, 0]);
+  assert.deepEqual([same.focused, other.focused, w.opened.length], [1, 0, 0]);
+  // Always told where to go: url is the address the window was loaded with, and pushState may have moved it since.
+  assert.equal(JSON.stringify(same.got), '[{"type":"open","url":"/s/abc"}]');
   await w.tap('/s/new');
   assert.equal(other.focused, 1);
   assert.equal(JSON.stringify(other.got), '[{"type":"open","url":"/s/new"}]'); // the page moves itself, so it can keep an unsent answer

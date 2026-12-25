@@ -87,7 +87,7 @@
   var views = Object.create(null), settled = Object.create(null); // by card id; settled: answered here
   var noteViews = Object.create(null);
   var cur = null, place = null, asking = null, waitingN = 0; // the shown card, the task the box sits under, the locked prompt it is for, how many cards wait
-  var armAt = 0;              // clicks before this were aimed at something that is gone
+  var seenAt = '', armAt = 0;              // clicks before this were aimed at something that is gone
   var pair = null, demoOn = false, seq = 0, lostNote = false, retryAt = 0, sayUntil = 0, uid = 0, memKey = null;
 
   function h(tag, cls, kids) {
@@ -104,6 +104,16 @@
   // changed, when it looks and says so, nor as the second half of a double click. free: harmless, so it always acts.
   function now() { return performance.now(); } // not the clock on the wall: that one can be set back
   function arm() { armAt = now() + ARM_MS; showArmed(true); setTimeout(function () { if (now() >= armAt) showArmed(false); }, ARM_MS + 20); }
+  // The one place that knows of every way the card on screen can come under a pointer: it asks where its buttons are,
+  // on every frame and before every click. Another place than before, or in sight again, and they wait. By offsets, so
+  // scrolling and movement do not count; what the user types or picks here may move them (see init).
+  function spot() {
+    var v = views[cur], el = v && (v.closed ? v.after : v.main), x = 0, y = 0;
+    if (!el || el.offsetParent === null) return '';
+    for (; el; el = el.offsetParent) { x += el.offsetLeft || 0; y += el.offsetTop || 0; }
+    return x + ' ' + y;
+  }
+  function watch() { var at = spot(); if (at !== seenAt) { seenAt = at; if (at) arm(); } }
   function showArmed(on) {
     box.className = on ? 'rp rp-wait' : 'rp';
     each(views, function (v) { if (on) v.main.setAttribute('aria-disabled', 'true'); else v.main.removeAttribute('aria-disabled'); });
@@ -112,7 +122,7 @@
     var b = h('button', 'rp-btn' + (cls ? ' ' + cls : ''), text);
     b.type = 'button';
     b.addEventListener('click', function (e) {
-      if (!free && (e.detail > 1 || now() < armAt)) return;
+      if (!free) { watch(); if (e.detail > 1 || now() < armAt) return; }
       if (sayUntil === Infinity) status.textContent = ''; // "Not sent" lasts until the next action
       fn();
     });
@@ -223,7 +233,8 @@
     each(noteViews, noteStates);
   }
 
-  function show() {
+  function show() { draw(); watch(); }
+  function draw() { // the card on screen and what stands around it
     var v = views[cur];
     if (v && !here(v)) v = null;
     // Over, left alone and nothing waiting: clear it. With another card waiting it stays, or that one would take its place unasked.
@@ -276,7 +287,7 @@
   // Moving a node resets its scroll: the card on screen gets its own back, now or when it is drawn again.
   function carry(move) {
     var v = views[cur], top = v && v.scroll ? v.scroll.scrollTop || v.top : 0;
-    move();
+    move(); arm(); seenAt = spot();
     if (!top) return;
     v.scroll.scrollTop = top; v.top = v.scroll.scrollTop ? 0 : top;
   }
@@ -725,11 +736,12 @@
     where = h('p', 'rp-where'); holder = h('div');
     // Whatever comes and goes sits under the card, so nothing pushes its buttons from under the pointer.
     box = h('div', 'rp', [where, holder, status, nav, buildPair()]);
+    ['input', 'change'].forEach(function (type) { box.addEventListener(type, function () { seenAt = spot(); }); });
     document.addEventListener('selectionchange', function () {
       var v = views[cur];
       if (v && v.onSelect && !v.closed) v.onSelect(window.getSelection());
     });
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { arm(); tick(); } });
     window.addEventListener('storage', function (e) { if (e.key === SEND_KEY) refresh(); }); // paired in another tab
     setInterval(tick, 1000);
     sync();
@@ -770,8 +782,7 @@
   function showFor(sid) {
     var ids = ordered().filter(function (i) { return views[i].card.sid === sid && (!views[i].closed || keeps(views[i])); });
     var id = ids.filter(function (i) { return !views[i].closed; })[0] || ids[0]; // else one that is over, with text in it
-    if (id) askedFor = sid;
-    if (id && id !== cur) goTo(id); else show();
+    if (id) { askedFor = sid; goTo(id); } else show();
     return !!id;
   }
   // Demo: a card that sends nothing; onAnswer(reply) gets the pick. A new one replaces the last, null removes it.
@@ -783,7 +794,7 @@
     show();
   }
 
-  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing, failed: failed, showFor: showFor, carry: carry,
+  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing, failed: failed, showFor: showFor, carry: carry, watch: watch,
     paired: function () { return paired; }, // true, false, or null until the server has said
     heldUp: heldUp, taskOf: taskOf, rank: rank, asks: asks, toPicks: toPicks, problem: problem,
     joinComments: joinComments, quoteOf: quoteOf, original: original, hunks: hunks, commands: commands, countdown: countdown };

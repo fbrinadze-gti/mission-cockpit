@@ -317,7 +317,8 @@ function swiping(opts) {
   const row = p.el('div', app, { 'data-swipe': 's1' }), answer = p.el('button', row);
   const later = p.el('button', app, { 'data-later': 's1' });
   const page = p.el('div', app, { 'data-back': '' }), inPage = p.el('button', page);
-  p.M.swipes(app, { back: () => calls.push('back'), later: k => calls.push('later ' + k) });
+  later.addEventListener('click', () => calls.push('later'));
+  p.M.swipes(app, { back: () => calls.push('back') });
   const drag = (target, dx, dy = 0, from = 200, ms = 1000) => {
     p.doc.fire('pointerdown', target, { clientX: from, clientY: 100 });
     const moved = p.doc.fire('pointermove', target, { clientX: from + dx, clientY: 100 + dy, timeStamp: ms });
@@ -337,7 +338,7 @@ test('swiping a row left shows Later, and pressing Later sets it aside', () => {
   assert.equal(p.row.style.transform, 'translateX(-88px)');
   assert.deepEqual(p.calls, [], 'the swipe itself sets nothing aside');
   p.tap(p.later);
-  assert.deepEqual(p.calls, ['later s1']);
+  assert.deepEqual(p.calls, ['later']);
   assert.equal(p.row.style.transform, '');
   p.drag(p.row, -30);
   assert.equal(p.row.style.transform, '', 'too short');

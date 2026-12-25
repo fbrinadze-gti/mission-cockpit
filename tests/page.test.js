@@ -77,11 +77,14 @@ test('no text in --faint', () => {
 test('reduced motion stops the WAITING blink and the lamp pulse', () => {
   const rm = /@media \(prefers-reduced-motion:reduce\)\{([\s\S]*?)\n\}/.exec(css)[1];
   assert.match(rm, /\.pulse/);
-  assert.match(rm, /#status\.waiting/);
   assert.match(rm, /animation:none/);
 });
 test('focus-visible ring', () => {
   assert.match(css, /:focus-visible\{outline:3px solid var\(--cyan\);outline-offset:2px\}/);
+});
+test('a focused chart row has one ring, and what nothing uses is gone', () => {
+  assert.match(css, /\.row:focus-visible\{outline:none\}/);
+  assert.doesNotMatch(html, /--onaccent|#status\.waiting|class="kpi [gc]"/);
 });
 test('no sun or moon characters; the theme button carries an svg and a label', () => {
   assert.equal(/[\u2600\u263e]/.test(html), false);

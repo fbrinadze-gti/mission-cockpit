@@ -14,7 +14,7 @@
   --bg:#000000; --panel:#1c1c1e; --panel2:#2f2f33; --line:#38383a; --line2:#48484a;
   --ink:#ffffff; --dim:#a1a1a8; --faint:#8e8e93;
   --green:#4cd964; --amber:#ffb340; --red:#ff7369; --cyan:#5cabff; --violet:#a78bfa;
-  --hi:#ffffff; --onaccent:#03121a; --warnbg:#2a1d05; --tx:#d1d1d6; --shadow:#000a;
+  --hi:#ffffff; --warnbg:#2a1d05; --tx:#d1d1d6; --shadow:#000a;
   --fill:#2f2f33; --hover:#7676803d; --sel:#12305a; --act:#0972dc; --onact:#ffffff; --thumb:#636366; --glass:#1c1c1ed9;
   --need:#ff9f0a; --work:#0a84ff; --stuck:#ff453a; --good:#30d158; --quiet:#8e8e93; --edge:#8e8e93;
   --float:0 8px 30px #000a;
@@ -27,7 +27,7 @@
   --bg:#f2f2f7; --panel:#ffffff; --panel2:#f2f2f7; --line:#d1d1d6; --line2:#c7c7cc;
   --ink:#000000; --dim:#5f5f66; --faint:#8e8e93;
   --green:#1d7534; --amber:#a35a00; --red:#c4001a; --cyan:#0055d4; --violet:#8250df;
-  --hi:#000000; --onaccent:#ffffff; --warnbg:#fff4e0; --tx:#3c3c43; --shadow:#0003;
+  --hi:#000000; --warnbg:#fff4e0; --tx:#3c3c43; --shadow:#0003;
   --fill:#e4e4e9; --hover:#7676801f; --sel:#d8e6fb; --act:#0969db; --onact:#ffffff; --thumb:#ffffff; --glass:#f8f8fbd9;
   --need:#ff9500; --work:#0a7aff; --stuck:#ff3b30; --good:#34c759; --quiet:#8e8e93; --edge:#7f7f85;
   --float:0 8px 30px #0000001f;
@@ -323,11 +323,13 @@ body.hangar .stat:not(.s-status),body.hangar .pb{display:none}
 #foot a:not(.btn){display:inline-block;padding:12px 2px;color:var(--cyan);text-decoration:none} #foot a:hover{text-decoration:underline}
 #link{margin-right:4px}
 
+body.blank:not(.hangar) :is(#status,#crew){visibility:hidden} /* its events have not come yet: say nothing of its state */
 @media (prefers-reduced-motion:reduce){
-  .pulse,#status.waiting,.ses a:before{animation:none!important}
+  .pulse,.ses a:before{animation:none!important}
   *,*:before,*:after{transition:none!important}
 }
 :focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+.row:focus-visible{outline:none} /* its background has the ring */
 .ses a:focus-visible,#side .btn:focus-visible,#crew-btn:focus-visible{outline-offset:-3px}
 @media (pointer:coarse){:root{--ctl:44px}}
 
@@ -436,12 +438,12 @@ body.hangar .stat:not(.s-status),body.hangar .pb{display:none}
   </div>
   <section id="kpis" aria-label="More numbers" hidden>
     <div class="kpi"><div class="lbl">Tasks</div><div class="num" id="k-total">0</div></div>
-    <div class="kpi g"><div class="lbl">Complete</div><div class="num" id="k-done">0</div></div>
-    <div class="kpi c"><div class="lbl">In progress</div><div class="num" id="k-run">0</div></div>
+    <div class="kpi"><div class="lbl">Complete</div><div class="num" id="k-done">0</div></div>
+    <div class="kpi"><div class="lbl">In progress</div><div class="num" id="k-run">0</div></div>
     <div class="kpi"><div class="lbl">Ready</div><div class="num" id="k-queued">0</div></div>
     <div class="kpi" title="Waiting for another task to finish"><div class="lbl">Blocked</div><div class="num" id="k-blocked">0</div></div>
     <div class="kpi" title="In progress, and nothing has happened for 5 minutes"><div class="lbl">Quiet</div><div class="num" id="k-stalled">0</div></div>
-    <div class="kpi c" title="Sub-agents running now"><div class="lbl">Agents</div><div class="num" id="k-agents">0</div></div>
+    <div class="kpi" title="Sub-agents running now"><div class="lbl">Agents</div><div class="num" id="k-agents">0</div></div>
     <div class="kpi"><div class="lbl">Tool calls</div><div class="num" id="k-tools">0</div></div>
     <div class="kpi" title="Files changed"><div class="lbl">Files</div><div class="num" id="k-files">0</div></div>
     <div class="kpi" id="k-usage-cell" title="Cost at API list prices, and tokens this mission (input + output + cache). Updated each time Claude stops."><div class="lbl">Cost and tokens</div><div class="num" id="k-usage">—</div></div>

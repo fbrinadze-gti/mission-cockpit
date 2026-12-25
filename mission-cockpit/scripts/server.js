@@ -5,6 +5,7 @@
 //   GET  /api/s/:id/changes      changed files and their diffs, by task (sending key only)
 //   GET  /api/stream             live session list (SSE)
 //   GET  /api/s/:id/stream       live events for one session (SSE)
+//   GET  /api/phone              { remoteHost }, '' when phone access is off
 //        (every /api/ GET but /api/health needs a key: the token as header x-cockpit, the page key as ?k= or
 //        header, or the sending key as header x-cockpit-send) (#50)
 //        /api/reply, /api/note, /api/replies, /api/push   only the sending key, from an allowed or absent Origin
@@ -395,7 +396,7 @@ const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port, cfg.remoteHost);
 const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8'], ['plan.js', 'text/javascript; charset=utf-8'],
   ['sessions.js', 'text/javascript; charset=utf-8'], ['reply.js', 'text/javascript; charset=utf-8'], ['reply.css', 'text/css; charset=utf-8'],
   ['demo.js', 'text/javascript; charset=utf-8'], ['motion.js', 'text/javascript; charset=utf-8'], ['review.js', 'text/javascript; charset=utf-8'], ['review.css', 'text/css; charset=utf-8'],
-  ['sw.js', 'text/javascript; charset=utf-8'], ['manifest.webmanifest', 'application/manifest+json'], ['icon-180.png', 'image/png']]);
+  ['qr.js', 'text/javascript; charset=utf-8'], ['sw.js', 'text/javascript; charset=utf-8'], ['manifest.webmanifest', 'application/manifest+json'], ['icon-180.png', 'image/png']]);
 
 const server = http.createServer(async (req, res) => {
   // DNS rebinding guard: a hostile site whose domain now resolves to 127.0.0.1 is same-origin
@@ -444,6 +445,7 @@ const server = http.createServer(async (req, res) => {
     // Closed by default: a new /api/ route needs a key without being listed anywhere.
     if (p.startsWith('/api/') && !readOk(req, url) && !sendOk(req)) return json(res, 403, { ok: false });
     if (p === '/api/sessions') return json(res, 200, listSessions());
+    if (p === '/api/phone') return json(res, 200, { remoteHost: cfg.remoteHost }); // for the page's QR code of the phone link
     // The documented read API (#87, docs/api.md).
     if (p === '/api/v1/sessions') return json(res, 200, { api: 1, sessions: listSessions() });
     const v1 = /^\/api\/v1\/s\/([^/]+)\/state$/.exec(p);

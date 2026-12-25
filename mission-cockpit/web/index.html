@@ -271,6 +271,9 @@ text{font-family:var(--mono)}
 #demo{display:none;margin-left:auto;gap:10px;align-items:center;color:var(--cyan)}
 #notice{position:fixed;right:14px;bottom:14px;z-index:70;max-width:calc(100vw - 28px);background:var(--cyanbg);border:1px solid var(--cyan);border-radius:6px;color:var(--cyan);padding:8px 12px;display:none;gap:10px;align-items:center;font-size:13px}
 #demo .btn,#notice .btn{border-color:var(--cyan);color:var(--cyan)}
+#notice:has(#paste){flex-wrap:wrap}
+.paste{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1 1 100%}
+#paste{flex:1 1 220px;min-width:0;min-height:44px;padding:6px 10px;font:16px var(--sans);color:var(--ink);background:var(--panel);border:1px solid var(--line2);border-radius:6px}
 #foot{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;padding:4px 24px;border-top:1px solid var(--line);color:var(--dim);font-size:13px}
 #foot a:not(.btn){display:inline-block;padding:12px 2px;color:var(--cyan);text-decoration:none} #foot a:hover{color:var(--hi)}
 

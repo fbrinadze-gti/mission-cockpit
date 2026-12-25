@@ -858,6 +858,16 @@ test('cli phone prints the steps and the page-key link, and changes nothing', as
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('GET /api/phone names the remote host, to a key holder only', async () => {
+  assert.equal((await req('GET', '/api/phone', null, {})).status, 403);
+  assert.equal((await req('GET', '/api/phone?k=' + PK())).body, '{"remoteHost":""}');
+  await withServer({ remoteHost: 'Box.Tail1.ts.net' }, {}, async ({ get, token }) => {
+    const r = await get('/api/phone', { 'x-cockpit': token });
+    assert.equal(r.body, JSON.stringify({ remoteHost: REMOTE }));
+    assert.equal((await get('/qr.js')).status, 200);
+  });
+});
+
 test('the server still listens only on 127.0.0.1', async () => {
   assert.equal(cfg.host, '127.0.0.1');
   const others = Object.values(os.networkInterfaces()).flat().filter(a => !a.internal && a.family === 'IPv4').map(a => a.address);

@@ -40,6 +40,7 @@ See [How it works](README.md#how-it-works) for how the parts talk. Under `missio
 | `web/reply.js`, `web/reply.css` | Pairing, answer cards, plan review and notes |
 | `web/sessions.js` | The session list: groups, search, Later and keys |
 | `web/plan.js` | Plan display, diff and matching |
+| `web/qr.js` | The QR code of the phone link |
 | `web/review.js`, `web/review.css` | Changes by task and the recap picture |
 | `web/sw.js`, `web/manifest.webmanifest`, `web/icon-180.png` | The worker that shows phone alerts; the Home Screen app |
 | `web/board.html`, `web/board.css`, `web/board-page.js` | The team board page |

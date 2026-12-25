@@ -587,8 +587,9 @@
       case 'prompt': {
         st.lastPrompt = trunc(ev.text, 200);
         st.meta.promptAt = t;
-        loopReset(st, t, 'main'); // a new turn: an interrupted loop is over
-        retire(st, t, function (a) { return background(st, a); }); // and so are the agents it was waiting for
+        // Every loop starts its count again: an interrupted one is over. No agent is retired: a message sent mid-work
+        // arrives here too, while they run.
+        Object.keys(st.loops).forEach(function (k) { loopReset(st, t, k); });
         if (!st.meta.label) st.meta.label = st.lastPrompt;
         pushLog(st, t, 'user', 'prompt', '» ' + trunc(ev.text, 160));
         break;
@@ -1122,7 +1123,8 @@
       } else {
         if (!cur) out.push(cur = { t: it.t, end: null, asked: null, items: [] });
         cur.items.push(it);
-        if (it.who === 'main' && it.kind !== 'compact') cur.end = null; // Claude moved again
+        // A mission is always filed as main's, even one a background agent opened.
+        if (it.who === 'main' && it.kind !== 'compact' && it.kind !== 'mission') cur.end = null; // Claude moved again
       }
     });
     return out.reverse();

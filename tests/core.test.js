@@ -1446,11 +1446,11 @@ test('C: an interrupt reported after the next prompt does not end the new turn',
   assert.ok(asked.waiting, "the new turn's wait stays");
 });
 
-test("D: a new prompt retires the foreground agents of the turn before, loop and all", () => {
+test('D: a message sent mid-work leaves running agents alone, and clears every loop', () => {
   const loop = [{ ...fail, agent: 'ag1' }, { ...fail, agent: 'ag1' }, { ...fail, agent: 'ag1' }];
   const st = run([...running, lookAgent(false), started, ...loop, prompt]);
-  assert.deepEqual([st.agents.A1.status, Object.keys(st.loops), view(st).state], ['done', [], 'working']);
-  assert.equal(run([prompt, lookAgent(true), started, prompt]).agents.A1.status, 'running');
+  assert.deepEqual([st.agents.A1.status, Object.keys(st.loops), view(st).state], ['running', [], 'working']);
+  assert.equal(state([prompt, lookAgent(false), started, prompt, launched, stop]), 'working', 'sent to the background after the message');
 });
 
 test("E: a background agent's interrupt while Claude waits on you adds no standby line", () => {

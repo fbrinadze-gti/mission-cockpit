@@ -357,3 +357,10 @@ test('turns: when the story was capped, the oldest turn keeps what is left', () 
   const got = Core.turns(run(ev));
   assert.deepEqual(got.map(u => [u.asked, u.items.length]), [['two', 0], [null, 399]]);
 });
+
+test('turns: a mission a background agent opens after Stop does not reopen the turn', () => {
+  const st = run([[0, ask('one')], [1, file('1', 'A')], [2, finish('1')], ...agent('Explore', 'Look', 'x1', true), [3000, { kind: 'stop' }],
+    [4000, { kind: 'task_create', id: '2', subject: 'B', agent: 'x1' }]]);
+  assert.equal(of(st, 'mission').length, 2, 'the agent opened a mission');
+  assert.equal(brief(st)[0][2], 3000);
+});

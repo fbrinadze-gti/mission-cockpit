@@ -178,12 +178,12 @@ test('stopping while agents still run is not your turn', () => {
   const one = [...two, [2, { kind: 'agent_stop', agent_id: 'x2' }]];
   const say = st => Core.storyText(st, of(st, 'standby')[0], st.meta.last);
   assert.equal(say(run(one)), 'Claude is waiting for the Explore agent to finish');
-  assert.equal(say(run([...one, [3, { kind: 'agent_stop', agent_id: 'x1' }]])), 'Claude is finished for now. Your turn');
+  assert.equal(say(run([...one, [3, { kind: 'agent_stop', agent_id: 'x1' }]])), 'Claude has stopped for now. Your turn');
 });
 
 test('only agents that really run are waited for: not a launch that was denied', () => {
   const launch = bg => [0, { kind: 'agent_launch', type: 'Explore', desc: 'Look', bg }], stop = [1, { kind: 'stop' }];
-  assert.equal(last(run([launch(false), stop])), 'Claude is finished for now. Your turn');
+  assert.equal(last(run([launch(false), stop])), 'Claude has stopped for now. Your turn');
   assert.equal(last(run([launch(true), stop])), 'Claude is waiting for the Explore agent to finish');
   assert.equal(last(run([launch(false), ...agent('Test', 'Check', 'x1', true), stop])), 'Claude is waiting for the Test agent to finish');
 });
@@ -191,10 +191,10 @@ test('only agents that really run are waited for: not a launch that was denied',
 test('an agent resumed after your turn is waited for again, until it stops', () => {
   const ev = [...agent('Explore', 'Look'), [1, { kind: 'stop' }], [MIN, { kind: 'agent_stop', agent_id: 'x1' }]];
   const say = st => Core.storyText(st, of(st, 'standby')[0], st.meta.last);
-  assert.equal(say(run(ev)), 'Claude is finished for now. Your turn');
+  assert.equal(say(run(ev)), 'Claude has stopped for now. Your turn');
   const again = [...ev, [3 * MIN, read('b', 'x1')]];
   assert.equal(say(run(again)), 'Claude is waiting for the Explore agent to finish');
-  assert.equal(say(run([...again, [4 * MIN, { kind: 'agent_stop', agent_id: 'x1' }]])), 'Claude is finished for now. Your turn');
+  assert.equal(say(run([...again, [4 * MIN, { kind: 'agent_stop', agent_id: 'x1' }]])), 'Claude has stopped for now. Your turn');
 });
 
 test('a plan shown, approved and sent back', () => {
@@ -242,7 +242,7 @@ test('a permission prompt, by whoever asks, until it is answered', () => {
 
 test('stop, prompt, mission, compaction and the session ending', () => {
   const st = run([[0, { kind: 'prompt', text: 'Add <b>login</b>' }], [1, file('1', 'A')], [2, { kind: 'compact' }], [3, { kind: 'stop' }]]);
-  assert.deepEqual(lines(st), ['You asked: “Add <b>login</b>”', 'Mission 1 started', 'Claude summarized the earlier conversation to free up space', 'Claude is finished for now. Your turn']);
+  assert.deepEqual(lines(st), ['You asked: “Add <b>login</b>”', 'Mission 1 started', 'Claude summarized the earlier conversation to free up space', 'Claude has stopped for now. Your turn']);
   const over = run([[0, { kind: 'stop' }], [1, { kind: 'prompt', text: 'go on' }], [2, edit('a.js')], [3, { kind: 'session_end' }]]);
   assert.deepEqual(lines(over), ['Claude finished its turn', 'You asked: “go on”', 'Claude edited a.js', 'The session ended']);
 });
@@ -267,7 +267,7 @@ test('calls from an agent the cockpit has not paired are not told as Claude’s'
 
 test('a Codex session says Codex, not Claude', () => {
   const st = run([[0, { kind: 'session_start', app: 'codex' }], [1, edit('a.js')], [2, { kind: 'waiting', text: 'Codex wants to run Bash: install' }], [3, { kind: 'stop' }]]);
-  assert.deepEqual(lines(st), ['Codex edited a.js', 'Codex needed you: may it run a shell command?', 'Codex is finished for now. Your turn']);
+  assert.deepEqual(lines(st), ['Codex edited a.js', 'Codex needed you: may it run a shell command?', 'Codex has stopped for now. Your turn']);
   assert.equal(normalize({ hook_event_name: 'SessionStart', cwd: __dirname }, 'tasks').app, 'claude');
   const code = "process.stdout.write(require(process.argv[1]).normalize({ hook_event_name: 'SessionStart' }, 'tasks').app)";
   assert.equal(execFileSync(process.execPath, ['-e', code, require.resolve('../mission-cockpit/scripts/hook.js'), '--agent', 'codex'], { encoding: 'utf8' }), 'codex');

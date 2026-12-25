@@ -104,36 +104,29 @@
   }
 
   // TASKS view: one row per task. opts = { now, width (of the chart's box), theme, truth }.
-  // opts.layout (the cockpit page, v1.13.0) draws the chart behind rows the page lays out itself: { left, height,
-  // names, over (nothing is going on any more), rows: { task key: { y, h, cy, tone, color, fill,
-  // folded (it shares a row with others: bar only) } } }. The page writes number, name and state; this draws
-  // the bars at cy, in the row's state colour, from x = left. Without it the chart draws its own rows and labels.
-  // With a layout, the axis reads clock times, and opts.window shows windowOf instead of the whole mission: bars are
-  // cut at the left edge, and what ended before it is not drawn.
+  // opts.layout (the cockpit page) hands the drawing to desk(), below: { left, height, over (nothing is going on any
+  // more), rows: { task key: { y, h, cy, tone, color, folded (it shares a row with others: bar only) } } }. Without
+  // it the chart draws its own rows and labels, as on the team board.
   // Returns null when the mission has no tasks, else { svg, width, height, sch, fc, kinds, pva }.
   function tasks(st, m, opts) {
     var list = Core.missionTasks(st, m);
     if (!list.length) return null;
-    var t = opts.now, L = opts.layout || null;
-    var fc = Core.forecast(st, m, t), sch = fc.sch, crit = fc.critical;
-    var W = L ? opts.width : Math.max(640, opts.width - 2);
-    var labelW = L ? L.left : Math.min(330, Math.max(230, W * 0.32)), rightPad = !L ? 96 : L.names ? 150 : 52, top = 30, rowH = 30;
-    var chartW = W - labelW - rightPad;
+    var t = opts.now, fc = Core.forecast(st, m, t), sch = fc.sch, crit = fc.critical;
     var mission = st.missions[m - 1];
     var t0 = Math.min.apply(null, list.map(function (x) { return x.created; }).concat([mission ? mission.started : t]));
     var t1 = t0;
     var pva = pvaFor(st, m, opts.truth); // ghosts only once the mission is done (P2)
     list.forEach(function (x) { t1 = Math.max(t1, sch[x.key].e); if (pva && pva.tasks[x.key]) t1 = Math.max(t1, x.started + x.predicted); });
     t1 = Math.max(t1, t, t0 + 30e3);
-    var win = L && opts.window && !L.over ? windowOf(t0, t, t1) : null;
-    var lo = win ? win.from : t0, hi = win ? win.to : t1;
-    var span = (hi - lo) * 1.03;
-    function X(v) { return labelW + (v - lo) / span * chartW; }
-    function cut(v) { return win ? Math.max(X(v), labelW) : X(v); }
-    var H = L ? L.height : top + list.length * rowH + 14;
+    if (opts.layout) return desk(st, list, opts, { fc: fc, pva: pva, t0: t0, t1: t1 });
+    var W = Math.max(640, opts.width - 2);
+    var labelW = Math.min(330, Math.max(230, W * 0.32)), rightPad = 96, top = 30, rowH = 30;
+    var chartW = W - labelW - rightPad;
+    var span = (t1 - t0) * 1.03;
+    function X(v) { return labelW + (v - t0) / span * chartW; }
+    var H = top + list.length * rowH + 14;
     var idx = {}; list.forEach(function (x, i) { idx[x.key] = i; });
-    function row(i) { return L ? L.rows[list[i].key] : { y: top + i * rowH, h: rowH, cy: top + i * rowH + rowH / 2 }; }
-    function Y(i) { return row(i).cy; }
+    function Y(i) { return top + i * rowH + rowH / 2; }
 
     var out = [];
     out.push('<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#7b8a99" stroke-opacity=".35" stroke-width="2"/></pattern>' +
@@ -143,23 +136,19 @@
 
     // time grid
     out.push('<rect x="0" y="0" width="' + W + '" height="' + (top - 6) + '" fill="#0a0f14"/>');
-    // The page's axis is the clock on the wall; the board's counts from the start.
-    var chw = L ? 7 : 0;
-    ticks(t0, lo, span, chartW, !!L).forEach(function (tick) {
+    ticks(t0, t0, span, chartW).forEach(function (tick) {
       var x = X(tick[0]), lbl = tick[1];
       out.push('<line x1="' + x + '" y1="' + (top - 6) + '" x2="' + x + '" y2="' + H + '" stroke="#141c25"/>');
-      // Not where the NOW flag would cover it.
-      if (!L || L.over || x + 4 > X(t) + 20 || x + 4 + lbl.length * chw < X(t) - 20) out.push('<text x="' + (x + 4) + '" y="16" fill="#7b8a99" font-size="' + (L ? 12 : 11) + '">' + lbl + '</text>');
+      out.push('<text x="' + (x + 4) + '" y="16" fill="#7b8a99" font-size="11">' + lbl + '</text>');
     });
-    if (!L) out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">TASK</text>');
-    if (!L) out.push('<line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
+    out.push('<text x="12" y="16" fill="#7b8a99" font-size="11" letter-spacing="1.5">TASK</text>');
+    out.push('<line x1="' + labelW + '" y1="0" x2="' + labelW + '" y2="' + H + '" stroke="#1b2530"/>');
 
     // dependency arrows (under bars)
     list.forEach(function (tk) {
       tk.blockedBy.forEach(function (bk) {
         if (idx[bk] == null) return;
         var b = st.tasks[bk], sb = sch[bk], s2 = sch[tk.key];
-        if (sb.e < lo || s2.e < lo) return; // one end is outside the window
         var x1 = X(sb.e), y1 = Y(idx[bk]), x2 = Math.max(X(s2.s), labelW + 4), y2 = Y(idx[tk.key]);
         var ok = b.status === 'completed';
         var d;
@@ -172,50 +161,47 @@
     // rows
     var maxChars = Math.floor((labelW - 78) / 7);
     list.forEach(function (tk, i) {
-      var at = row(i), y = at.y, cy = at.cy, s = sch[tk.key];
+      var y = top + i * rowH, cy = Y(i), s = sch[tk.key];
       var blocked = Core.isBlocked(st, tk);
       var own = ownerOf(st, tk), oc = own ? color(st, own.key) : '#7b8a99';
       var word = tk.status === 'completed' ? 'done' : tk.status === 'in_progress' ? 'in flight' : blocked ? 'blocked' : 'ready';
-      var g = ['<g class="row" data-key="' + Core.esc(tk.key) + '"' + (at.folded ? '>' : ' tabindex="0" role="button" aria-label="' + esc('Task #' + tk.id + ': ' + tk.subject + ', ' + (L ? 'files and timing' : word)) + '">')];
-      if (at.fill) g.push('<rect x="0" y="' + y + '" width="' + W + '" height="' + at.h + '" fill="' + at.fill + '"/>');
-      g.push('<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + at.h + '"/>');
+      var g = ['<g class="row" data-key="' + Core.esc(tk.key) + '" tabindex="0" role="button" aria-label="' + esc('Task #' + tk.id + ': ' + tk.subject + ', ' + word) + '">'];
+      g.push('<rect class="row-bg" x="0" y="' + y + '" width="' + W + '" height="' + rowH + '"/>');
       // status glyph
       var gc = tk.status === 'completed' ? '#3ee08f' : tk.status === 'in_progress' ? '#ffb347' : blocked ? '#ff5d5d' : '#7b8a99';
-      if (L) { /* the page's own row says all this */ }
-      else if (tk.status === 'completed') g.push('<path d="M10,' + cy + ' l3,3 l6,-7" stroke="' + gc + '" stroke-width="2" fill="none"/>');
+      if (tk.status === 'completed') g.push('<path d="M10,' + cy + ' l3,3 l6,-7" stroke="' + gc + '" stroke-width="2" fill="none"/>');
       else if (tk.status === 'in_progress') g.push('<circle class="pulse" cx="15" cy="' + cy + '" r="4.5" fill="' + gc + '"/>');
       else if (blocked) g.push('<rect x="10.5" y="' + (cy - 4.5) + '" width="9" height="9" fill="none" stroke="' + gc + '" stroke-width="1.5"/><line x1="11" y1="' + (cy + 4) + '" x2="19" y2="' + (cy - 4) + '" stroke="' + gc + '" stroke-width="1.5"/>');
       else g.push('<circle cx="15" cy="' + cy + '" r="4" fill="none" stroke="' + gc + '" stroke-width="1.5"/>');
-      if (!L) g.push('<text x="28" y="' + (cy + 4) + '" fill="#7b8a99" font-size="11">#' + esc(tk.id) + '</text>');
+      g.push('<text x="28" y="' + (cy + 4) + '" fill="#7b8a99" font-size="11">#' + esc(tk.id) + '</text>');
       var label = tk.status === 'in_progress' && tk.activeForm ? tk.activeForm : tk.subject;
-      if (!L) g.push('<text x="' + (34 + (String(tk.id).length + 1) * 7) + '" y="' + (cy + 4) + '" fill="' + (tk.status === 'completed' ? '#8fa0b0' : '#e6edf3') + '" font-size="12">' + esc(Core.trunc(label, maxChars - String(tk.id).length)) + '</text>');
+      g.push('<text x="' + (34 + (String(tk.id).length + 1) * 7) + '" y="' + (cy + 4) + '" fill="' + (tk.status === 'completed' ? '#8fa0b0' : '#e6edf3') + '" font-size="12">' + esc(Core.trunc(label, maxChars - String(tk.id).length)) + '</text>');
 
-      if (s.e < lo) { g.push('</g>'); out.push(g.join('')); return; } // over before the window: the row, no bar
       // queue wait
-      var xs = cut(s.s), xe = Math.max(X(s.e), xs + 3), bh = L ? 20 : 14, by = cy - bh / 2;
+      var xs = X(s.s), xe = Math.max(X(s.e), xs + 3), bh = 14, by = cy - bh / 2;
       var pv = pva && pva.tasks[tk.key], xg = xe;
       if (pv) { xg = X(tk.started + (pv.shown != null ? pv.shown : pv.predicted)); g.push('<rect x="' + xs + '" y="' + (by - 3) + '" width="' + Math.max(3, xg - xs) + '" height="' + (bh + 6) + '" fill="none" stroke="#e6edf3" stroke-opacity=".7" stroke-dasharray="3 2"/>'); }
-      if (tk.started && tk.started - tk.created > 1000) g.push('<line x1="' + cut(tk.created) + '" y1="' + cy + '" x2="' + cut(tk.started) + '" y2="' + cy + '" stroke="#2b3743" stroke-dasharray="1 3"/>');
+      if (tk.started && tk.started - tk.created > 1000) g.push('<line x1="' + X(tk.created) + '" y1="' + cy + '" x2="' + X(tk.started) + '" y2="' + cy + '" stroke="#2b3743" stroke-dasharray="1 3"/>');
       if (tk.status === 'completed') {
         g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="#3ee08f" opacity=".78"/>');
       } else if (tk.status === 'in_progress') {
-        var xn = X(t), stalled = Core.isStalled(st, tk, t), run = L ? at.color : '#ffb347';
-        g.push('<rect x="' + xs + '" y="' + by + '" width="' + Math.max(3, xn - xs) + '" height="' + bh + '" fill="' + run + '"' + (stalled ? ' stroke="#ff5d5d" stroke-width="2" opacity=".55"' : '') + '/>');
+        var xn = X(t), stalled = Core.isStalled(st, tk, t);
+        g.push('<rect x="' + xs + '" y="' + by + '" width="' + Math.max(3, xn - xs) + '" height="' + bh + '" fill="#ffb347"' + (stalled ? ' stroke="#ff5d5d" stroke-width="2" opacity=".55"' : '') + '/>');
         var lp = own && own.key ? st.loops[own.key] : null; // STALLED wins: nothing is happening, so nothing is going round
         if (stalled) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ff5d5d" font-size="11" letter-spacing="1">STALLED ' + esc(dur(t - Core.lastActivity(st, tk))) + '</text>');
         else if (lp) g.push('<text x="' + (xn + 8) + '" y="' + (by - 2) + '" fill="#ffb347" font-size="11" font-weight="700" letter-spacing="1"><title>' + esc(lp.text) + '</title>LOOPING</text>');
-        if (xe > xn) g.push('<rect x="' + xn + '" y="' + by + '" width="' + (xe - xn) + '" height="' + bh + '" fill="url(#' + (L ? 'hatch' : 'hatchA') + ')" stroke="' + run + '" stroke-dasharray="3 2" stroke-opacity=".6"/>');
+        if (xe > xn) g.push('<rect x="' + xn + '" y="' + by + '" width="' + (xe - xn) + '" height="' + bh + '" fill="url(#hatchA)" stroke="#ffb347" stroke-dasharray="3 2" stroke-opacity=".6"/>');
         g.push('<circle class="pulse" cx="' + xn + '" cy="' + cy + '" r="3" fill="#fff"/>');
       } else {
-        g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="url(#hatch)" stroke="' + (blocked && !L ? '#ff5d5d' : '#7b8a99') + '" stroke-opacity="' + (blocked && !L ? '.8' : '.5') + '" stroke-dasharray="3 2"/>');
+        g.push('<rect x="' + xs + '" y="' + by + '" width="' + (xe - xs) + '" height="' + bh + '" fill="url(#hatch)" stroke="' + (blocked ? '#ff5d5d' : '#7b8a99') + '" stroke-opacity="' + (blocked ? '.8' : '.5') + '" stroke-dasharray="3 2"/>');
       }
       if (crit[tk.key]) g.push('<rect class="crit-bar" x="' + xs + '" y="' + (by + bh + 2) + '" width="' + (xe - xs) + '" height="2"/>'); // critical path: an underline (D12)
       if (own) {
-        g.push('<rect x="' + xs + '" y="' + by + '" width="3" height="' + bh + '" fill="' + oc + '"' + (L ? ' stroke="#0a0f14"' : '') + '/>');
+        g.push('<rect x="' + xs + '" y="' + by + '" width="3" height="' + bh + '" fill="' + oc + '"/>');
       }
-      if (!at.folded && ((own && (!L || L.names)) || pv)) {
+      if (own || pv) {
         var diff = pv ? pv.actual - pv.predicted : 0;
-        g.push('<text x="' + (Math.max(xe, xg) + 6) + '" y="' + (cy + 4) + '" font-size="11" letter-spacing="1">' + (own && (!L || L.names) ? '<tspan fill="' + oc + '">' + esc(L && own.key === 'main' ? 'CLAUDE' : own.name) + '</tspan>' : '') +
+        g.push('<text x="' + (Math.max(xe, xg) + 6) + '" y="' + (cy + 4) + '" font-size="11" letter-spacing="1">' + (own ? '<tspan fill="' + oc + '">' + esc(own.name) + '</tspan>' : '') +
           (pv ? '<tspan fill="' + (diff > 0 ? '#ffb347' : '#3ee08f') + '"' + (own ? ' dx="8"' : '') + '>' + esc(sdur(diff)) + '</tspan>' : '') + '</text>');
       }
       g.push('</g>');
@@ -224,26 +210,90 @@
 
     // event marks: on the row of the task their agent was running, else on the axis strip (S7)
     st.marks.forEach(function (mk) {
-      if (mk.t < lo || mk.t > hi) return;
-      var rk = Core.markRow(st, mk), ym = rk != null && idx[rk] != null ? (L ? Y(idx[rk]) - 14 : top + idx[rk] * rowH + 5) : top - 9.5;
-      out.push(markGlyph(mk, X(mk.t), ym, top - 6, H, !!L));
+      if (mk.t < t0 || mk.t > t1) return;
+      var rk = Core.markRow(st, mk), ym = rk != null && idx[rk] != null ? top + idx[rk] * rowH + 5 : top - 9.5;
+      out.push(markGlyph(mk, X(mk.t), ym, top - 6, H));
     });
 
-    // now line; none once the work is over
+    // now line
     var xn2 = X(t);
-    if (!L || !L.over) out.push('<line x1="' + xn2 + '" y1="' + (top - 8) + '" x2="' + xn2 + '" y2="' + H + '" stroke="#4fd1ff" stroke-dasharray="2 3" opacity=".8"/>');
-    if (!L || !L.over) out.push('<rect x="' + (xn2 - 18) + '" y="' + (top - 18) + '" width="36" height="14" fill="#4fd1ff"/><text x="' + xn2 + '" y="' + (top - 7) + '" text-anchor="middle" fill="#03121a" font-size="11" font-weight="700" letter-spacing="1">NOW</text>');
+    out.push('<line x1="' + xn2 + '" y1="' + (top - 8) + '" x2="' + xn2 + '" y2="' + H + '" stroke="#4fd1ff" stroke-dasharray="2 3" opacity=".8"/>');
+    out.push('<rect x="' + (xn2 - 18) + '" y="' + (top - 18) + '" width="36" height="14" fill="#4fd1ff"/><text x="' + xn2 + '" y="' + (top - 7) + '" text-anchor="middle" fill="#03121a" font-size="11" font-weight="700" letter-spacing="1">NOW</text>');
 
     // Only the kinds this view shows go in the legend (D10).
     var kinds = {};
     list.forEach(function (x) {
-      kinds[L ? L.rows[x.key].tone : x.status === 'completed' ? 'done' : x.status === 'in_progress' ? 'inflight' : Core.isBlocked(st, x) ? 'blocked' : 'forecast'] = 1;
+      kinds[x.status === 'completed' ? 'done' : x.status === 'in_progress' ? 'inflight' : Core.isBlocked(st, x) ? 'blocked' : 'forecast'] = 1;
       if (sch[x.key].proj) kinds.forecast = 1;
       if (crit[x.key]) kinds.critical = 1;
     });
-    st.marks.forEach(function (mk) { if (mk.t >= lo && mk.t <= hi) kinds[mk.kind] = 1; });
+    st.marks.forEach(function (mk) { if (mk.t >= t0 && mk.t <= t1) kinds[mk.kind] = 1; });
     if (pva) kinds.ghost = 1;
     return { svg: th(out.join(''), opts.theme), width: W, height: H, sch: sch, fc: fc, kinds: kinds, pva: pva };
+  }
+
+  // The cockpit page's timeline (v1.14.0): one rounded track per row behind the rows the page lays out itself, which
+  // say in words what each bar is. Solid is what happened, pale is the forecast, the upright mark is now. Colours are
+  // the page's own, by class or in at.color. opts.window shows windowOf instead of the whole mission: bars are cut at
+  // the left edge, and what ended before it is not drawn. d: what tasks() worked out.
+  function desk(st, list, opts, d) {
+    var L = opts.layout, t = opts.now, sch = d.fc.sch, pva = d.pva, W = opts.width, H = L.height, top = 24, bh = 16;
+    var win = opts.window && !L.over ? windowOf(d.t0, t, d.t1) : { from: d.t0, to: d.t1 }, lo = win.from, hi = win.to;
+    var chartW = W - L.left - 16, span = (hi - lo) * 1.03, xn = X(t), out = [], kinds = {}, rows = {}, lines = [];
+    function X(v) { return Math.max(L.left, L.left + (v - lo) / span * chartW); }
+    function bar(name, cls, x, w, cy, more) { return '<rect x="' + x + '" y="' + (cy - bh / 2) + '" width="' + w + '" height="' + bh + '" ' + more + ' rx="8" class="' + cls + '" data-bar="' + Core.esc(name) + '"/>'; }
+    out.push('<defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker></defs>');
+
+    // The clock on the wall, but not where "Now" would cover it.
+    out.push('<g class="axis">');
+    ticks(d.t0, lo, span, chartW, true).forEach(function (tick) {
+      var half = tick[1].length * 3.5, x = Math.min(Math.max(X(tick[0]), L.left + half), W - 16 - half);
+      if (L.over || Math.abs(x - xn) > half + 22) out.push('<text x="' + x + '" y="16" fill="#7b8a99" font-size="12">' + tick[1] + '</text>');
+    });
+    if (!L.over) out.push('<text x="' + Math.min(Math.max(xn, L.left + 14), W - 30) + '" y="16" class="now" font-size="12">Now</text>');
+    out.push('</g>');
+
+    list.forEach(function (tk) { rows[tk.key] = L.rows[tk.key]; if (lines.indexOf(rows[tk.key].cy) < 0) lines.push(rows[tk.key].cy); });
+    lines.forEach(function (cy) { out.push('<rect class="trk" x="' + L.left + '" y="' + (cy - bh / 2) + '" width="' + chartW + '" height="' + bh + '" rx="8"/>'); });
+
+    // What waits for what: drawn, and shown while its row is pointed at or in focus.
+    var deps = [];
+    list.forEach(function (tk) {
+      tk.blockedBy.forEach(function (bk) {
+        if (!rows[bk] || sch[bk].e < lo || sch[tk.key].e < lo) return; // one end is not here
+        var x1 = X(sch[bk].e), y1 = rows[bk].cy, x2 = Math.max(X(sch[tk.key].s), L.left + 4), y2 = rows[tk.key].cy, ok = st.tasks[bk].status === 'completed';
+        var path = x2 - x1 >= 14 ? 'M' + x1 + ',' + y1 + ' H' + (x1 + 7) + ' V' + y2 + ' H' + (x2 - 1)
+          : 'M' + x1 + ',' + y1 + ' h7 V' + (y2 + (y2 > y1 ? -15 : 15)) + ' H' + (x2 - 9) + ' V' + y2 + ' H' + (x2 - 1);
+        deps.push('<path class="dep ' + (ok ? 'ok' : 'wait') + '" data-from="' + Core.esc(bk) + '" data-to="' + Core.esc(tk.key) + '" d="' + path + '" marker-end="url(#arr)"/>');
+      });
+    });
+
+    list.forEach(function (tk) {
+      var at = rows[tk.key], cy = at.cy, s = sch[tk.key], fill = 'fill="' + at.color + '"', pv = pva && pva.tasks[tk.key], xs = X(s.s), xe = Math.max(X(s.e), xs + 5);
+      kinds[at.tone] = 1;
+      if (s.proj) kinds.forecast = 1;
+      out.push('<g class="row" data-key="' + Core.esc(tk.key) + '"' + (at.folded ? '>' : ' tabindex="0" role="button" aria-label="' + esc('Task #' + tk.id + ': ' + tk.subject + ', files and timing') + '">') +
+        '<rect class="row-bg" x="0" y="' + at.y + '" width="' + W + '" height="' + at.h + '"/>');
+      if (s.e >= lo) { // else it was over before the window: the row, no bar
+        if (pv) out.push('<rect class="ghost" x="' + xs + '" y="' + (cy - 11) + '" width="' + Math.max(5, X(tk.started + (pv.shown != null ? pv.shown : pv.predicted)) - xs) + '" height="22" rx="6" fill="none"/>');
+        var solid = tk.status === 'completed' ? xe : tk.status === 'in_progress' ? Math.max(xn, xs + 5) : xs;
+        if (xe > solid) out.push(bar(tk.key + ':next', 'next', solid > xs ? solid - 8 : xs, xe - (solid > xs ? solid - 8 : xs), cy, fill));
+        if (solid > xs) out.push(bar(tk.key + ':past', 'past', xs, solid - xs, cy, fill));
+      }
+      out.push('</g>');
+    });
+    if (!L.over) lines.forEach(function (cy, i) { out.push('<rect class="nowm" x="' + (xn - 1) + '" y="' + (cy - 12) + '" width="2" height="24" rx="1" data-bar="now:' + i + '"/>'); });
+    out = out.concat(deps);
+
+    // Event marks: on the row of the task their agent was running, else beside the axis (S7).
+    st.marks.forEach(function (mk) {
+      if (mk.t < lo || mk.t > hi) return;
+      kinds[mk.kind] = 1;
+      var rk = Core.markRow(st, mk);
+      out.push(markGlyph(mk, X(mk.t), rk != null && rows[rk] ? rows[rk].cy - 14 : top, top, H, true).replace(/#ff5d5d/g, 'var(--dim)').replace(/#ffb347/g, 'var(--stuck)')); // red is for stuck alone
+    });
+    if (pva) kinds.ghost = 1;
+    return { svg: out.join(''), width: W, height: H, sch: sch, fc: d.fc, kinds: kinds, pva: pva };
   }
 
   // AGENTS view (#14): one lane per agent. Same opts as tasks(), but layout; opts.running recolours work under way,

@@ -262,6 +262,34 @@ test('Reduce Motion switched on while a sheet is open closes it at once', () => 
   assert.deepEqual(s.closed, [true]);
 });
 
+test('close() on a sheet that is already fading finishes at once', () => {
+  const s = sheet();
+  escape(s);
+  assert.deepEqual(s.closed, []);
+  s.handle.close();
+  assert.deepEqual(s.closed, [true]);
+  assert.equal(s.part('sheet'), undefined);
+  s.done();
+  assert.equal(s.closed.length, 1);
+});
+test('a failing onClose leaves no faded sheet behind', () => {
+  const s = sheet({}, null, () => { throw new Error('page'); });
+  s.handle.close();
+  assert.throws(() => s.done(), /page/);
+  assert.equal(s.part('sheet'), undefined); assert.equal(s.part('sheet-scrim'), undefined);
+});
+test('a pull that was never released is dropped by the next one', () => {
+  const s = sheet(), grab = s.box.childNodes[0];
+  s.doc.fire('pointerdown', grab, { clientY: 100 });
+  s.doc.fire('pointermove', grab, { clientY: 150 });
+  const next = { pointerId: 7 };
+  s.doc.fire('pointerdown', grab, { clientY: 200, ...next });
+  s.doc.fire('pointermove', grab, { clientY: 330, ...next });
+  assert.equal(s.box.style.translate, '0 130px');
+  s.doc.fire('pointerup', grab, { clientY: 330, timeStamp: 1000, ...next });
+  assert.ok(!s.open());
+});
+
 /* ---------- swap and glide ---------- */
 test('swap fades and rises in 420 ms', () => {
   const p = load(), d = p.el('div');
@@ -373,6 +401,33 @@ test('a second finger leaves a swipe and an edge drag alone', () => {
     assert.equal(el.style.transform, target === 'row' ? 'translateX(-88px)' : '');
     assert.deepEqual(p.calls, target === 'row' ? [] : ['back']);
   }
+});
+test('a swipe or edge drag that was never released is dropped by the next primary pointer', () => {
+  const p = swiping();
+  for (const [t, el, x, dx] of [[p.row, p.row, 200, -60], [p.inPage, p.page, 10, 150]]) {
+    p.doc.fire('pointerdown', t, { clientX: x, clientY: 100 });
+    p.doc.fire('pointermove', t, { clientX: x + dx, clientY: 100 });
+    assert.notEqual(el.style.transform, '');
+    p.doc.fire('pointerdown', p.answer, { clientX: 200, clientY: 100, pointerId: 9 });
+    assert.equal(el.style.transform, '', 'back in its place');
+    p.doc.fire('pointermove', p.answer, { clientX: 130, clientY: 100, pointerId: 9 });
+    p.doc.fire('pointerup', p.answer, { clientX: 130, clientY: 100, pointerId: 9, timeStamp: 1000 });
+    assert.equal(p.row.style.transform, 'translateX(-88px)', 'and the new one works');
+    p.tap(p.row);
+  }
+  assert.deepEqual(p.calls, []);
+});
+test('slide moves each bar from its old place and width to the new one, at once under Reduce Motion', () => {
+  const draw = (p, svg, at) => { svg.childNodes.slice().forEach(c => c.remove()); return Object.entries(at).map(([k, [x, width]]) => p.el('rect', svg, { 'data-bar': k, x, width })); };
+  const p = load(), svg = p.el('svg');
+  draw(p, svg, { 'a:past': [10, 50] });
+  const [a, b] = p.M.slide(svg, () => draw(p, svg, { 'a:past': [100, 5], 'b:past': [30, 9] }));
+  assert.equal(JSON.stringify(a.anims[0].frames), JSON.stringify([{ x: '10px', width: '50px' }, { x: '100px', width: '5px' }]));
+  assert.equal(a.anims[0].duration, 500);
+  assert.equal(b.anims.length, 0, 'a bar that was not there just appears');
+  const c = load({ calm: true }), s = c.el('svg');
+  draw(c, s, { 'a:past': [10, 50] });
+  assert.equal(c.M.slide(s, () => draw(c, s, { 'a:past': [100, 5] }))[0].anims.length, 0);
 });
 test('a cancelled swipe puts the row or page back and does nothing', () => {
   const p = swiping();

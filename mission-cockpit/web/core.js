@@ -46,7 +46,8 @@
       trouble: {},         // file -> 1 after a failed edit or an edit loop: listed first in a review
       nextAuto: 1,
       marks: [],           // [{t, kind:'err'|'compact', text}] drawn on the Gantt time axis
-      waiting: null,       // {t, text, agent} while Claude waits on the operator
+      waiting: null,       // {t, text, agent} while Claude waits on the operator: the newest wait still open
+      covered: [],         // older ones still open under it, oldest first: one at most for main and each known agent
       usage: null,         // session totals so far: {input, output, cacheRead, cacheWrite, cost}
       mainLastAt: null,    // last tool call by the main agent
       openTools: {},       // tool_use_id -> {t, who, agent}: calls started and not yet finished
@@ -280,6 +281,21 @@
       return view('working', began, (open[0] && open[0].subject) || storyWho(st, 'main') + ' is working');
     }
     return ln.lane === 'done' ? view('done', ln.since, 'Mission finished') : view('turn', last, 'Your turn');
+  }
+
+  // Every wait still open, the newest last.
+  function openWaits(st) { return st.waiting ? st.covered.concat(st.waiting) : []; }
+  // Ends the waits that match; the newest one left shows again.
+  function endWaits(st, over) {
+    st.covered = openWaits(st).filter(function (w) { return !over(w); });
+    st.waiting = st.covered.pop() || null;
+  }
+  // The newest wait is over though no event has said so, as after Esc on a question: the server's list tells the page.
+  function dropWait(st, t) {
+    var had = openWaits(st), w = st.waiting;
+    endWaits(st, function (x) { return x === w; });
+    if (st.meta.status === 'waiting' && !st.waiting) st.meta.status = 'idle';
+    storyWaits(st, t, had);
   }
 
   // Running apart from Claude's own turn: a background agent, or one that such an agent launched.
@@ -560,7 +576,7 @@
     if (!PASSIVE[ev.kind] && !old && st.meta.status !== 'ended') {
       // Start and stop name their agent agent_id; on agent_result that is the child, and main is the one moving.
       var actor = ev.agent || ((ev.kind === 'agent_start' || ev.kind === 'agent_stop') && ev.agent_id) || null;
-      if (st.waiting && (actor === st.waiting.agent || ev.kind === 'prompt')) st.waiting = null; // a prompt: the user is back
+      endWaits(st, function (w) { return actor === w.agent || ev.kind === 'prompt'; }); // a prompt: the user is back
       if (!st.waiting && !stray) st.meta.status = 'active';
     }
     // Opened, resumed or compacted by hand, and nothing since: see sessionView. An automatic compaction is mid-turn.
@@ -582,7 +598,7 @@
         st.meta.status = 'active';
         // A resume runs in a new process: nothing that was asked or running before it still is.
         if (ev.source === 'resume') {
-          st.waiting = null;
+          st.waiting = null; st.covered = [];
           st.openTools = {};
           loopReset(st, t, 'main');
           retire(st, t, function () { return false; });
@@ -733,22 +749,27 @@
       case 'waiting': {
         st.meta.status = 'waiting';
         // Seconds after a question or a plan, Claude Code announces the same prompt again without naming it.
-        if (st.waiting && ev.text === 'Claude needs your permission') break;
+        if (st.waiting && ev.text === 'Claude needs your permission' && (!ev.agent || before.waits.some(function (x) { return x.agent === ev.agent; }))) break;
         // The Notification names no agent, so the latest long call still open says who is asking.
         // ponytail: Edit and Write post no start event, so a sub-agent's prompt for one counts as main's (or as
         // whoever's long call is open); so can a call another agent starts before the Notification lands.
         var asking = null;
         for (var w in st.openTools) if (!asking || st.openTools[w].t >= asking.t) asking = st.openTools[w];
-        st.waiting = { t: t, text: ev.text || 'Claude needs your input', agent: ev.agent || (asking && asking.agent) || null };
+        var by = ev.agent || (asking && asking.agent) || null;
+        // agent: null is a card's, and says it is main: the call still open is what a sub-agent already waits for.
+        if (ev.agent === null && before.waits.some(function (x) { return x.agent === by; })) by = null;
+        st.covered = before.waits.filter(function (x) { return x.agent !== by && (!x.agent || agentKeyFor(st, x.agent)); });
+        st.waiting = { t: t, text: ev.text || 'Claude needs your input', agent: by };
         pushLog(st, t, 'main', 'warn', 'WAITING ON YOU — ' + trunc(st.waiting.text, 120));
         break;
       }
       case 'plan': {
         st.plan = { version: ev.version, decision: ev.decision, t: t };
-        // The event names nobody: whoever is waiting on a plan asked. Before the wait is cleared, below.
-        if (ev.decision === 'sentback') answered(st, t, st.waiting && asks(st) === 'plan' ? st.waiting.agent : undefined);
+        // The event names nobody: whoever is waiting on a plan asked, the newest if more than one.
+        var pw = before.waits.filter(function (x) { return asks({ waiting: x }) === 'plan'; }).pop();
+        if (ev.decision === 'sentback') answered(st, t, pw ? pw.agent : undefined);
         // A denied call never settles, so a plan sent back would otherwise wait for good.
-        if (ev.decision === 'sentback' && st.waiting && asks(st) === 'plan' && t >= st.waiting.t) { st.waiting = null; st.meta.status = 'active'; }
+        if (ev.decision === 'sentback' && pw && t >= pw.t) { endWaits(st, function (x) { return x === pw; }); if (!st.waiting) st.meta.status = 'active'; }
         pushLog(st, t, ev.decision === 'shown' ? 'main' : 'user', 'sys', PLAN_DECISIONS[ev.decision] + ev.version);
         break;
       }
@@ -786,7 +807,7 @@
           break;
         }
         // It carries on past the end of the turn, and so does a permission it is waiting for.
-        if (!(st.waiting && background(st, st.agents[agentKeyFor(st, st.waiting.agent)]))) st.waiting = null;
+        endWaits(st, function (x) { return !background(st, st.agents[agentKeyFor(st, x.agent)]); });
         if (st.meta.status !== 'ended') st.meta.status = st.waiting ? 'waiting' : 'idle';
         // Denied or interrupted calls never report back; at the end of a turn nothing is running.
         dropCalls(st, function () { return false; });
@@ -799,13 +820,18 @@
       }
       case 'session_end': {
         st.meta.status = 'ended';
-        st.waiting = null; // nobody is left to answer a prompt (#37)
+        st.waiting = null; st.covered = []; // nobody is left to answer a prompt (#37)
         // Ending is final: an agent that never reported back isn't running any more (#28).
         st.agentOrder.forEach(function (k) { var a = st.agents[k]; if (a.status === 'running') { a.status = 'done'; a.stopped = t; } });
         Object.keys(st.loopWin).forEach(function (k) { loopReset(st, t, k); });
         pushLog(st, t, 'main', 'sys', 'SESSION ENDED' + (ev.reason ? ' (' + ev.reason + ')' : ''));
         break;
       }
+    }
+    // Of several waits, those of an agent that just ended are over. A lone one goes with the next sign of its asker, above.
+    if (before.waits.length > 1) {
+      endWaits(st, function (x) { var k = agentKeyFor(st, x.agent); return before.running.indexOf(k) >= 0 && st.agents[k].status !== 'running'; });
+      if (!st.waiting && st.meta.status === 'waiting') st.meta.status = 'active';
     }
     if (!old) story(st, ev, t, agentKeyFor(st, ev.agent) || 'main', before);
     return st;
@@ -836,6 +862,15 @@
     if (st.storyOpen[k]) { st.storyOpen[k].end = t; delete st.storyOpen[k]; }
     if (kind === 'work') delete st.storySeen[who];
   }
+  // Closes the items of waits that were open (had) and are not any more.
+  function storyWaits(st, t, had) {
+    function who(w) { return agentKeyFor(st, w.agent) || 'main'; }
+    var open = openWaits(st).map(who), gone = had.map(who).filter(function (k) { return open.indexOf(k) < 0; });
+    Object.keys(st.storyOpen).forEach(function (k) {
+      var it = st.storyOpen[k];
+      if (it.kind === 'waiting' && (!st.waiting || gone.indexOf(it.who) >= 0)) storyClose(st, t, 'waiting', it.who);
+    });
+  }
   // The task a tool call belongs to: the one this agent started last, else the only one it was launched for.
   function storyTask(st, who) {
     var best = null;
@@ -864,7 +899,7 @@
   }
   // What story() compares with, taken before the event is applied. The forecast runs only when a task is about to finish.
   function storyBefore(st, ev, t) {
-    var b = { mission: st.mission, agents: st.agentOrder.length, waiting: st.waiting, tasks: {}, eta: null,
+    var b = { mission: st.mission, agents: st.agentOrder.length, waits: openWaits(st), tasks: {}, eta: null,
       running: st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; }) };
     var ending = null;
     storyTouched(st, ev).forEach(function (tk) {
@@ -889,10 +924,11 @@
       if (it.kind === 'work') over = over || stopped.indexOf(it.who) >= 0 || (moved && storyTask(st, it.who) !== it.task) ||
         (ev.kind === 'agent_launch' && !ev.bg && it.who === who); // it waits for the agent it launched
       else if (it.kind === 'stuck') over = over || !st.loops[it.who];
-      else if (it.kind === 'waiting') over = over || !st.waiting;
+      else if (it.kind === 'waiting') return; // below
       else over = over || (!PASSIVE[ev.kind] && !ev.agent && ev.kind.indexOf('agent_') < 0); // standby: main moves again
       if (over) storyClose(st, t, it.kind, it.who);
     });
+    storyWaits(st, t, before.waits);
 
     if (st.mission > before.mission) {
       storyLeadIn(st);
@@ -937,7 +973,6 @@
       case 'waiting': {
         var w = agentKeyFor(st, st.waiting.agent) || 'main', cur = st.storyOpen['waiting:' + w];
         if (cur && cur.text === st.waiting.text) break; // the same prompt, announced again
-        if (before.waiting) storyClose(st, t, 'waiting', agentKeyFor(st, before.waiting.agent) || 'main');
         storyClose(st, t, 'work', w);
         storyAdd(st, t, 'waiting', w, { task: storyTask(st, w), text: st.waiting.text });
         break;
@@ -1103,7 +1138,7 @@
           return ag.status === 'running' ? ag.realId || ag.bg : resumed(ag); // a launch that was denied never started
         });
         return left.length ? w + ' is waiting for ' + (left.length > 1 ? left.length + ' agents' : storyWho(st, left[0]).replace(/^The/, 'the')) + ' to finish'
-          : w + ' is finished for now. Your turn';
+          : w + ' has stopped for now. Your turn';
       }
       case 'plan': return item.text === 'shown' ? w + ' showed you plan version ' + item.version
         : item.text === 'approved' ? 'You approved plan version ' + item.version : 'You sent plan version ' + item.version + ' back';
@@ -1711,6 +1746,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, heldUp: heldUp, taskOf: taskOf, asks: asks, sessionView: sessionView, storyText: storyText, storyGroups: storyGroups, turns: turns, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, heldUp: heldUp, taskOf: taskOf, asks: asks, sessionView: sessionView, openWaits: openWaits, dropWait: dropWait, storyText: storyText, storyGroups: storyGroups, turns: turns, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, recap: recap, replay: replay, pad: pad, segments: segments, visible: visible, marked: marked, label: label, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
 });

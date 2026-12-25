@@ -37,7 +37,7 @@ See [How it works](README.md#how-it-works) for how the parts talk. Under `missio
 | `web/motion.js` | Page changes, gliding rows, the sheet and the phone swipes |
 | `web/gantt.js` | The timeline chart, shared with the board |
 | `web/reply.js`, `web/reply.css` | Pairing, answer cards, plan review and notes |
-| `web/sessions.js` | The session list: groups, search, Later and keys |
+| `web/sessions.js` | The session list (groups, search, Later and keys) and the shared clock on All sessions |
 | `web/plan.js` | Plan display, diff and matching |
 | `web/review.js`, `web/review.css` | Changes by task and the recap picture |
 | `web/share.js` | The finish moment and the picture to share |

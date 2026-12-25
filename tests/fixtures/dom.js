@@ -137,7 +137,7 @@ function openPage({ api = null, phone = false, search = '', events = [], path: p
   const $ = id => { if (byId[id] && root.contains(byId[id])) return byId[id]; return (byId[id] = root.querySelector('#' + id)); };
   Object.assign(doc, {
     getElementById: $, createTextNode(s) { const e = new El('#text', doc); e.nodes.push(String(s)); return e; }, createElement: tag => new El(tag, doc), querySelector: s => root.querySelector(s), querySelectorAll: s => root.querySelectorAll(s),
-    addEventListener(type, fn) { (doc.on[type] = doc.on[type] || []).push(fn); }, hasFocus: () => true,
+    addEventListener(type, fn) { (doc.on[type] = doc.on[type] || []).push(fn); }, removeEventListener(type, fn) { doc.on[type] = (doc.on[type] || []).filter(f => f !== fn); }, hasFocus: () => true,
     body: root.querySelector('body'), documentElement: root.querySelector('html')
   });
   const store = Object.assign(key ? { 'cockpit-key': key } : {}, saved);

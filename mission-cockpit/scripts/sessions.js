@@ -140,9 +140,9 @@ function create({ cfg, Core, History, cardOf = () => null }) {
     s.events.push(ev);
     Core.apply(s.state, ev);
     if (s.events.length > 20000) {
-      // Keep every task/agent event; thin out the oldest tool events.
+      // Keep every task/agent event, and every answer from the user; thin out the oldest tool events.
       let drop = 5000;
-      s.events = s.events.filter(e => !((e.kind === 'tool' || e.kind === 'tool_start') && drop-- > 0));
+      s.events = s.events.filter(e => !(((e.kind === 'tool' && !TOOLS.has(e.name)) || e.kind === 'tool_start') && drop-- > 0));
     }
     for (const fn of listeners) fn(s, ev);
     save(s);

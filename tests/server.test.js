@@ -1049,3 +1049,23 @@ test("A: after a background agent's interrupt, a plan approved in the terminal i
     assert.ok((await page.until('init'))[0].events.some(e => e.kind === 'plan' && e.decision === 'approved'));
   } finally { page.close(); }
 });
+
+test('a running task gone quiet reaches an open page by the timed check, and the next event brings it back', async () => {
+  await withServer({}, { COCKPIT_CHECK_MS: '200' }, async ({ port, token }) => {
+    const post = ev => req('POST', '/api/event', { sid: 'hush', ...ev }, { 'x-cockpit': token }, port);
+    const t = Date.now() - Core.STALL_MS + 3000; // five minutes of silence, 3 s from now
+    await post({ kind: 'prompt', text: 'hi', t });
+    await post({ kind: 'task_create', id: '1', subject: 'Build', t });
+    await post({ kind: 'task_update', id: '1', status: 'in_progress', t });
+    const page = watch('/api/s/hush/stream', port, pageKey(token));
+    try {
+      await page.ready;
+      const last = () => page.events('sessions').at(-1)[0].view;
+      assert.equal((await page.until('sessions'))[0][0].view.state, 'working');
+      await until(() => last().state === 'turn', 8000);
+      assert.equal(last().line, 'Nothing has happened for 5 minutes');
+      await post({ kind: 'tool', name: 'Read', summary: 'a.js' });
+      await until(() => last().state === 'working');
+    } finally { page.close(); }
+  });
+});

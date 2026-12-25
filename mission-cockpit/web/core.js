@@ -233,7 +233,7 @@
   // {state: question|plan|permission|stuck|working|turn|done, line, since, holds, start, finish}. card: the open
   // question or plan card, or null. line is the task's subject or a fixed sentence, never a prompt (so no
   // session or mission label), question, path or command: /api/v1 returns it. A false "needs you" or "stuck"
-  // is the worst failure, so whatever is in doubt reads "turn".
+  // is the worst failure, so whatever is in doubt reads "turn". "turn" therefore does not mean Claude finished.
   function sessionView(st, now, card) {
     var w = st.waiting, last = st.meta.last || 0, eta = st.meta.status === 'ended' ? null : forecast(st, st.mission, now).eta;
     function view(state, since, line, holds) {
@@ -254,21 +254,24 @@
       .sort(function (a, b) { return b.started - a.started; });
     // A session only just opened, resumed or compacted by hand has nothing going on until something happens.
     var live = statusAt(st, now) === 'active' && !st.meta.fresh;
-    if (live) {
-      // A sub-agent's loop counts only while it is running and was heard from lately.
-      var who = Object.keys(st.loops).filter(function (k) {
-        var a = st.agents[k];
-        return k === 'main' || (a.status === 'running' && now - (a.lastAt || a.started) <= HUNG_MS);
-      })[0];
-      var moving = now - last <= STALL_MS || Object.keys(st.openTools).some(function (id) { return now - st.openTools[id].t <= HUNG_MS; });
-      var stuck = who ? open.filter(function (tk) { return ownerKey(st, tk) === who; })[0] || open[0]
-        : !moving && open.filter(function (tk) { return isStalled(st, tk, now); })[0];
-      if (who || stuck) return view('stuck', who ? st.loops[who].since : last, (stuck && stuck.subject) || storyWho(st, 'main') + ' is stuck');
-    }
     // Agents in the background keep working after Claude's own turn ends: only ones that really started (a
     // denied launch never did).
     var agents = now - last > HUNG_MS ? [] : st.agentOrder.map(function (k) { return st.agents[k]; })
       .filter(function (a) { return a.realId && background(st, a); });
+    if (live) {
+      // Only a real loop is "stuck". A sub-agent's counts while it is running and was heard from lately.
+      var who = Object.keys(st.loops).filter(function (k) {
+        var a = st.agents[k];
+        return k === 'main' || (a.status === 'running' && now - (a.lastAt || a.started) <= HUNG_MS);
+      })[0];
+      if (who) {
+        var looping = open.filter(function (tk) { return ownerKey(st, tk) === who; })[0] || open[0];
+        return view('stuck', st.loops[who].since, (looping && looping.subject) || storyWho(st, 'main') + ' is stuck');
+      }
+      // Silence alone proves nothing: a task left running with no call open and no agent behind it is your turn.
+      var called = Object.keys(st.openTools).some(function (id) { return now - st.openTools[id].t <= HUNG_MS; });
+      if (open.length && !agents.length && !called && now - last >= STALL_MS) return view('turn', last, 'Nothing has happened for 5 minutes');
+    }
     if (live || agents.length) {
       var began = agents.reduce(function (a, ag) { return Math.min(a, ag.started); }, ln.lane === 'working' ? ln.since : last);
       return view('working', began, (open[0] && open[0].subject) || storyWho(st, 'main') + ' is working');

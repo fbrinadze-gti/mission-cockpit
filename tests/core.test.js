@@ -1264,12 +1264,19 @@ test('sessionView: a wait of 2 hours is "turn", unless a card is still open for 
   assert.equal(view(st, 600 * MIN, { ...card, tool: 'ExitPlanMode' }).state, 'plan');
 });
 
-test('sessionView: a loop, or an active session where nothing moved for 5 minutes, is "stuck"', () => {
+test('sessionView: only a loop is "stuck"; a running task gone quiet for 5 minutes is your turn', () => {
   const loop = run([...running, fail, fail, fail]);
   assert.deepEqual([view(loop).state, view(loop).line], ['stuck', 'Build endpoint']);
   const quiet = run(running);
-  assert.equal(view(quiet, 4 * MIN).state, 'working');
-  assert.equal(view(quiet, 6 * MIN).state, 'stuck');
+  assert.equal(view(loop, 6 * MIN).state, 'stuck', 'a loop, however quiet');
+  assert.equal(view(quiet, 5 * MIN - 1000).state, 'working');
+  const v = view(quiet, 5 * MIN);
+  assert.deepEqual([v.state, v.line, v.since], ['turn', 'Nothing has happened for 5 minutes', quiet.meta.last]);
+  assert.equal(Core.lane(quiet, quiet.meta.last + 5 * MIN).lane, 'working', 'lane keeps its value');
+  const behind = run([...running, lookAgent(true), started, launched]);
+  assert.equal(view(behind, 10 * MIN).state, 'working', 'a background agent is running');
+  Core.apply(quiet, { t: quiet.meta.last + 20 * MIN, kind: 'tool', name: 'Read', summary: 'a.js' });
+  assert.equal(view(quiet).state, 'working', 'something happened again');
   assert.equal(view(run([{ kind: 'prompt', text: 'Think' }]), 6 * MIN).state, 'working', 'no task running: not stuck');
   const busy = run([...running, { kind: 'tool_start', id: 'u1' }]);
   assert.equal(view(busy, 10 * MIN).state, 'working', 'a call is still running');

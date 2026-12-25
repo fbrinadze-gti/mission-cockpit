@@ -24,7 +24,6 @@ var clockFmt = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' 
 function clockTime(t) { return clockFmt.format(t); } // "4:58 PM", as this browser writes it
 // A button that shows and hides another element.
 function setOpen(btn, el, open) { btn.setAttribute('aria-expanded', String(open)); el.hidden = !open; }
-function ago(t) { var s = (now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; }
 function usageTxt(u) { return u ? ' · ' + compact(u.tokens) + (u.cost != null ? ' · ' + money(u.cost) : '') : ''; }
 var shortType = Gantt.shortType, sdur = Gantt.sdur;
 function color(key) { return Gantt.color(st, key); }
@@ -199,13 +198,15 @@ document.querySelectorAll('[data-range]').forEach(function (b) {
   });
 });
 showRange();
+// Silence alone is never "stuck": five quiet minutes with nothing running is your turn, as in the session list.
+function quiet(t) { return st.meta.status === 'active' && Core.sessionView(st, t, null).state === 'turn'; }
 function lanesOf(m, t) { return Gantt.lanesOf(st, m, t); }
 function laneTip(key, full) {
   var m = curMission(), t = now(), ln = lanesOf(m, t).filter(function (x) { return x.key === key; })[0];
   if (!ln) return '';
   var a = st.agents[key], b = Core.busyStats(st, key, ln.s, ln.e), idleMs = b.idle.reduce(function (n, g) { return n + g[1] - g[0]; }, 0);
   var u = key === 'main' ? st.mainUsage : a && a.usage, marks = st.marks.filter(function (mk) { return mk.agent === key && mk.t >= ln.s && mk.t <= ln.e; });
-  var rows = [['STATUS', key === 'main' ? STATUS[shownStatus || st.meta.status] : a.status], ['LAUNCHED', hhmmss(ln.s)],
+  var rows = [['STATUS', key === 'main' ? STATUS[quiet(t) ? 'idle' : shownStatus || st.meta.status] : a.status], ['LAUNCHED', hhmmss(ln.s)],
     ['BUSY', b.pct + '%  (' + dur(b.busyMs) + ' of ' + dur(ln.e - ln.s) + ')'], ['IDLE GAPS', b.idle.length ? b.idle.length + '  (' + dur(idleMs) + ')' : 'none'],
     ['TOOL CALLS', String(key === 'main' ? Core.summary(st, m).tools - st.agentOrder.reduce(function (n, k) { return n + st.agents[k].tools; }, 0) : a.tools)],
     ['LAST TOOL', (key === 'main' ? st.mainLast : a.lastTool) || '—'], ['TOKENS', u ? compact(u.tokens) : '—'], ['COST', u && u.cost != null ? money(u.cost) : '—'],
@@ -250,7 +251,7 @@ function renderEta(fc, pva, t) {
 /* ---------- the timeline's rows (v1.13.0): one per task, with its story ---------- */
 // Row state -> [word, colour of its bar]. Paused: under way, but the turn or the session is over.
 var TONES = { done: ['Done', 'var(--good)'], work: ['Working', 'var(--work)'], needs: ['Needs you', 'var(--need)'], stuck: ['Stuck', 'var(--stuck)'],
-  paused: ['Paused', 'var(--quiet)'], wait: ['Waiting', 'var(--quiet)'], ready: ['Ready', 'var(--quiet)'], none: ['', 'var(--quiet)'] };
+  quiet: ['Your turn', 'var(--quiet)'], paused: ['Paused', 'var(--quiet)'], wait: ['Waiting', 'var(--quiet)'], ready: ['Ready', 'var(--quiet)'], none: ['', 'var(--quiet)'] };
 var STORY_CLS = { failed: 'fail', stuck: 'bad', waiting: 'ask', done: 'good' };
 var feedView = 'story';      // 'story' or 'details' in every open row, or 'changes' in place of the rows
 try { if (localStorage.getItem('cockpit-feed') === 'details') feedView = 'details'; } catch (e) {}
@@ -287,7 +288,7 @@ function toneOf(tk, t) {
   if (tk.status === 'pending') return Core.isBlocked(st, tk) ? 'wait' : 'ready';
   var ag = tk.agentKey && st.agents[tk.agentKey], status = Core.statusAt(st, t);
   if (status === 'ended' || (status === 'idle' && !(ag && ag.status === 'running'))) return 'paused';
-  return openItem('stuck', tk.key) || Core.isStalled(st, tk, t) ? 'stuck' : 'work';
+  return openItem('stuck', tk.key) ? 'stuck' : Core.isStalled(st, tk, t) && quiet(t) ? 'quiet' : 'work';
 }
 function andList(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
 // The row already names its task, so its sentences say "this task".
@@ -300,7 +301,7 @@ function lineOf(tk, tone, items, t) {
   if (tone === 'wait') return 'Waiting for ' + andList(tk.blockedBy.filter(function (k) { var b = st.tasks[k]; return b && !b.deleted && b.status !== 'completed'; }).map(function (k) { return '#' + st.tasks[k].id; }));
   if (tone === 'ready') return 'Ready to start';
   var it = tone === 'needs' ? openItem('waiting', tk.key) : tone === 'stuck' ? openItem('stuck', tk.key) : null;
-  if (tone === 'stuck' && !it) return 'No activity for ' + dur(t - Core.lastActivity(st, tk));
+  if (tone === 'quiet' || (tone === 'work' && Core.isStalled(st, tk, t))) return 'Nothing has happened for 5 minutes';
   if (tone === 'done') {
     it = items.filter(function (x) { return x.kind === 'done'; }).pop();
     if (!it) return 'Finished at ' + clockTime(tk.done) + (tk.started ? ', after ' + dur(tk.done - tk.started) : ''); // the story keeps only so much
@@ -339,12 +340,13 @@ function drawRow(key, tone, name, line, open, body) {
   if (r.tone !== tone) { r.tone = tone; r.el.className = 'task s-' + tone; }
   put(r.btn, '<span class="nm">' + name + '</span><span class="sn">' + (TONES[tone][0] && line.indexOf(TONES[tone][0]) !== 0 ? '<span class="wd">' + TONES[tone][0] + '.</span> ' : '') + esc(line) + '</span>');
   if (r.open !== open) { r.open = open; setOpen(r.btn, r.body, open); }
-  // A stuck task's recovery prompt, and a note to Claude where this page can send one.
+  // The recovery prompt of a task that is stuck or has gone quiet, and a note to Claude where this page can send one.
   var note = open && key !== 'fold' && CockpitReply.noteButton(key === 'mission' ? null : key);
   if (note) { if (note.parentNode !== r.act) r.act.appendChild(note); } else if (open && r.note) r.note.remove();
   r.note = note || (open ? null : r.note);
-  r.copy.hidden = tone !== 'stuck';
-  r.act.hidden = !(open && (note || tone === 'stuck'));
+  var help = tone === 'stuck' || tone === 'quiet' || (tone === 'work' && Core.isStalled(st, st.tasks[key], now()));
+  r.copy.hidden = !help;
+  r.act.hidden = !(open && (note || help));
   if (open) put(r.body, body());
 }
 // Text (or a pick) somebody has put in the fields of el.
@@ -372,7 +374,7 @@ function arrange(m, plan, hasMission, tones) {
   } else {
     var done = plan.filter(function (k) { return tones[k] === 'done'; }).sort(function (a, b) { return st.tasks[a].done - st.tasks[b].done; });
     if (done.length > 5 && done.length < plan.length) done.slice(0, -1).forEach(function (k) { if (!noted(k)) folded[k] = 1; });
-    var rank = function (k) { return tones[k] === 'needs' ? 0 : tones[k] === 'stuck' ? 1 : k === 'mission' ? 2 : 3; };
+    var rank = function (k) { return tones[k] === 'needs' ? 0 : tones[k] === 'stuck' || tones[k] === 'quiet' ? 1 : k === 'mission' ? 2 : 3; };
     all.sort(function (a, b) { return rank(a) - rank(b); });
     var inFold = all.filter(function (k) { return folded[k]; });
     keys = all.filter(function (k) { return !folded[k]; });
@@ -416,7 +418,7 @@ function renderRows(m, t) {
     });
   }
   groups.forEach(function (g) {
-    var tk = st.tasks[g.task], tone = tones[g.task], dflt = tone === 'stuck';
+    var tk = st.tasks[g.task], tone = tones[g.task], dflt = tone === 'stuck' || tone === 'quiet';
     words[g.task] = tone;
     if (saidWords && saidWords[g.task] && saidWords[g.task] !== tone) said.push('Task ' + tk.id + ' ' + Core.trunc(tk.subject, 60) + ': ' + TONES[tone][0]);
     if (rowEls[g.task]) drawRow(g.task, tone, '<i>#' + esc(tk.id) + '</i>' + esc(tk.subject), lineOf(tk, tone, g.items, t), openRow(g.task, dflt), function () {
@@ -708,7 +710,7 @@ $('gantt').addEventListener('keydown', function (e) {
 /* ---------- agents: a line saying who is on it, and a card each behind it ---------- */
 $('crew-btn').addEventListener('click', function () { setOpen(this, $('agents'), $('agents').hidden); dirty = true; });
 function renderCrew() {
-  var ms = Core.statusAt(st, now()), run = st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; });
+  var ms = quiet(now()) ? 'idle' : Core.statusAt(st, now()), run = st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; });
   function who(key, name, live, what) {
     var lp = live && loopOf(key);
     return '<span class="who' + (lp ? ' stuck' : '') + '" style="--c:' + color(key) + '"><i class="lamp' + (live ? ' pulse' : '') + '"></i><b>' + esc(name) + '</b> ' + (lp ? 'stuck' : what) + '</span>';
@@ -721,7 +723,7 @@ function renderCrew() {
 function renderAgents() {
   renderCrew();
   if ($('agents').hidden) return;
-  var html = [], ms = Core.statusAt(st, now());
+  var html = [], ms = quiet(now()) ? 'idle' : Core.statusAt(st, now());
   var mainTasks = Core.missionTasks(st, curMission()).filter(function (t) { var o = ownerOf(t); return o && o.key === 'main' && t.status === 'in_progress'; });
   html.push('<div class="agent" style="--c:var(--ink)" data-agent="main"><div class="hd"><span class="lamp ' + (ms === 'active' ? 'ok pulse' : ms === 'idle' ? 'warn' : '') + '"></span><span class="ty">' + (st.meta.app === 'codex' ? 'Codex' : 'Claude') + '</span>' + loopBadge('main') + '<span class="st ' + (ms === 'active' ? 'run' : '') + '">' + esc(STATUS[ms] || '') + '</span></div>' +
     '<div class="ds">Orchestrator · ' + st.tools + ' tool calls' + usageTxt(st.mainUsage) + '</div>' + loopLine('main') +
@@ -835,7 +837,7 @@ function statuses() { var s = {}; st.order.forEach(function (k) { s[k] = st.task
 // shows its picture only when asked. was: each task's status before the event.
 var drawn = {}; // session id and mission number
 function finishedNow(was) {
-  if (demo === 'replay') return;
+  if (demo === 'replay' || hangarMode) return; // the demo plays on behind All sessions
   var k = st.order.filter(function (k) { return st.tasks[k].status === 'completed' && was[k] !== 'completed'; })[0], m = k && st.tasks[k].mission, id = sessionId + ':' + m;
   if (!k || drawn[id] || Core.missionState(st, m) !== 'done') return;
   drawn[id] = 1;
@@ -866,6 +868,7 @@ function leave(go) {
 }
 function visit(url) {
   var id = idOf(url);
+  if (demo === true) return demoGo(id);
   if (!isShown(id)) leave(function () { openSession(id); });
 }
 // Leaving was agreed to: this holds for what was typed by then.
@@ -873,7 +876,7 @@ function visit(url) {
 window.addEventListener('beforeunload', function (e) { if (demo !== true && unsent(true)) { e.preventDefault(); e.returnValue = ''; } }); // a kept answer would go with the tab
 document.addEventListener('click', function (e) {
   var a = e.target.closest && e.target.closest('a'), to = a && a.getAttribute('href') || '';
-  if (!/^\/(s\/|$)/.test(to) || demo === true || !key || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if (!/^(\?demo#)?\/(s\/|$)/.test(to) || (demo !== true && !key) || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   e.preventDefault(); visit(to);
 });
 function renderNotice() {
@@ -915,7 +918,7 @@ window.addEventListener('pageshow', function (e) {
 /* ---------- moving between sessions, with no reload ---------- */
 // Each history entry carries its number, so Back can be undone while the page asks about an unsent answer.
 var at = 0, visits = 0;      // this entry's number; how many times the page has moved
-function idOf(url) { var m = /^\/s\/([^/?#]+)/.exec(url); return m ? decodeURIComponent(m[1]) : null; }
+function idOf(url) { var m = /^(?:\?demo#)?\/s\/([^/?#]+)/.exec(url); return m ? decodeURIComponent(m[1]) : null; }
 function urlOf(id) { return id === null ? '/' : '/s/' + encodeURIComponent(id); }
 function isShown(id) { return demo !== 'replay' && (id === null ? hangarMode : !hangarMode && id === sessionId); }
 // Shows a session, or with null all of them. popped: the browser has already changed the address.
@@ -927,9 +930,8 @@ function openSession(id, popped) {
   }
   if (es) { es.close(); es = null; }
   visits++;
-  var was = sessionId, over = narrow.matches && hangarMode && id !== null, pg = $('page');
-  clearTimeout(backTimer); pg.classList.remove('off');
-  if (sheet) { var s = sheet; s.close(); s.close(); } // at once: the card's place is needed
+  var was = sessionId, over = hangarMode && id !== null;
+  clearPage();
   leaving = leaving && id === null; // all sessions shows the same card, with the same unsent answer
   sessionId = id; hangarMode = id === null;
   forgetSession();
@@ -937,15 +939,24 @@ function openSession(id, popped) {
   if (hangarMode) hangar(); else connectSession(id);
   CockpitReply.moved();
   drawList(); renderNotice(); placePages();
-  if (over && !CockpitMotion.calm()) { // slides in over the list
+  arrive(id, was, over);
+  if (visits > 1) $('live').textContent = 'Opened ' + (hangarMode ? 'all sessions' : nameOf(id));
+}
+function clearPage() {
+  clearTimeout(backTimer); $('page').classList.remove('off');
+  if (sheet) { var s = sheet; s.close(); s.close(); } // at once: the card's place is needed
+}
+// The page that was opened comes in, and takes the focus where it covered the list or uncovered it.
+function arrive(id, was, over) {
+  var pg = $('page');
+  if (over && narrow.matches && !CockpitMotion.calm()) { // slides in over the list
     pg.style.transition = 'none'; pg.classList.add('off'); void pg.offsetWidth;
     pg.style.transition = ''; pg.classList.remove('off');
   } else if (visits > 1) CockpitMotion.swap(pg);
   if (narrow.matches && visits > 1) {
-    var to = id === null ? [].filter.call($('session-list').querySelectorAll('.ses a'), function (a) { return a.getAttribute('href') === urlOf(was || ''); })[0] : $('mission-name');
+    var to = id === null ? [].filter.call($('session-list').querySelectorAll('.ses a'), function (a) { return idOf(a.getAttribute('href')) === was; })[0] : $('mission-name');
     if (to) to.focus({ preventScroll: true });
   }
-  if (visits > 1) $('live').textContent = 'Opened ' + (hangarMode ? 'all sessions' : nameOf(id));
 }
 /* ---------- below 1050 px: one page at a time (motion.js) ---------- */
 // The list lies under the open session; "/" shows the list or, by the tab bar, all sessions.
@@ -963,10 +974,11 @@ function showTab(tab) {
 document.querySelectorAll('[data-tab]').forEach(function (b) { b.addEventListener('click', function () { showTab(b.getAttribute('data-tab')); if (window.scrollTo) window.scrollTo(0, 0); }); });
 narrow.addEventListener('change', function () { placePages(); dirty = true; });
 function goBack() {
+  var open = demo === true ? demoGo : openSession;
   leave(function () {
-    if (!narrow.matches || CockpitMotion.calm()) return openSession(null);
+    if (!narrow.matches || CockpitMotion.calm()) return open(null);
     $('page').classList.add('off'); // its own transition; Back only counts once it is out of sight
-    backTimer = setTimeout(function () { openSession(null); }, 500);
+    backTimer = setTimeout(function () { open(null); }, 500);
   });
 }
 $('back-btn').addEventListener('click', goBack);
@@ -974,7 +986,7 @@ window.addEventListener('scroll', function () { document.body.classList.toggle('
 // A question from the list, in a sheet over it. The one card moves in with what is typed in it, and always back.
 function askInSheet(id) {
   if (!CockpitReply.showFor(id)) return visit(urlOf(id)); // this page is not paired, or the answer is on its way
-  sheet = CockpitMotion.sheet(slotEl, function () { return [].filter.call($('session-list').querySelectorAll('.ses a'), function (a) { return a.getAttribute('href') === urlOf(id); })[0]; }, {
+  sheet = CockpitMotion.sheet(slotEl, function () { return [].filter.call($('session-list').querySelectorAll('.ses a'), function (a) { return idOf(a.getAttribute('href')) === id; })[0]; }, {
     guard: function () { var c = CockpitReply.showing(); return !(c && typedIn(c.el)) || confirm('Your answer is not sent yet. Close anyway? It will still be here.'); },
     onClose: function () { sheet = null; slotHome.appendChild(slotEl); }
   });
@@ -1087,21 +1099,27 @@ function connectSession(id) {
 /* ---------- the session list (sessions.js) ---------- */
 function onList(list) {
   hangarList = list; drawList();
+  // The list knows of a question that closed with no event, as after Esc: every wait newer than the one it shows is over.
+  // A list from before the question says nothing about it.
+  var s = !demo && list.filter(function (x) { return x.id === sessionId; })[0];
+  while (s && s.view && st.waiting && s.last >= st.waiting.t && (!CockpitSessions.needsYou(s) || (s.waiting && s.waiting.t < st.waiting.t))) { Core.dropWait(st, now()); dirty = true; }
   if (hangarMode) renderHangar();
 }
 function drawList() {
-  var on = !!hangarList && demo !== true;
+  if (demo === true) hangarList = demoList();
+  var on = !!hangarList;
   if ($('sessions').hidden === on) { $('sessions').hidden = !on; document.body.classList.toggle('listed', on); placePages(); dirty = true; }
   if (hangarMode) $('hangar-btn').setAttribute('aria-current', 'page'); else $('hangar-btn').removeAttribute('aria-current');
-  if (on) CockpitMotion.glide($('session-list'), function () { CockpitSessions.renderList($('session-list'), hangarList, { current: sessionId, asks: CockpitReply.questions() }); });
+  if (on) CockpitMotion.glide($('session-list'), function () { CockpitSessions.renderList($('session-list'), hangarList, listOpts()); });
 }
+function listOpts() { return { current: shownSid(), asks: CockpitReply.questions(), demo: demo === true }; }
 // Later on a question's card: until this session has a new question.
 function cardLater(c) {
   var s = (hangarList || []).filter(function (x) { return x.id === c.sid; })[0], v = s && s.view;
   CockpitSessions.setLater(c.sid, v && /^(question|plan|permission)$/.test(v.state) ? v.since : c.t);
   endSheet('Set aside');
 }
-CockpitSessions.init({ visit: visit, ask: askInSheet, answerLater: function () { $('live').textContent = 'Set aside until Claude asks something new'; } });
+CockpitSessions.init({ visit: visit, ask: askInSheet, redrawClock: renderHangar, answerLater: function () { $('live').textContent = 'Set aside until Claude asks something new'; } });
 $('replay-btn').addEventListener('click', function () { if (recorded.length) leave(startReplay); });
 // Clipboard API where allowed, else a hidden textarea + execCommand (older browsers, denied permission).
 function copyText(text, done) {
@@ -1120,41 +1138,19 @@ $('copy-btn').addEventListener('click', function () {
 });
 $('recap-btn').addEventListener('click', function () { CockpitReview.recapDialog(Core.recap(st, curMission())); });
 
-/* ---------- ALL SESSIONS: attention inbox and status lanes (#74, #75) ---------- */
-var hangarList = null, hangarHtml = '';
-var LANE_TAG = { needs: ['WAITING ON YOU', 'var(--amber)'], working: ['ACTIVE', 'var(--green)'], idle: ['IDLE', 'var(--dim)'], done: ['DONE', 'var(--green)'] };
-var LANES = [['needs', 'NEEDS YOU'], ['working', 'WORKING'], ['idle', 'IDLE'], ['done', 'DONE']];
-function waitAge(t) { var m = Math.floor((now() - t) / 60000); return m < 1 ? '<1m' : m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; }
-function hangarCard(s) {
-  var T = Math.max(1, s.total), tag = LANE_TAG[s.lane] || LANE_TAG.idle;
-  return '<a class="card" href="/s/' + encodeURIComponent(s.id) + '"><div class="p"><span>' + esc((s.project || 'SESSION').toUpperCase()) + (s.branch ? ' @ ' + esc(s.branch) : '') + '</span><span style="color:' + tag[1] + '">' + tag[0] + '</span></div>' +
-    '<div class="lb">' + esc(Core.trunc(s.label || 'Untitled session', 110)) + '</div>' +
-    (s.lane === 'needs' && s.waiting ? '<div class="wt">⚠ ' + esc(Core.trunc(s.waiting.text || 'Claude needs your input', 140)) + ' · ' + 'waiting ' + waitAge(s.waiting.t) + '</div>' : '') +
-    '<div class="bar"><i style="width:' + (s.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (s.running / T * 100) + '%;background:var(--cyan)"></i></div>' +
-    '<div class="p"><span>' + s.done + '/' + s.total + ' TASKS · ' + s.agentsActive + ' AGENTS · M' + (s.mission || 0) + '</span><span>' + (s.laneSince || s.last ? ago(s.laneSince || s.last) : '') + '</span></div></a>';
-}
+/* ---------- ALL SESSIONS: the shared clock (sessions.js) ---------- */
+var hangarList = null;
 function renderHangar() {
-  var list = hangarList, h = $('hangar'), html;
-  if (!list) return;
-  var need = list.filter(function (s) { return s.lane === 'needs'; }).length;
-  var act = list.filter(function (s) { return s.status === 'active' || s.status === 'waiting'; }).length;
-  $('status').className = 'stat s-status' + (act ? ' working' : ''); $('status').textContent = act + ' active';
+  if (!hangarList) return;
+  var n = CockpitSessions.renderClock($('shared-clock'), hangarList, listOpts()), need = n.needs;
+  $('status').className = 'stat s-status' + (n.active ? ' working' : ''); $('status').textContent = n.active + ' active';
   document.title = need ? '(' + need + ') Needs you · Mission Cockpit' : 'Mission Cockpit';
-  if (!list.length) html = '<div class="empty"><b>HANGAR EMPTY</b>Start building something in Claude Code and its cockpit appears here.</div>';
-  else html = LANES.map(function (l) {
-    var cards = list.filter(function (s) { return (s.lane || 'idle') === l[0]; });
-    if (!cards.length && l[0] !== 'needs') return '';
-    return '<section class="lane ' + l[0] + '"><h3>' + l[1] + ' · ' + cards.length + '</h3>' +
-      (cards.length ? '<div class="cards">' + cards.map(hangarCard).join('') + '</div>' : '<div class="none">Nothing needs you.</div>') + '</section>';
-  }).join('');
-  if (html === hangarHtml) return; // unchanged: keep keyboard focus on the cards
-  hangarHtml = html; h.innerHTML = html;
 }
 setInterval(function () { if (hangarMode) renderHangar(); }, 1000);
 // Switches the page between one session and all of them; what only a session has is emptied, not just covered.
 function showHangar(on) {
   document.body.classList.toggle('hangar', on);
-  ['cockpit', 'picker-cell'].forEach(function (id) { $(id).style.display = on ? 'none' : ''; });
+  ['cockpit', 'picker-cell'].forEach(function (id) { $(id).style.display = on || (demo === true && id === 'picker-cell') ? 'none' : ''; });
   $('hangar').style.display = on ? 'block' : 'none'; $('menu-btn').hidden = on;
   if (!on) return;
   $('mission-name').textContent = $('bar-name').textContent = 'All sessions'; $('mission-name').title = '';
@@ -1253,9 +1249,24 @@ function demoSay(text) {
 function startDemo() {
   demo = true; setLink('demo', 'Demo feed');
   $('picker-cell').style.display = 'none';
+  $('hangar-btn').setAttribute('href', '?demo#/');
   $('demo').style.display = 'flex';
   $('replay').onclick = runDemo;
-  runDemo();
+  runDemo(); drawList();
+}
+// The demo's own list: the session that plays, and three samples that are only rows. No stream, no request, no new address.
+function demoList() {
+  var m = st.missions[st.mission - 1], t = now();
+  return [{ id: 'demo', label: m && m.label || st.meta.label || 'Demo session', project: st.meta.project, branch: st.meta.branch, last: st.meta.last || t, view: Core.sessionView(st, t, null) }].concat(CockpitDemo.sessions(t));
+}
+function demoGo(id) {
+  if (id !== null && id !== 'demo') return demoSay('This is a sample session, so there is nothing more to open.');
+  if (hangarMode === (id === null)) return;
+  CockpitShare.dismiss(); clearPage(); visits = 2; // the demo itself was the first page
+  hangarMode = id === null;
+  showHangar(hangarMode); drawList(); placePages(); arrive(id, 'demo', !hangarMode); dirty = true;
+  if (window.scrollTo) window.scrollTo(0, 0);
+  $('live').textContent = 'Opened ' + (hangarMode ? 'all sessions' : 'the demo session');
 }
 
 // Replay a recorded session: real order, quiet gaps squeezed so an hour plays in about a minute.
@@ -1285,7 +1296,7 @@ CockpitReply.init({
   state: function () { return st; },
   states: function () { // ALL SESSIONS: the list's items say who is waiting, for what and in which project
     var all = {}, sid = shownSid();
-    if (hangarMode) (hangarList || []).forEach(function (s) { all[s.id] = s; }); else if (sid) all[sid] = st;
+    if (hangarMode) (hangarList || []).forEach(function (s) { all[s.id] = CockpitSessions.needsYou(s) ? s : Object.assign({}, s, { waiting: null }); }); else if (sid) all[sid] = st;
     return all;
   },
   sid: shownSid,

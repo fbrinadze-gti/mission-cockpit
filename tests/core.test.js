@@ -1486,3 +1486,74 @@ test('sessionView: waiting on a quiet sub-agent is work, one cut off or never st
   assert.equal(view(run([...running, lookAgent(false)]), 6 * MIN).state, 'turn', 'a denied launch');
   assert.equal(view(run(sub), 31 * MIN).state, 'turn', 'the 30 minute limit stays');
 });
+
+// ---- a wait hidden by a newer one comes back ----
+const PERM = 'Claude needs your permission to use Bash', QUESTION = 'Claude asked you a question', PLAN = 'Claude wants you to review a plan';
+const waitsFor = (agent, text) => ({ kind: 'waiting', agent, text });
+const bgAgent = id => [{ kind: 'agent_launch', type: 'Explore', desc: id, bg: true }, { kind: 'agent_start', agent_id: id, agent_type: 'Explore' }, { kind: 'agent_result', desc: id, bg: true, agent_id: id }];
+const under = [prompt, ...bgAgent('a1'), { kind: 'tool_start', id: 's1', agent: 'a1' }, waitsFor('a1', PERM)];
+const shows = st => [st.meta.status, st.waiting && st.waiting.agent, view(st).state];
+const HELD = ['waiting', 'a1', 'permission'];
+
+test("a sub-agent's permission under Claude's question comes back once the question is closed or answered", () => {
+  const asked = [...under, waitsFor(null, QUESTION)], first = run(under).waiting;
+  assert.deepEqual(shows(run(asked)), ['waiting', null, 'question'], 'the newest shows');
+  const closed = run(asked); Core.dropWait(closed, closed.meta.last);
+  for (const st of [closed, run([...asked, { kind: 'tool', name: 'AskUserQuestion' }]), run([...asked, stop]), run([...asked, esc])]) {
+    assert.deepEqual(shows(st), HELD); assert.deepEqual(st.waiting, first);
+    assert.deepEqual(st.story.filter(i => i.kind === 'waiting' && i.end == null).map(i => i.who), ['A1']);
+    Core.apply(st, { t: st.meta.last + 1, kind: 'tool', name: 'Bash', summary: 'ls', id: 's1', agent: 'a1' });
+    assert.equal(st.waiting, null);
+    assert.ok(!st.story.some(i => i.kind === 'waiting' && i.end == null));
+  }
+});
+
+test('and after a plan is sent back; a plan under a newer permission is the one that ends', () => {
+  const shown = { kind: 'plan', version: 1, decision: 'shown' }, back = { kind: 'plan', version: 1, decision: 'sentback' };
+  assert.deepEqual(shows(run([...under, waitsFor(null, PLAN), shown, back])), HELD);
+  const st = run([prompt, ...bgAgent('a1'), waitsFor(null, PLAN), shown, waitsFor('a1', PERM), back]);
+  assert.deepEqual(shows(st), HELD);
+  Core.apply(st, { t: st.meta.last + 1, ...ran('a1') });
+  assert.equal(st.waiting, null, 'the plan is not back');
+});
+
+test('with two sub-agents, each keeps its own wait, whichever is answered first', () => {
+  const two = [prompt, ...bgAgent('a1'), ...bgAgent('a2'), waitsFor('a1', PERM), waitsFor('a2', PERM), waitsFor(null, QUESTION)];
+  const seen = who => { const st = run(two); return who.map(a => { Core.apply(st, { t: st.meta.last + 1, ...ran(a) }); return st.waiting && st.waiting.agent; }); };
+  assert.deepEqual(seen([undefined, 'a2', 'a1']), ['a2', 'a1', null]);
+  assert.deepEqual(seen(['a1', undefined, 'a2']), [null, 'a2', null]);
+});
+
+test('a covered wait is gone when its agent ends or was answered, and at a prompt, a resume or the end', () => {
+  const asked = [...under, waitsFor(null, QUESTION)], answer = { kind: 'tool', name: 'AskUserQuestion' };
+  for (const end of [{ kind: 'agent_stop', agent_id: 'a1' }, { kind: 'agent_result', desc: 'a1', ok: false }, ran('a1')]) {
+    const st = run([...asked, end, answer]);
+    assert.deepEqual([st.meta.status, st.waiting], ['active', null], end.kind);
+  }
+  assert.equal(run([...asked, { kind: 'agent_stop', agent_id: 'a1' }]).waiting.text, QUESTION, 'the question itself stays');
+  for (const end of [prompt, { kind: 'session_start', source: 'resume' }, { kind: 'session_end' }]) {
+    const st = run([...asked, end]);
+    assert.deepEqual([st.waiting, st.covered], [null, []], end.kind);
+  }
+});
+
+test("a covering agent that ends gives way to Claude's question", () => {
+  const st = run([prompt, ...bgAgent('a1'), waitsFor(null, QUESTION), waitsFor('a1', PERM), { kind: 'agent_stop', agent_id: 'a1' }]);
+  assert.deepEqual(shows(st), ['waiting', null, 'question']);
+});
+
+test('at most one wait for each agent, and none for an agent nobody knows', () => {
+  const st = run(under);
+  for (let i = 0; i < 50; i++) for (const a of [null, 'a1', 'ghost' + i]) Core.apply(st, { t: st.meta.last + 1, ...waitsFor(a, PERM + i) });
+  assert.ok(st.covered.length <= 2, String(st.covered.length));
+});
+
+test("Claude's question is not taken for the call a waiting sub-agent has open, and the log replays the same", () => {
+  const events = [...under, waitsFor(null, QUESTION), waitsFor('a1', 'Claude needs your permission'), { kind: 'tool', name: 'AskUserQuestion' }].map((e, i) => ({ t: 1000 * (i + 1), ...e }));
+  const st = Core.createState();
+  events.forEach((e, i) => {
+    Core.apply(st, e);
+    assert.deepEqual(st, Core.replay(JSON.parse(JSON.stringify(events.slice(0, i + 1)))), 'after event ' + i);
+  });
+  assert.deepEqual(shows(st), HELD);
+});

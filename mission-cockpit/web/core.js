@@ -268,9 +268,11 @@
         var looping = open.filter(function (tk) { return ownerKey(st, tk) === who; })[0] || open[0];
         return view('stuck', st.loops[who].since, (looping && looping.subject) || storyWho(st, 'main') + ' is stuck');
       }
-      // Silence alone proves nothing: a task left running with no call open and no agent behind it is your turn.
+      // Silence alone proves nothing: a task left running with no call open and no agent running, in front of
+      // Claude or behind it, is your turn.
+      var busy = st.agentOrder.some(function (k) { return st.agents[k].realId && st.agents[k].status === 'running'; });
       var called = Object.keys(st.openTools).some(function (id) { return now - st.openTools[id].t <= HUNG_MS; });
-      if (open.length && !agents.length && !called && now - last >= STALL_MS) return view('turn', last, 'Nothing has happened for 5 minutes');
+      if (open.length && !busy && !called && now - last >= STALL_MS) return view('turn', last, 'Nothing has happened for 5 minutes');
     }
     if (live || agents.length) {
       var began = agents.reduce(function (a, ag) { return Math.min(a, ag.started); }, ln.lane === 'working' ? ln.since : last);

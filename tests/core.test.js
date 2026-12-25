@@ -1478,3 +1478,11 @@ test("G: Stop keeps a background agent's open calls, so its permission is not bl
     { kind: 'waiting', text: 'Claude needs your permission to use Bash' }]);
   assert.deepEqual([Object.keys(st.openTools), st.waiting.agent], [['theirs'], 'ag1']);
 });
+
+test('sessionView: waiting on a quiet sub-agent is work, one cut off or never started is not', () => {
+  const sub = [...running, lookAgent(false), started];
+  assert.equal(view(run(sub), 6 * MIN).state, 'working', 'a silent foreground sub-agent');
+  assert.equal(view(run([...sub, esc]), 6 * MIN).state, 'turn', 'cut off by Esc');
+  assert.equal(view(run([...running, lookAgent(false)]), 6 * MIN).state, 'turn', 'a denied launch');
+  assert.equal(view(run(sub), 31 * MIN).state, 'turn', 'the 30 minute limit stays');
+});

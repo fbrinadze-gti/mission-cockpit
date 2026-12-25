@@ -63,6 +63,12 @@ test('the banner follows the newest wait, and the question under it keeps its ca
   p.server.cards = []; p.stream.emit('replies', {}); await settle(p); emit(p, { kind: 'tool', name: 'Read', summary: 'x' });
   assert.equal(said(), false); assert.match(p.$('waiting-text').textContent, /permission to use Bash/, 'the question went, the permission is still open');
 });
+test('Show the task leads to what the banner is about: a permission over a question goes to the row that waits', async () => {
+  const p = await open([...TWO, { kind: 'agent_launch', type: 'test', desc: 'look (task #1)', bg: true }, { kind: 'agent_start', agent_id: 'a1', agent_type: 'test' }, go(1, 'a1'), ASKED], { server: { cards: [Q()] } });
+  p.$('waiting-go').click(); assert.ok(p.$('reply-slot').contains(p.doc.activeElement));
+  emit(p, { kind: 'waiting', agent: 'a1', text: 'Claude needs your permission to use Bash' }); p.$('waiting-go').click();
+  assert.ok(row(p, '1:1').contains(p.doc.activeElement));
+});
 test('a question opens above the timeline and its task says Needs you; the banner names who asks and leads to the card', async () => {
   const p = await open([...TWO, ASKED], { server: { cards: [Q()] } });
   assert.ok(p.$('slot-home').contains(p.$('reply-slot')));

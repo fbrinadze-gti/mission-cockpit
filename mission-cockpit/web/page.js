@@ -69,8 +69,7 @@ function renderTop() {
   $('waiting-go').textContent = hasTask() ? 'Show the task' : 'Show me';
   var w = $('waiting');
   // The text is an alert, so it is written once; its age ticks outside it.
-  var ask = CockpitReply.showing(), paired = CockpitReply.paired();
-  if (ask && st.waiting && st.waiting.t > ask.t && !CockpitReply.asks(st)) ask = null; // a permission came after it, and no card says that
+  var ask = bannerAsk(), paired = CockpitReply.paired();
   if (st.waiting || ask) {
     w.style.display = 'flex';
     put($('waiting-text'), '<b>Needs you</b>' + esc(ask ? askerName(ask) + (ask.tool === 'ExitPlanMode' ? ' wants you to review a plan' : ' has a question') : st.waiting.text));
@@ -123,6 +122,11 @@ function renderTop() {
     $(id).parentNode.classList.toggle('zero', $(id).textContent === '0');
   });
 }
+// The card the banner is about. null when a permission came after it: no card says that.
+function bannerAsk() {
+  var ask = CockpitReply.showing();
+  return ask && st.waiting && st.waiting.t > ask.t && !CockpitReply.asks(st) ? null : ask;
+}
 function renderClock() {
   var m = st.missions[curMission() - 1];
   var start = m ? m.started : st.meta.started;
@@ -146,9 +150,9 @@ phone.addEventListener('change', placeTools); placeTools();
 $('waiting-go').addEventListener('click', function () {
   sel = null; if (view !== 'tasks' || feedView === 'changes') setView('tasks');
   renderAll();
-  var ask = CockpitReply.showing(), to = ask && ask.el.querySelector('input,.rp-scroll');
+  var ask = bannerAsk(), waits = rowEls[Core.taskOf(st.waiting, st) || 'mission'], to = ask && ask.el.querySelector('input,.rp-scroll');
   if (to) { ask.el.scrollIntoView({ block: 'center' }); to.focus({ preventScroll: true }); return; }
-  var b = $('turns').hidden ? $('rows').querySelector('.s-needs button') : waitingLine($('turns-list').querySelector('section')); if (!b) return;
+  var b = $('turns').hidden ? !ask && waits && waits.btn || $('rows').querySelector('.s-needs button') : waitingLine($('turns-list').querySelector('section')); if (!b) return;
   b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'center' });
 });
 $('missions').addEventListener('change', function (e) { sel = +e.target.value || null; dirty = true; });
@@ -886,13 +890,15 @@ function renderNotice() {
   else if (noKeyShown) html = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit.';
   else if (demoSaid) html = esc(demoSaid);
   else if (unreachable) html = 'Can\'t reach the cockpit. Trying again.';
+  else if (cardAway() && !sheet && CockpitReply.failed()) html = esc(nameOf(CockpitReply.failed().sid) + ': ' + CockpitReply.failed().text) + ' <button class="btn" id="notice-lost">Show it</button>';
   else if (offer) html = 'New session: ' + esc((offer.project ? offer.project + ', ' : '') + Core.trunc(offer.label || offer.id, 50)) +
     ' <a class="btn" href="/s/' + encodeURIComponent(offer.id) + '">Open it</a><button class="btn" id="notice-x" title="Dismiss">✕</button>';
   else if (!demo && !hangarMode && st.meta.status === 'ended') html = 'Session ended. ' + (openMode === 'never' ? 'You can close this window.' : unsent() ? 'This window stays here while it holds text you have not sent.' : 'This window switches to your next session.');
   var n = $('notice'); put(n, html); n.style.display = html ? 'flex' : 'none';
 }
 $('notice').addEventListener('click', function (e) {
-  var id = e.target.id, go = leaveTo;
+  var id = e.target.id, go = leaveTo, lost = id === 'notice-lost' && CockpitReply.failed();
+  if (lost) return overList(lost.sid);
   if (id === 'notice-x') offer = null;
   else if (id === 'leave-yes' || id === 'leave-no') leaveTo = null;
   else return;
@@ -992,9 +998,13 @@ function askInSheet(id) {
     onClose: function () { sheet = null; CockpitReply.carry(function () { slotHome.appendChild(slotEl); }); }
   }); });
 }
+function asking() { return !!sheet && CockpitMotion.sheetOpen(); } // this one, and not already fading
+// Below 1050 px All sessions shows no card: the list or the clock, and the sheet.
+function cardAway() { return narrow.matches && hangarMode && !$('sessions').hidden; }
+function overList(id) { showTab('sessions'); askInSheet(id); renderNotice(); }
 function endSheet(text) {
-  if (!sheet) return;
-  sheet.close(); toast(text); $('live').textContent = text;
+  if (sheet) sheet.close(); else if (!cardAway()) return; // the card itself says it
+  toast(text); $('live').textContent = text;
 }
 var toastTimer = 0;
 function toast(text) {
@@ -1033,13 +1043,13 @@ window.addEventListener('popstate', function (e) {
   if (demo === true || !key) return;
   if (!e.state) { history.replaceState({ i: ++at }, '', location.pathname + location.search + location.hash); return; } // a #fragment typed by hand
   var id = idOf(location.pathname), by = e.state.i - at;
-  if (isShown(id) || (!holds() && !CockpitMotion.sheetOpen())) {
+  if (isShown(id) || (!holds() && !asking())) {
     at = e.state.i;
     if (!isShown(id)) openSession(id, true);
     return;
   }
   history.go(-by); // the address stays right while the page asks
-  if (CockpitMotion.sheetOpen()) return sheet.dismiss(); // the notice lies inert behind it
+  if (asking()) return sheet.dismiss(); // the notice lies inert behind it
   leave(function () { history.go(by); });
 });
 
@@ -1148,6 +1158,7 @@ function renderHangar() {
   $('status').className = 'stat s-status';
   $('status').textContent = [need && need + (need === 1 ? ' needs you' : ' need you'), n.working && n.working + ' working', n.stuck && n.stuck + ' stuck'].filter(Boolean).join(', ') || 'Nothing is running';
   document.title = need ? '(' + need + ') Needs you · Mission Cockpit' : 'Mission Cockpit';
+  renderNotice();
 }
 setInterval(function () { if (hangarMode) renderHangar(); }, 1000);
 // Switches the page between one session and all of them; what only a session has is emptied, not just covered.
@@ -1295,7 +1306,7 @@ function startReplay() {
 /* ---------- answering Claude (reply.js) ---------- */
 function shownSid() { return hangarMode ? null : demo === true ? 'demo' : sessionId; }
 CockpitReply.init({
-  slotFor: replySlot, moveOn: moveOn, later: cardLater, empty: function () { if (CockpitMotion.sheetOpen()) sheet.close(); },
+  slotFor: replySlot, moveOn: moveOn, later: cardLater, empty: function () { if (asking()) sheet.close(); },
   sent: function (said) { endSheet(said === 'Sent to Claude' ? 'Answer sent' : said); },
   state: function () { return st; },
   states: function () { // ALL SESSIONS: the list's items say who is waiting, for what and in which project

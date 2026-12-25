@@ -344,6 +344,7 @@ body.hangar .stat:not(.s-status),body.hangar .pb{display:none}
   body.hangar #page{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
   .listed:not(.hangar) #page{box-shadow:-10px 0 30px #0002}
   .listed.hangar:not(.clock) #page,.listed.hangar.clock #sessions{display:none}
+  .listed.hangar #slot-home{display:none} /* the clock is alone: a question opens in a sheet over the list */
   #page.off{transform:translateX(100%)}
   .ses-find{height:44px;margin:12px 0 4px;border-radius:12px} #side,#keys-btn{display:none}
   .ses-group h2{margin:24px 16px 8px}
@@ -372,6 +373,7 @@ body.hangar .stat:not(.s-status),body.hangar .pb{display:none}
   #tabs button{position:relative;min-height:50px;padding:0;border:0;background:none;font-size:12px;line-height:16px;font-weight:500;text-align:center;cursor:pointer} #tabs .ic{display:block;width:24px;height:24px;margin:0 auto 1px}
   #tabs [aria-current=true]{color:var(--cyan)}
   .listed.hangar #notice{bottom:calc(100px + env(safe-area-inset-bottom))}
+  .listed.hangar:has(#notice:not(:empty)) :is(#page,#sessions){padding-bottom:calc(280px + env(safe-area-inset-bottom))} /* the last control scrolls clear of both */
 }
 /* Phone: the text comes first and the bar sits under it, full width. The session's tools fold behind Menu. */
 @media (max-width:720px){

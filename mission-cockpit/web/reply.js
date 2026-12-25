@@ -280,6 +280,8 @@
   function headline(v) {
     var m = Math.floor((Date.now() - v.card.t) / 60e3), st = stateFor(v.card.sid), n = !st || v.closed ? 0 : st.view ? st.view.holds : heldUp(st, taskOf(v.card, st));
     setText(v.kicker, (v.card.tool === 'ExitPlanMode' ? 'Plan' : 'Question') + (m < 1 ? '' : ', waiting ' + (m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + m % 60 + ' min')));
+    // One that scrolls (All sessions) takes the keyboard.
+    v.titles.forEach(function (t) { var on = t.scrollHeight > t.clientHeight + 1 && t.clientHeight > 0; if (on !== (t.tabIndex === 0)) t.tabIndex = on ? 0 : -1; });
     setText(v.frees, n > 0 ? 'Your answer frees ' + n + (n === 1 ? ' task.' : ' tasks.') : '');
   }
   // A session's state, or its entry in the session list. The id tells two missions of one project apart.
@@ -334,7 +336,7 @@
     });
   }
   function card(c, demo) {
-    var v = { card: c, demo: demo || null, busy: false, closed: false, tried: false, fail: '', done: false, closedAt: 0, placed: false, place: null, inputs: [], dirty: null, scroll: null, top: 0 };
+    var v = { card: c, demo: demo || null, busy: false, closed: false, tried: false, fail: '', done: false, closedAt: 0, placed: false, place: null, inputs: [], titles: [], dirty: null, scroll: null, top: 0 };
     v.badge = h('p', 'rp-badge'); v.badge.hidden = true; v.badge.tabIndex = -1;
     v.dismiss = button('Dismiss', '', function () { drop(v); show(); });
     v.next = button('Next question', 'rp-main', function () { var id = waitingAfter(v); if (!keeps(v)) drop(v); goTo(id); });
@@ -367,7 +369,7 @@
     v.root.appendChild(v.kicker);
     v.root.appendChild(v.badge);
     v.card.questions.forEach(function (q, qi) {
-      var s = sel[qi], name = 'rp-' + ++uid, picks = [], opts = h('div', 'rp-opts' + (q.options.length < 4 ? ' rp-side' : ''));
+      var title = h('span', 'rp-title', q.question), s = sel[qi], name = 'rp-' + ++uid, picks = [], opts = h('div', 'rp-opts' + (q.options.length < 4 ? ' rp-side' : ''));
       function option(label, description, i) { // i: the option's index, or -1 for "Something else"
         var input = h('input'), id = 'rp-' + ++uid;
         input.type = q.multiSelect ? 'checkbox' : 'radio'; input.name = name; input.id = id;
@@ -395,9 +397,9 @@
         s.text = f.input.value;
         if (s.text.trim() && !other.checked) { other.checked = true; read(); } else changed();
       });
-      v.inputs.push(f.input);
+      v.inputs.push(f.input); v.titles.push(title);
       v.root.appendChild(h('fieldset', 'rp-q', [
-        h('legend', '', [q.header ? h('span', 'rp-head', q.header) : null, h('span', 'rp-title', q.question)]),
+        h('legend', '', [q.header ? h('span', 'rp-head', q.header) : null, title]),
         q.multiSelect ? h('p', 'rp-hint', 'Pick one or more.') : null, opts, h('div', 'rp-own', [own, f.label, f.input])]));
     });
     v.dirty = function () { return sel.some(function (s) { return s.options.length || s.other || s.text; }); };
@@ -738,10 +740,10 @@
   function unsentNote(v) { return v.busy || !!v.input.value.trim(); }
   // Whether a task's note (null: the session's) has something in it that was not sent.
   function noteDraft(taskKey) { var v = noteViews[O.sid() + '|' + taskKey]; return !!v && unsentNote(v); }
-  // The words of the questions that are open, by session, for the session list. Only a paired page has them.
+  // The words of the questions that are open, by session, for the session list; '' for a plan. Only a paired page has them.
   function questions() {
     var out = Object.create(null);
-    if (paired) live.cards.forEach(function (c) { var q = c.questions && c.questions[0]; if (q && !settled[c.id] && !out[c.sid]) out[c.sid] = q.question; });
+    if (paired) live.cards.forEach(function (c) { var q = c.questions && c.questions[0]; if (!settled[c.id] && !out[c.sid]) out[c.sid] = q ? q.question : ''; });
     return out;
   }
   // The card on screen that can still be answered: who asks, with what, and its element. null when there is none.
@@ -749,9 +751,20 @@
     var v = views[cur];
     return v && !v.closed ? { sid: v.card.sid, agent: v.card.agent, tool: v.card.tool, t: v.card.t, el: v.root } : null;
   }
+  // For a page that has the card out of sight: an answer that did not go out, or text left on a question that is over.
+  // { sid, text } or null.
+  function failed() {
+    var f = null;
+    each(views, function (v) {
+      var text = v.fail || (v.closed && keeps(v) ? v.badge.textContent.replace(/\.$/, '') + '. What you typed is still here.' : '');
+      if (!f && text && here(v)) f = { sid: v.card.sid, text: text };
+    });
+    return f;
+  }
   // Brings a session's card forward, on All sessions. False when it has none here.
   function showFor(sid) {
-    var id = ordered().filter(function (i) { return views[i].card.sid === sid && !views[i].closed; })[0];
+    var ids = ordered().filter(function (i) { return views[i].card.sid === sid && (!views[i].closed || keeps(views[i])); });
+    var id = ids.filter(function (i) { return !views[i].closed; })[0] || ids[0]; // else one that is over, with text in it
     if (id) askedFor = sid;
     if (id && id !== cur) goTo(id); else show();
     return !!id;
@@ -765,7 +778,7 @@
     show();
   }
 
-  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing, showFor: showFor, carry: carry,
+  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing, failed: failed, showFor: showFor, carry: carry,
     paired: function () { return paired; }, // true, false, or null until the server has said
     heldUp: heldUp, taskOf: taskOf, rank: rank, asks: asks, toPicks: toPicks, problem: problem,
     joinComments: joinComments, quoteOf: quoteOf, original: original, hunks: hunks, commands: commands, countdown: countdown };

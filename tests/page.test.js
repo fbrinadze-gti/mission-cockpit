@@ -270,6 +270,17 @@ test('#96: finished missions collapse into one native menu; a tab click ignores 
     assert.doesNotMatch(p.$('notice').innerHTML, /<form/);
   });
 
+  test('the hint names /cockpit phone, and a refused key says so', () => {
+    assert.match(noKey().$('notice').innerHTML, /with \/cockpit\..*\/cockpit phone/);
+    const p = openPage({ path: '/s/abc' });
+    p.win.fetch = () => ({ then: fn => { fn({ status: 403 }); return { catch() {} }; } });
+    p.stream.readyState = 2; p.stream.onerror();
+    const said = p.$('notice').innerHTML;
+    assert.match(said, /The cockpit did not accept that link\. Get a new one with \/cockpit phone\./);
+    assert.doesNotMatch(said, /has no key/);
+    assert.ok(p.$('paste'), 'the field is still there');
+  });
+
   test('a pasted link leaves only its key behind, and is sent nowhere', () => {
     for (const enter of [false, true]) {
       const p = noKey(), text = '  Open https://box.tail1.ts.net/#k=' + K + '  secret-words ';

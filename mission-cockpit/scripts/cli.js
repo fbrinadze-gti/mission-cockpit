@@ -132,7 +132,22 @@ function qrText(text) {
     for (let c = 0; c < size; c++) line += ' \u2584\u2580\u2588'[(ink(r, c) ? 2 : 0) + (ink(r + 1, c) ? 1 : 0)];
     lines.push(colour ? '\x1b[30;107m' + line + '\x1b[0m' : line);
   }
-  return lines.join('\n');
+  return { width: size, colour, text: lines.join('\n') };
+}
+
+// What to do on an iPhone, where a Home Screen app starts without the key. The iPhone test may change these words.
+const HOME_SCREEN = 'For a Home Screen app, copy the whole link above and paste it into the app: the page removes #k= from its address.';
+
+// The link as a code to scan, or what to do where one can't be read.
+function showCode(link) {
+  // Past 213 bytes (a host name of about 140) a link does not fit; the printed link still has it all.
+  if (Buffer.byteLength(link) > 213) return;
+  const qr = qrText(link);
+  if (process.stdout.isTTY && process.stdout.columns < qr.width) return console.log('Widen the window to ' + qr.width + ' columns to see the code.');
+  console.log('Or point the phone\'s camera at this code. It is that link, so show it to nobody else.');
+  console.log(qr.text);
+  // No colour: most likely Claude ran this, where the code may come out inverted or be retyped wrongly.
+  if (!qr.colour) console.log('If the camera does not read it, run this in your own terminal: node "' + __filename + '" phone');
 }
 
 // Phone access: print what to run and the link. Changes nothing, starts nothing.
@@ -153,9 +168,8 @@ function phone() {
   const link = 'https://' + cfg.remoteHost + '/#k=' + k;
   if (k) {
     console.log('Then open on the phone: ' + link);
-    console.log('Or point the phone\'s camera at this code. It is that link, so show it to nobody else.');
-    // Only a link past 213 bytes (a host name of about 140) does not fit; the line above still has it.
-    if (Buffer.byteLength(link) <= 213) console.log(qrText(link));
+    console.log(HOME_SCREEN);
+    showCode(link);
   }
   else console.log('No key yet: start the cockpit (/cockpit), then run this again for the link.');
   console.log('If the cockpit was already running when you set remoteHost, stop it first: node ' + __filename + ' stop');

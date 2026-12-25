@@ -820,8 +820,9 @@ document.addEventListener('click', function (e) {
   e.preventDefault(); visit(to);
 });
 // A page without a key (a new browser, a phone's Home Screen app) can be given the link. Not a <form>: nothing may send it.
-var NO_KEY = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit.' +
-  '<span class="paste">Or paste the link here:<input id="paste" type="text" aria-label="Cockpit link" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
+var NO_KEY = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit. On a phone, get the link with /cockpit phone.';
+var REFUSED = 'The cockpit did not accept that link. Get a new one with /cockpit phone.';
+var PASTE = '<span class="paste">Or paste the link here:<input id="paste" type="text" aria-label="Cockpit link" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
   '<button class="btn" id="paste-go">Connect</button></span><span id="paste-say" role="alert"></span>';
 // Keeps the key and drops the rest of the text. The reload reads it as a saved key.
 function takeLink() {
@@ -836,7 +837,7 @@ $('notice').addEventListener('keydown', function (e) { if (e.key === 'Enter' && 
 function renderNotice() {
   var html = '';
   if (leaveTo) html = 'You have an unsent answer. Leave anyway? <button class="btn" id="leave-no">Stay here</button><button class="btn" id="leave-yes">Leave</button>';
-  else if (noKeyShown) html = NO_KEY;
+  else if (noKeyShown) html = (key ? REFUSED : NO_KEY) + PASTE;
   else if (demoSaid) html = esc(demoSaid);
   else if (unreachable) html = 'Can\'t reach the cockpit. Trying again.';
   else if (offer) html = 'NEW SESSION · ' + esc((offer.project || 'SESSION').toUpperCase() + ' — ' + Core.trunc(offer.label || offer.id, 50)) +

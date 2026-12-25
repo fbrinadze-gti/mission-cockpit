@@ -166,11 +166,26 @@ test('cli phone draws the link as a QR code and still prints it', () => {
     assert.ok(r.out.includes(link), r.out);
     assert.deepEqual(drawn(r.out), require('../mission-cockpit/web/qr.js').matrix(link));
     assert.ok(!r.out.includes('\x1b['), 'no colour codes when not a terminal');
+    // Claude's own run is not a terminal: say how to get a code that scans.
+    assert.ok(r.out.includes('If the camera does not read it, run this in your own terminal: node "' + CLI + '" phone'), r.out);
+    assert.match(r.out, /Home Screen app, copy the whole link/);
     // In a terminal it is black on white, so ink is the dark modules: the same characters, the other way round.
     fs.writeFileSync(path.join(dir, 'tty.js'), 'process.stdout.isTTY = true;');
     const tty = cli(['phone'], { env: { COCKPIT_DIR: dir, NODE_OPTIONS: '--require ./tty.js', NO_COLOR: '' }, cwd: dir }).out;
     const flip = { ' ': '\u2588', '\u2588': ' ', '\u2580': '\u2584', '\u2584': '\u2580' };
     const rows = [...tty.matchAll(/\x1b\[30;107m(.+)\x1b\[0m/g)].map(m => m[1].replace(/./g, c => flip[c]));
     assert.deepEqual(drawn(rows.join('\n')), require('../mission-cockpit/web/qr.js').matrix(link));
+    assert.doesNotMatch(tty, /run this in your own terminal/);
+    // A window narrower than the code would wrap it: say how wide it has to be instead.
+    const width = require('../mission-cockpit/web/qr.js').matrix(link).length + 8;
+    fs.writeFileSync(path.join(dir, 'tty.js'), 'process.stdout.isTTY = true; process.stdout.columns = ' + (width - 1) + ';');
+    const narrow = cli(['phone'], { env: { COCKPIT_DIR: dir, NODE_OPTIONS: '--require ./tty.js', NO_COLOR: '' }, cwd: dir }).out;
+    assert.ok(narrow.includes('Widen the window to ' + width + ' columns to see the code'), narrow);
+    assert.doesNotMatch(narrow, /[\u2580\u2584\u2588]|camera/);
+    // A link too long for a code: the link alone, with nothing said about a camera.
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ remoteHost: ['a', 'b', 'c'].map(c => c.repeat(60)).join('.') + '.net' }));
+    const long = cli(['phone'], { env: { COCKPIT_DIR: dir } }).out;
+    assert.match(long, /Then open on the phone: https:\/\/a{60}/);
+    assert.doesNotMatch(long, /[\u2580\u2584\u2588]|camera/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

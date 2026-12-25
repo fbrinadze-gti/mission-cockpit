@@ -88,7 +88,7 @@ test('gantt.js builds no href, on* or style from data', () => {
 // window and COPY SUMMARY overflowed. The header now wraps whenever it runs out of room, at any width.
 test('the header wraps instead of overflowing at any width', () => {
   assert.match(css, /#top\{[^}]*flex-wrap:wrap/, 'the base #top rule wraps');
-  assert.match(css, /#picker\{[^}]*max-width:\d+px/, 'a long session name cannot widen the picker without limit');
+  assert.match(css, /\.ses-name,\.ses-line\{[^}]*text-overflow:ellipsis/, 'a long session name cannot widen the list');
   assert.match(css, /#top #picker-cell\{[^}]*margin-left:auto/, 'a wrapped picker row sits on the right');
 });
 test('on a phone the picker row wraps its buttons instead of running off the screen', () => {

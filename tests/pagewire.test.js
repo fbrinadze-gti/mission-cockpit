@@ -124,21 +124,21 @@ test('a note draft outlives redraws and closing its row', async () => {
 const nextUp = (p, id = 'next1') => p.stream.emit('next', { id, project: 'acme', label: 'Next', auto: true });
 test('the page follows the next session, unless something is still unsent here', async () => {
   const free = await open(TWO); nextUp(free);
-  assert.equal(free.win.location.href, '/s/next1');
+  assert.equal(free.win.location.pathname, '/s/next1');
 
   const note = await open(TWO);
   button(row(note, '1:2'), 'Write a note to Claude').click();
   const box = row(note, '1:2').querySelector('textarea'); box.value = 'wait'; box.emit('input');
   nextUp(note);
-  assert.equal(note.win.location.href, undefined);
+  assert.equal(note.win.location.pathname, '/s/abc');
   assert.equal(note.$('notice').querySelector('a').getAttribute('href'), '/s/next1');
 
   const answer = await open([...TWO, ASKED], { server: { cards: [Q()] } });
   const own = answer.$('reply-slot').querySelector('textarea'); own.value = 'mine'; own.emit('input');
-  nextUp(answer); assert.equal(answer.win.location.href, undefined);
+  nextUp(answer); assert.equal(answer.win.location.pathname, '/s/abc');
 
   const comment = await open(TWO); await comments(comment, 'why?');
-  nextUp(comment); assert.equal(comment.win.location.href, undefined);
+  nextUp(comment); assert.equal(comment.win.location.pathname, '/s/abc');
 });
 
 const typed = async (events = [...TWO, ASKED], o) => {
@@ -146,7 +146,7 @@ const typed = async (events = [...TWO, ASKED], o) => {
   own.value = 'mine'; own.emit('input'); return p;
 };
 const follow = (p, a, ev) => { let held = false; p.doc.on.click.forEach(f => f({ target: a, button: 0, preventDefault() { held = true; }, ...ev })); return held; };
-test('Replay, the picker and links ask inside the page before they drop an unsent answer', async () => {
+test('Replay, the session list and links ask inside the page before they drop an unsent answer', async () => {
   const p = await typed(), ask = /You have an unsent answer\. Leave anyway\?/;
   p.$('replay-btn').click();
   assert.match(p.$('notice').textContent, ask); assert.equal(p.$('status').textContent, 'Waiting on you');
@@ -154,23 +154,25 @@ test('Replay, the picker and links ask inside the page before they drop an unsen
   button(p.$('notice'), 'Stay here').click(); p.tick();
   assert.doesNotMatch(p.$('notice').textContent, ask); assert.equal(p.$('reply-slot').querySelector('textarea').value, 'mine');
 
-  p.$('picker').value = 'other'; p.$('picker').emit('change');
-  assert.equal(p.win.location.href, undefined); assert.match(p.$('notice').textContent, ask);
-  button(p.$('notice'), 'Stay here').click(); assert.equal(p.$('picker').value, 'abc');
+  p.stream.emit('sessions', [{ id: 'other', label: 'Fix cart' }]);
+  assert.equal(follow(p, p.$('session-list').querySelector('a')), true);
+  assert.equal(p.win.location.pathname, '/s/abc'); assert.match(p.$('notice').textContent, ask);
+  button(p.$('notice'), 'Stay here').click(); assert.equal(p.win.location.pathname, '/s/abc');
 
   assert.equal(follow(p, p.$('hangar-btn'), { ctrlKey: true }), false, 'a new tab loses nothing');
-  assert.equal(follow(p, p.$('hangar-btn')), true); assert.equal(p.win.location.href, undefined);
+  assert.equal(follow(p, p.$('hangar-btn')), true); assert.equal(p.win.location.pathname, '/s/abc');
   assert.equal(p.emitWin('beforeunload'), true, 'a reload or a closed tab asks too');
   button(p.$('notice'), 'Leave').click();
-  assert.equal(p.win.location.href, '/'); assert.equal(p.emitWin('beforeunload'), false, 'never asked twice');
+  assert.equal(p.win.location.pathname, '/'); assert.equal(p.emitWin('beforeunload'), false, 'never asked twice');
 
   const r = await typed(); r.$('replay-btn').click(); button(r.$('notice'), 'Leave').click(); r.tick();
   assert.match(r.$('demo').textContent, /Replay of a recorded session/);
 });
 test('with nothing unsent, nothing asks', async () => {
   const p = await open([...TWO, ASKED], { server: { cards: [Q()] } });
-  assert.equal(p.emitWin('beforeunload'), false); assert.equal(follow(p, p.$('hangar-btn')), false);
-  p.$('picker').value = 'other'; p.$('picker').emit('change'); assert.equal(p.win.location.href, '/s/other');
+  assert.equal(p.emitWin('beforeunload'), false); follow(p, p.$('hangar-btn')); assert.equal(p.win.location.pathname, '/');
+  p.streams[1].emit('sessions', [{ id: 'other' }]); follow(p, p.$('session-list').querySelector('a')); assert.equal(p.win.location.pathname, '/s/other');
+  assert.doesNotMatch(p.$('notice').textContent, /unsent/);
   const q = await open(TWO); q.$('replay-btn').click(); assert.match(q.$('demo').textContent, /Replay of/);
 });
 test('a page restored from the back button keeps an unsent answer and connects again', async () => {

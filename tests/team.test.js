@@ -528,7 +528,7 @@ test('footer: "Sharing with <host>" and the last result, by textContent; nothing
   ctx.showTeam({ on: true, host: 'board.example.com', last: null });
   assert.match(el.textContent, /^ · Sharing with board\.example\.com$/);
   for (const off of [{ on: false }, { on: false, last: 'tls', host: 'h' }, undefined, null]) { el.textContent = 'x'; ctx.showTeam(off); assert.equal(el.textContent, ''); }
-  assert.match(html, /d\.team/); assert.match(html, /addEventListener\('team'/);
+  assert.match(html, /d\.team/); assert.match(html, /on\('team', function/);
 });
 
 test('#48: shareLabels off hashes a local folder name; labels on keeps it', async () => {

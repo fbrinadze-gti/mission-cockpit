@@ -36,6 +36,7 @@ See [How it works](README.md#how-it-works) for how the parts talk. Under `missio
 | `web/index.html`, `web/page.js` | The cockpit page (vanilla JS and SVG) |
 | `web/gantt.js` | The timeline chart, shared with the board |
 | `web/reply.js`, `web/reply.css` | Pairing, answer cards, plan review and notes |
+| `web/sessions.js` | The session list: groups, search, Later and keys |
 | `web/plan.js` | Plan display, diff and matching |
 | `web/review.js`, `web/review.css` | Changes by task and the recap picture |
 | `web/board.html`, `web/board.css`, `web/board-page.js` | The team board page |

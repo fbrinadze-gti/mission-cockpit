@@ -298,3 +298,40 @@ test('20,000 events and 40 tasks leave at most 400 items and replay in under 1 s
   assert.ok(ms < 1000, 'took ' + ms + ' ms');
   lines(st).forEach(l => assert.doesNotMatch(l, /undefined|null|NaN/));
 });
+
+// Turns (v1.14.0): the story cut at each prompt.
+const ask = text => ({ kind: 'prompt', text });
+const stop = { kind: 'stop' };
+const brief = st => Core.turns(st).map(u => [u.asked, u.t - T0, u.end == null ? null : u.end - T0, u.items.map(i => i.kind).join(' ')]);
+
+test('turns: one per prompt, newest first, each with its own work', () => {
+  const st = run([[0, ask('one')], [1, edit('a.js')], [2, stop], [10, ask('two')], [11, file('1', 'A')], [12, finish('1')], [20, ask('three')], [21, edit('b.js')]]);
+  // end: when Claude stopped, or the next prompt if it never did; null while the newest goes on.
+  assert.deepEqual(brief(st), [['three', 20, null, 'work'], ['two', 10, 20, 'mission done'], ['one', 0, 2, 'work']]);
+});
+
+test('turns: a stop ends the turn until Claude moves again', () => {
+  const ev = [[0, ask('one')], [1, edit('a.js')], [2, stop]];
+  assert.deepEqual(brief(run(ev)), [['one', 0, 2, 'work']]);
+  assert.deepEqual(brief(run([...ev, [3, edit('b.js')]])), [['one', 0, null, 'work work']]);
+  assert.deepEqual(brief(run([...ev, [3, { kind: 'session_end' }]])), [['one', 0, 3, 'work']]);
+});
+
+test('turns: work before the first prompt is a turn with asked null', () => {
+  const st = run([[5, edit('a.js')], [6, stop], [10, ask('one')]]);
+  assert.deepEqual(brief(st), [['one', 10, null, ''], [null, 5, 6, 'work']]);
+  assert.deepEqual(Core.turns(run([[0, stop]])), [], 'a stop alone is no turn');
+});
+
+test('turns: a prompt with nothing after it yet has no items and end null', () => {
+  assert.deepEqual(brief(run([[0, ask('one')]])), [['one', 0, null, '']]);
+  assert.deepEqual(Core.turns(run([])), []);
+});
+
+test('turns: when the story was capped, the oldest turn keeps what is left', () => {
+  const ev = [[0, ask('one')]];
+  for (let i = 1; i <= 450; i++) ev.push([i, { kind: 'compact' }]);
+  ev.push([500, ask('two')]);
+  const got = Core.turns(run(ev));
+  assert.deepEqual(got.map(u => [u.asked, u.items.length]), [['two', 0], [null, 399]]);
+});

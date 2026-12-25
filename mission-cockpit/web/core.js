@@ -1035,6 +1035,25 @@
     return out;
   }
 
+  // The story cut at each prompt, newest turn first. asked is the prompt, null for what came before the first one (or,
+  // when the story was capped, before the oldest one kept). end is when Claude stopped, or else when the next prompt
+  // came; null while the newest turn goes on. A stop that Claude moved on from, with no new prompt, does not count.
+  function turns(st) {
+    var out = [], cur = null;
+    st.story.forEach(function (it) {
+      if (it.kind === 'prompt') {
+        if (cur && cur.end == null) cur.end = it.t;
+        out.push(cur = { t: it.t, end: null, asked: it.text, items: [] });
+      } else if (it.kind === 'standby') { // closed by the next prompt: it stayed stopped
+        if (cur && (it.end == null || it.text === 'ended' || st.story.some(function (n) { return n.kind === 'prompt' && n.t === it.end; }))) cur.end = it.t;
+      } else {
+        if (!cur) out.push(cur = { t: it.t, end: null, asked: null, items: [] });
+        cur.items.push(it);
+      }
+    });
+    return out.reverse();
+  }
+
   // The task a mark's agent was running when the mark was made (latest started wins), or null:
   // no agent (an older log) or nothing running. 'main' matches tasks no sub-agent took.
   function markRow(st, mk) {
@@ -1598,6 +1617,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, heldUp: heldUp, taskOf: taskOf, asks: asks, sessionView: sessionView, storyText: storyText, storyGroups: storyGroups, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, heldUp: heldUp, taskOf: taskOf, asks: asks, sessionView: sessionView, storyText: storyText, storyGroups: storyGroups, turns: turns, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, recap: recap, replay: replay, pad: pad, segments: segments, visible: visible, marked: marked, label: label, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
 });

@@ -90,7 +90,7 @@ const settle = () => new Promise(r => setImmediate(() => setImmediate(r)));
 
 // server: what each path answers, as [status, body]; 'down' is no answer at all.
 async function open({ key = 'k'.repeat(64), st = state(task('1'), go('1')), sid = 's', cards = [], server = {} } = {}) {
-  const docOn = {}, doc = { addEventListener(t, f) { docOn[t] = f; }, hidden: false };
+  const docOn = {}, doc = { addEventListener(t, f) { docOn[t] = f; }, hidden: false, hasFocus: () => true };
   doc.createElement = t => new El(t, doc);
   doc.activeElement = doc.body = new El('body', doc);
   const top = doc.body.appendChild(new El('div', doc)), row = doc.body.appendChild(new El('div', doc));

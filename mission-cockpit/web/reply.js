@@ -88,6 +88,7 @@
   var noteViews = Object.create(null);
   var cur = null, place = null, asking = null, waitingN = 0; // the shown card, the task the box sits under, the locked prompt it is for, how many cards wait
   var seenAt = '', armAt = 0;              // clicks before this were aimed at something that is gone
+  var pressed = Infinity, pressTimer = 0, away = false; // when the press now under way began; the window has lost the focus
   var pair = null, demoOn = false, seq = 0, lostNote = false, retryAt = 0, sayUntil = 0, uid = 0, memKey = null;
 
   function h(tag, cls, kids) {
@@ -101,7 +102,8 @@
     return el;
   }
   // A button acts only on what the user was looking at: not in the first second after the controls under the pointer
-  // changed, when it looks and says so, nor as the second half of a double click. free: harmless, so it always acts.
+  // changed, when it looks and says so, nor as the second half of a double click. free: harmless, so it always acts;
+  // 'once' is harmless too, but for a double click.
   function now() { return performance.now(); } // not the clock on the wall: that one can be set back
   function arm() { armAt = now() + ARM_MS; showArmed(true); setTimeout(function () { if (now() >= armAt) showArmed(false); }, ARM_MS + 20); }
   // The one place that knows of every way the card on screen can come under a pointer: it asks where its buttons are,
@@ -114,6 +116,25 @@
     return x + ' ' + y;
   }
   function watch() { var at = spot(); if (at !== seenAt) { seenAt = at; if (at) arm(); } }
+  // What counts is when the finger or key went down, not when it came up. A click without a press, from a screen reader
+  // or a script, counts from the click itself, so a press must not be remembered once it is over.
+  function press() { clearTimeout(pressTimer); pressed = now(); }
+  function released(ms) { clearTimeout(pressTimer); pressTimer = setTimeout(function () { pressed = Infinity; }, ms); }
+  function watchPresses() {
+    function on(type, fn) { document.addEventListener(type, fn, true); }
+    function clicks(e) { return e.key === 'Enter' || e.key === ' '; }
+    on('pointerdown', function (e) { if (!e.button && e.isPrimary !== false) press(); });
+    on('pointerup', function () { released(500); }); // on a touch screen the click comes a moment later
+    on('pointercancel', function () { released(0); });
+    // Held down: Space clicks when let go, so its first press stands; Enter clicks each time, and those are nobody's.
+    on('keydown', function (e) { if (clicks(e)) { if (!e.repeat) press(); else if (pressed === Infinity) pressed = 0; } });
+    on('keyup', function (e) { if (clicks(e)) released(0); });
+    // A click elsewhere may take away what lay over the card. Notes are cards too.
+    on('click', function (e) { released(0); if (!(e.target.closest && e.target.closest('.rp'))) arm(); });
+    window.addEventListener('blur', function () { away = true; released(0); });
+    window.addEventListener('focus', function () { if (away) arm(); away = false; }); // the click that brings it to the front
+    away = !document.hasFocus();
+  }
   function showArmed(on) {
     box.className = on ? 'rp rp-wait' : 'rp';
     each(views, function (v) { if (on) v.main.setAttribute('aria-disabled', 'true'); else v.main.removeAttribute('aria-disabled'); });
@@ -122,7 +143,8 @@
     var b = h('button', 'rp-btn' + (cls ? ' ' + cls : ''), text);
     b.type = 'button';
     b.addEventListener('click', function (e) {
-      if (!free) { watch(); if (e.detail > 1 || now() < armAt) return; }
+      if (free !== true && e.detail > 1) return;
+      if (!free) { watch(); if (Math.min(now(), pressed) < armAt) return; }
       if (sayUntil === Infinity) status.textContent = ''; // "Not sent" lasts until the next action
       fn();
     });
@@ -697,7 +719,7 @@
       var state = O.state(), t = tk && state && state.tasks[taskKey];
       if (!f.input.value && t) { f.input.value = Core.recoveryPrompt(state, t, Date.now()) || ''; changed(); }
       f.input.focus();
-    });
+    }, 'once');
     open.setAttribute('aria-expanded', 'false');
     v = noteViews[id] = { root: h('div', 'rp rp-note', [open, form, list]), input: f.input, list: list, sid: sid, task: tk ? String(tk.id) : null, sig: '[]', off: false, changed: changed, busy: false, unsure: null, trying: null };
     changed(); noteStates(v);
@@ -742,6 +764,7 @@
       if (v && v.onSelect && !v.closed) v.onSelect(window.getSelection());
     });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { arm(); tick(); } });
+    watchPresses();
     window.addEventListener('storage', function (e) { if (e.key === SEND_KEY) refresh(); }); // paired in another tab
     setInterval(tick, 1000);
     sync();

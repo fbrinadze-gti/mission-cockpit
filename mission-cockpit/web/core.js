@@ -237,18 +237,20 @@
   // session or mission label), question, path or command: /api/v1 returns it. A false "needs you" or "stuck"
   // is the worst failure, so whatever is in doubt reads "turn". "turn" therefore does not mean Claude finished.
   function sessionView(st, now, card) {
-    var w = st.waiting, last = st.meta.last || 0, eta = st.meta.status === 'ended' ? null : forecast(st, st.mission, now).eta;
+    // A wait nobody can answer from here may be long gone: a prompt closed with Esc, a computer that slept. It hides
+    // neither a younger one nor the work that went on after it.
+    var w = card ? st.waiting : openWaits(st).filter(function (x) { return now - x.t < WAIT_GONE_MS; }).pop();
+    if (!card && !w && st.waiting) st = Object.assign({}, st, { waiting: null, covered: [], meta: Object.assign({}, st.meta, { status: 'active' }) });
+    var last = st.meta.last || 0, eta = st.meta.status === 'ended' ? null : forecast(st, st.mission, now).eta;
     function view(state, since, line, holds) {
       line = visible(String(line).replace(/[\t\r\n ]+/g, ' ').trim());
       return { state: state, line: trunc(line, LINE_MAX), since: since, holds: holds || 0, start: st.meta.started, finish: eta };
     }
-    // A wait nobody can answer from here may be long gone: a prompt closed with Esc, a computer that slept.
-    if (card || (w && now - w.t < WAIT_GONE_MS)) {
-      var kind = card ? (card.tool === 'ExitPlanMode' ? 'plan' : 'question') : asks(st) || 'permission';
+    if (card || w) {
+      var kind = card ? (card.tool === 'ExitPlanMode' ? 'plan' : 'question') : asks({ waiting: w }) || 'permission';
       var since = card && (!w || (card.agent || null) !== (w.agent || null)) ? card.t : w.t;
       return view(kind, since, storyWho(st, 'main') + ASK_LINE[kind], heldUp(st, taskOf(card || w, st)));
     }
-    if (w) return view('turn', last, 'Your turn');
     var ln = lane(st, now);
     if (st.meta.status === 'ended') return view('done', ln.since, 'Session ended');
 
@@ -290,9 +292,12 @@
     st.covered = openWaits(st).filter(function (w) { return !over(w); });
     st.waiting = st.covered.pop() || null;
   }
-  // The newest wait is over though no event has said so, as after Esc on a question: the server's list tells the page.
-  function dropWait(st, t) {
-    var had = openWaits(st), w = st.waiting;
+  // A wait, the newest unless w names one, is over though no event has said so, as after Esc on a question: the server
+  // knows by its card, and its list tells the page. Nothing happens when w is not open any more.
+  function dropWait(st, t, w) {
+    var had = openWaits(st);
+    w = w || st.waiting;
+    if (had.indexOf(w) < 0) return;
     endWaits(st, function (x) { return x === w; });
     if (st.meta.status === 'waiting' && !st.waiting) st.meta.status = 'idle';
     storyWaits(st, t, had);
@@ -758,7 +763,7 @@
         var by = ev.agent || (asking && asking.agent) || null;
         // agent: null is a card's, and says it is main: the call still open is what a sub-agent already waits for.
         if (ev.agent === null && before.waits.some(function (x) { return x.agent === by; })) by = null;
-        st.covered = before.waits.filter(function (x) { return x.agent !== by && (!x.agent || agentKeyFor(st, x.agent)); });
+        st.covered = before.waits.filter(function (x) { return x.agent !== by && (!x.agent || (st.agents[agentKeyFor(st, x.agent)] || {}).status === 'running'); });
         st.waiting = { t: t, text: ev.text || 'Claude needs your input', agent: by };
         pushLog(st, t, 'main', 'warn', 'WAITING ON YOU — ' + trunc(st.waiting.text, 120));
         break;

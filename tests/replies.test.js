@@ -426,6 +426,18 @@ test('only the notification for an open card is dropped: every other prompt show
   v2.a.drop();
 });
 
+test('a card is open but no wait is recorded: its notification still shows', async () => {
+  const sid = 'unrecorded', waiting = async () => (await req('GET', '/api/v1/s/' + sid + '/state', null, P)).body.waiting;
+  await event({ sid, kind: 'session_start' });
+  const a = req('POST', '/api/ask', { sid, tool: 'AskUserQuestion', input: QUESTION }, T);
+  await cardOf(sid); await until(waiting);
+  await event({ sid, kind: 'tool', name: 'Read' }); // a call of Claude's own that was reported late
+  assert.equal(await waiting(), null); assert.ok((await list()).cards.some(c => c.sid === sid), 'the card is still open');
+  await event({ sid, kind: 'waiting', text: 'Claude needs your permission to use AskUserQuestion' });
+  assert.match((await waiting()).text, /AskUserQuestion/);
+  a.drop();
+});
+
 test('a question whose notification came first is one entry', async () => {
   await event({ sid: 'first', kind: 'waiting', text: 'Claude needs your permission to use ExitPlanMode' });
   const a = req('POST', '/api/ask', { sid: 'first', tool: 'ExitPlanMode', input: PLAN }, T);

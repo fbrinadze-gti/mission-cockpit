@@ -1138,7 +1138,7 @@
           return ag.status === 'running' ? ag.realId || ag.bg : resumed(ag); // a launch that was denied never started
         });
         return left.length ? w + ' is waiting for ' + (left.length > 1 ? left.length + ' agents' : storyWho(st, left[0]).replace(/^The/, 'the')) + ' to finish'
-          : w + ' is finished for now. Your turn';
+          : w + ' has stopped for now. Your turn';
       }
       case 'plan': return item.text === 'shown' ? w + ' showed you plan version ' + item.version
         : item.text === 'approved' ? 'You approved plan version ' + item.version : 'You sent plan version ' + item.version + ' back';

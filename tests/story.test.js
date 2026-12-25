@@ -333,9 +333,10 @@ test('turns: what follows a stop without Claude doing anything keeps the stop ti
 });
 
 test('turns: an interrupt ends the turn at its own time', () => {
-  const ev = [[0, ask('one')], [1, edit('a.js')], [2, { kind: 'interrupt' }]];
-  assert.deepEqual(brief(run(ev)), [['one', 0, 2, 'work']]);
-  assert.deepEqual(brief(run([...ev, [50, ask('two')]]))[1], ['one', 0, 2, 'work']);
+  // Over a second after the prompt: sooner, it is taken for the Esc that came before it.
+  const ev = [[0, ask('one')], [1, edit('a.js')], [2000, { kind: 'interrupt' }]];
+  assert.deepEqual(brief(run(ev)), [['one', 0, 2000, 'work']]);
+  assert.deepEqual(brief(run([...ev, [5000, ask('two')]]))[1], ['one', 0, 2000, 'work']);
 });
 
 test('turns: work before the first prompt is a turn with asked null', () => {

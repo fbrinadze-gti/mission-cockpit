@@ -998,7 +998,7 @@ test('a plan sent back from the page, and an interrupt, stop asking for you', as
   await req('POST', '/api/reply', { id: card.id, reply: { kind: 'sendback', text: 'smaller' } }, send);
   await asking;
   assert.equal((await mineOf(sid)).view.state, 'working');
-  await post({ kind: 'interrupt' });
+  await post({ kind: 'interrupt', t: Date.now() + 2000 }); // well after the prompt
   assert.equal((await mineOf(sid)).view.state, 'turn');
 });
 
@@ -1029,4 +1029,23 @@ test('11: the timed check delivers a state that time alone changed', async () =>
       await until(() => page.events('sessions').at(-1)[0].view.state === 'turn', 8000);
     } finally { page.close(); }
   });
+});
+
+test("A: after a background agent's interrupt, a plan approved in the terminal is still recorded", async () => {
+  const sid = 'kept-' + Date.now(), post = ev => req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN });
+  const { planHash } = require('../mission-cockpit/scripts/hook');
+  const send = { 'x-cockpit-send': require('../mission-cockpit/scripts/config').proof(TOKEN, 'send') };
+  await post({ kind: 'prompt', text: 'plan it' });
+  const asking = req('POST', '/api/ask', { sid, tool: 'ExitPlanMode', input: { plan: '# P' } }, { 'x-cockpit': TOKEN });
+  const cards = async () => JSON.parse((await req('GET', '/api/replies', null, send)).body).cards.filter(c => c.sid === sid);
+  for (let i = 0; i < 40 && !(await cards()).length; i++) await sleep(50);
+  await post({ kind: 'interrupt', agent: 'bg1', t: Date.now() + 10 });
+  assert.equal((await cards()).length, 1, 'the card is still open');
+  await post({ kind: 'tool', name: 'ExitPlanMode', planHash: planHash('# P'), t: Date.now() + 20 });
+  await asking;
+  const page = watch('/api/s/' + sid + '/stream');
+  try {
+    await page.ready;
+    assert.ok((await page.until('init'))[0].events.some(e => e.kind === 'plan' && e.decision === 'approved'));
+  } finally { page.close(); }
 });

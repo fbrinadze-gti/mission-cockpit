@@ -137,7 +137,7 @@ function streamList() {
   }, Math.max(0, listAt + LIST_MS - Date.now()));
 }
 // "Stuck" and "your turn" come from time passing, with no event to say so.
-setInterval(streamList, Number(process.env.COCKPIT_CHECK_MS) || 30e3).unref(); // the variable is for tests
+setInterval(streamList, Math.max(100, Number(process.env.COCKPIT_CHECK_MS) || 30e3)).unref(); // the variable is for tests
 
 function handleEvent(raw) {
   const prev = raw && typeof raw.sid === 'string' && store.find(raw.sid);
@@ -198,7 +198,7 @@ function intake(raw) {
   if (raw) delete raw.planHash; // not for the log
   const res = handleEvent(raw);
   // The turn is over: a plan nobody approved was turned down. An event from before it was shown says nothing about it.
-  if (res.ok && ['prompt', 'stop', 'interrupt', 'session_end'].includes(raw.kind)) {
+  if (res.ok && ['prompt', 'stop', 'interrupt', 'session_end'].includes(raw.kind) && !(raw.kind === 'interrupt' && raw.agent)) {
     for (const [k, o] of openPlans) if (o.sid === raw.sid && !(raw.t < o.t)) openPlans.delete(k);
   }
   // ExitPlanMode succeeds only once the user approves. If the page did that, the plan is already decided. Any other

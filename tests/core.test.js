@@ -1414,3 +1414,60 @@ test("13: main's Stop keeps a background agent's own permission wait", () => {
     assert.equal(st.waiting, null);
   }
 });
+
+// ---- review fixes, round 2: Esc ends only the turn it interrupted ----
+const at = (st, t, ev) => { Core.apply(st, { t, ...ev }); return st; };
+const agentDid = { ...ran('ag1'), id: 'r1' };
+const fg = [prompt, lookAgent(false), started, ran('ag1')];
+
+test('B: nothing that was already over revives an interrupted turn', () => {
+  const st = run([...fg, esc, { kind: 'agent_stop', agent_id: 'ag1' }]);
+  assert.deepEqual([st.meta.status, view(st).state], ['idle', 'turn']);
+  const cut = run([...running, esc]);
+  at(cut, cut.meta.last - 500, { kind: 'tool', name: 'Read', summary: 'a.js' });
+  assert.deepEqual([cut.meta.status, view(cut).state], ['idle', 'turn']);
+  assert.notEqual(Core.turns(cut)[0].end, null, 'the turn stays ended');
+});
+
+test('C: an interrupt reported after the next prompt does not end the new turn', () => {
+  for (const lag of [-200, 200]) { // Esc then a prompt; Esc with a queued message
+    const st = run([...running, { kind: 'tool_start', id: 'old' }, lookAgent(false), started]);
+    const t = st.meta.last + 5000;
+    at(st, t, prompt);
+    at(st, t + 100, { kind: 'tool_start', id: 'new' });
+    at(st, t + lag, esc);
+    assert.deepEqual([st.meta.status, Object.keys(st.openTools), st.agents.A1.status], ['active', ['new'], 'done'], 'lag ' + lag);
+    assert.equal(view(st).state, 'working');
+    assert.ok(!st.story.some(it => it.kind === 'standby'), 'lag ' + lag);
+  }
+  const asked = run([prompt]);
+  at(asked, asked.meta.last + 100, { kind: 'waiting', text: 'Claude asked you a question' });
+  at(asked, asked.meta.last, esc);
+  assert.ok(asked.waiting, "the new turn's wait stays");
+});
+
+test("D: a new prompt retires the foreground agents of the turn before, loop and all", () => {
+  const loop = [{ ...fail, agent: 'ag1' }, { ...fail, agent: 'ag1' }, { ...fail, agent: 'ag1' }];
+  const st = run([...running, lookAgent(false), started, ...loop, prompt]);
+  assert.deepEqual([st.agents.A1.status, Object.keys(st.loops), view(st).state], ['done', [], 'working']);
+  assert.equal(run([prompt, lookAgent(true), started, prompt]).agents.A1.status, 'running');
+});
+
+test("E: a background agent's interrupt while Claude waits on you adds no standby line", () => {
+  const st = run([prompt, lookAgent(true), started, launched, { kind: 'waiting', text: 'Claude asked you a question' }, { kind: 'interrupt', agent: 'ag1' }]);
+  assert.ok(st.waiting);
+  assert.ok(!st.story.some(it => it.kind === 'standby'));
+});
+
+test('F: a background agent stays one, whatever order its start and launch result come in', () => {
+  for (const order of [[lookAgent(false), started, launched], [lookAgent(false), launched, started], [launched, started], [launched, lookAgent(false), started]]) {
+    const st = run([prompt, ...order, stop]);
+    assert.equal(view(st).state, 'working', order.map(e => e.kind).join(' '));
+  }
+});
+
+test("G: Stop keeps a background agent's open calls, so its permission is not blamed on Claude", () => {
+  const st = run([prompt, lookAgent(true), started, launched, { kind: 'tool_start', id: 'mine' }, { kind: 'tool_start', id: 'theirs', agent: 'ag1' }, stop,
+    { kind: 'waiting', text: 'Claude needs your permission to use Bash' }]);
+  assert.deepEqual([Object.keys(st.openTools), st.waiting.agent], [['theirs'], 'ag1']);
+});

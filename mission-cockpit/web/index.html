@@ -265,36 +265,37 @@ main{flex:1;min-width:0;padding-bottom:24px}
 .sheet-grab{position:sticky;top:0;z-index:1;height:44px;margin:0 -20px;background:var(--bg);cursor:grab}
 .sheet-grab:before{content:"";position:absolute;left:50%;top:10px;width:38px;height:5px;margin-left:-19px;border-radius:9px;background:var(--quiet);opacity:.6}
 @media (min-width:1050px){.sheet{left:50%;right:auto;top:50%;bottom:auto;width:min(480px,calc(100vw - 32px));padding:20px;border-radius:32px;transform:translate(-50%,-50%)}.sheet-grab{display:none}}
-/* shared clock:start (sessions.js). The new design's colours, or the ones this page has. */
-#hangar{display:none;padding:24px;flex:1}
-#shared-clock{--ck-ink:var(--ink);--ck-muted:var(--muted,var(--dim));--ck-surface:var(--surface,var(--panel));--ck-fill:var(--fill,var(--line));max-width:var(--content-max,1180px)}
-#shared-clock h2{margin:24px 16px 6px;font-size:13px;line-height:18px;font-weight:600;color:var(--ck-muted)} #shared-clock h2 span{font-weight:400}
+/* shared clock:start (sessions.js): All sessions, one lane each, drawn like the timeline's rows */
+body:not(.hangar) #shared-clock{display:none}
+#shared-clock{flex:1}
+#shared-clock h2{margin:24px 16px 6px;font-size:13px;line-height:18px;font-weight:600;color:var(--dim)} #shared-clock h2 span{font-weight:400}
 #shared-clock .btn{margin-top:10px}
-.clk-axis{display:grid;height:22px;margin:0 16px 0 calc(16px + (100% - 56px)/2.25 + 24px);font-size:13px;line-height:20px;color:var(--ck-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-.clk-axis div{height:20px;overflow:hidden;white-space:normal} .clk-axis div:last-child{text-align:right}
+.clk-axis{display:grid;height:26px;margin:0 16px 0 calc(16px + (100% - 56px)/2.7 + 24px);font-size:12px;line-height:20px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.clk-axis div{height:20px;overflow:hidden;white-space:normal} .clk-axis div:last-child{text-align:right} .clk-axis div:nth-child(2){font-weight:600;color:var(--ink)}
 .clk-axis div:before{content:"";display:inline-block;height:20px;vertical-align:top} .clk-axis span{display:inline-block;vertical-align:top;white-space:nowrap;padding:0 4px} .clk-axis div:first-child span{padding-left:0} .clk-axis div:last-child span{padding-right:0}
-.clk-lanes,.clk-rows{overflow:hidden;border-radius:var(--radius-group,14px);background:var(--ck-surface)}
-.clk{--c:var(--quiet,#8e8e93);--t:var(--ck-muted);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:24px;align-items:center;min-height:50px;padding:8px 16px;color:var(--ck-ink);text-decoration:none}
-.clk+.clk{border-top:1px solid var(--line)}
-.clk:hover{background:var(--ck-fill)} .clk:focus-visible{outline:3px solid var(--working,var(--cyan));outline-offset:-3px;border-radius:var(--radius-group,14px)}
-.clk.is-question,.clk.is-plan,.clk.is-permission{--c:var(--needs-you,var(--amber));--t:var(--needs-you-text,var(--amber))}
-.clk.is-working{--c:var(--working,var(--cyan));--t:var(--link,var(--cyan))}
-.clk.is-stuck{--c:var(--stuck,var(--red));--t:var(--stuck-text,var(--red))}
-.clk.is-done{--c:var(--done,var(--green));--t:var(--done-text,var(--green))}
+.clk-lanes,.clk-rows{overflow:hidden;border-radius:var(--r-group);background:var(--panel)}
+.clk{--c:var(--quiet);--t:var(--dim);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:24px;align-items:center;min-height:54px;padding:8px 16px;color:var(--ink);text-decoration:none;transition:background-color .25s}
+.clk+.clk{background:linear-gradient(var(--line),var(--line)) 16px 0/100% 1px no-repeat}
+@media (hover:hover){.clk:hover{background-color:var(--hover)}} .clk:active{background-color:var(--hover)}
+.clk:focus-visible{outline-offset:-3px;border-radius:var(--r-group)}
+.clk.is-question,.clk.is-plan,.clk.is-permission{--c:var(--need);--t:var(--amber)}
+.clk.is-working{--c:var(--work);--t:var(--cyan)}
+.clk.is-stuck{--c:var(--stuck);--t:var(--red)}
+.clk.is-done{--c:var(--good);--t:var(--green)}
 .clk-text{min-width:0}
 .clk-name,.clk-line{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:20px}
-.clk-name{font-weight:600} .clk-line,.clk-time{font-size:13px;line-height:18px;color:var(--ck-muted)} .clk-word{color:var(--t);font-weight:600} .clk-time{text-align:right}
-.clk-track{position:relative;display:block;height:16px;overflow:hidden;border-radius:8px;background:var(--ck-fill)}
-.clk:hover .clk-track{background:var(--ck-surface)}
-.clk-track i,.clk-track u,.clk-track em{position:absolute;top:0;bottom:0;border-radius:8px;transition:left .55s cubic-bezier(.32,.72,0,1),width .55s cubic-bezier(.32,.72,0,1)}
-.clk-track i{min-width:6px;background:var(--c)} .cut .clk-track i{border-top-left-radius:0;border-bottom-left-radius:0}
-.clk-track u{border:2px dashed var(--c);border-left:0;border-radius:0 8px 8px 0} .past .clk-track u{border-right:0;border-radius:0}
-.clk-track em{width:2px;margin-left:-1px;border-radius:0;background:var(--ck-ink);opacity:.55}
-.clk-none{margin:0;padding:24px 16px;border-radius:var(--radius-group,14px);background:var(--ck-surface);color:var(--ck-muted)}
+.clk-name{font-weight:600} .clk-line,.clk-time{font-size:13px;line-height:18px;color:var(--dim)} .clk-word{color:var(--t);font-weight:600} .clk-time{text-align:right}
+.clk-track{position:relative;display:block;height:16px;border-radius:8px;background:var(--hover)}
+.clk-track i,.clk-track u,.clk-track em{position:absolute;top:0;bottom:0;border-radius:8px;transition:left .55s var(--move),width .55s var(--move)}
+.clk-track i{min-width:6px;background:var(--c)} .cut .clk-track,.cut .clk-track i{border-top-left-radius:0;border-bottom-left-radius:0}
+.clk-track u{background:var(--c);opacity:.45;border-radius:0 8px 8px 0} .past .clk-track,.past .clk-track u{border-top-right-radius:0;border-bottom-right-radius:0}
+.clk-track i:has(+u:not([hidden])){border-top-right-radius:0;border-bottom-right-radius:0}
+.clk-track em{top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:1px;background:var(--ink);opacity:.55}
+.clk-none{padding:24px 16px;border-radius:var(--r-group);background:var(--panel);color:var(--dim)}
 @media (max-width:1049px){
-  .clk{grid-template-columns:minmax(0,1fr);gap:8px;min-height:64px;padding:12px 16px;font-size:17px} .clk-rows .clk{grid-template-columns:minmax(0,1fr) auto}
-  .clk-name{line-height:23px} .clk-line,.clk-time{font-size:15px;line-height:20px} .clk-track{height:12px}
-  .clk-axis{margin:0 16px}
+  .clk{grid-template-columns:minmax(0,1fr);gap:10px;min-height:66px;padding:11px 16px 14px} .clk-rows .clk{grid-template-columns:minmax(0,1fr) auto;padding:11px 16px}
+  .clk-name{line-height:23px} .clk-line,.clk-time,#shared-clock h2{font-size:15px;line-height:20px} .clk-track{height:12px}
+  .clk-axis{margin:0 16px;font-size:13px}
 }
 /* shared clock:end */
 
@@ -315,16 +316,6 @@ dialog#keys{width:min(340px,calc(100vw - 32px));padding:20px 24px;border:0;borde
 #mission-name:focus{outline:none} /* focused by the page so a reader hears it; nothing to press */
 #keys form{margin-left:-12px}
 
-/* All sessions, until the shared clock takes its place */
-#hangar{display:none;flex:1} body:not(.hangar) #shared-clock{display:none}
-.lane{margin-bottom:22px}.lane h3{margin:0 0 6px 16px;font-size:13px;font-weight:600;color:var(--dim)}
-.lane .cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))}.lane .none{margin-left:16px;color:var(--dim)}.card .wt{color:var(--amber);margin:8px 0;font-size:13px;line-height:18px}
-.card{overflow-wrap:anywhere;border-radius:var(--r-group);background:var(--panel);padding:14px 16px;text-decoration:none;color:inherit;display:block;transition:background .25s}
-@media (hover:hover){.card:hover{background:var(--fill)}}
-.card .p{display:flex;justify-content:space-between;gap:12px;color:var(--dim);font-size:12px}
-.card .lb{font-weight:600;margin:6px 0 10px;min-height:40px}
-.bar{display:flex} #hangar .bar{height:4px;margin-bottom:8px;border-radius:4px;overflow:hidden;background:var(--fill)}
-.bar i{display:block;height:100%}
 body.hangar .stat:not(.s-status),body.hangar .pb{display:none}
 
 #demo{display:none;margin-left:auto;gap:4px;align-items:center}
@@ -460,7 +451,7 @@ body.hangar .stat:not(.s-status),body.hangar .pb{display:none}
   <section id="crew" aria-label="Agents"><button class="btn" id="crew-btn" aria-expanded="false" aria-controls="agents"></button><div id="agents" hidden></div></section>
   <section id="log-panel" aria-label="Activity log" hidden><div id="log" tabindex="0"></div></section>
 </main>
-<section id="hangar" aria-label="All sessions on one clock"><div id="shared-clock"></div></section>
+<section id="shared-clock" aria-label="All sessions on one clock"></section>
 <footer id="foot"><span id="link" class="lamp"></span><span>Mission Cockpit</span> · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><span id="ver"></span><span id="team"></span><div id="demo">Demo, a simulated session <button class="btn" id="replay">Replay</button></div></footer>
 </div>
 </div>

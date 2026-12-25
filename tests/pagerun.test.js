@@ -280,7 +280,7 @@ test('ALL SESSIONS keeps the reply slot under the header and hides the mission',
   p.stream.emit('sessions', []);
   assert.equal(p.$('cockpit').style.display, 'none');
   assert.equal(p.$('cockpit').contains(p.$('reply-slot')), false);
-  assert.match(p.$('hangar').textContent, /No sessions yet/);
+  assert.match(p.$('shared-clock').textContent, /No sessions yet/);
 });
 
 test('the page has no horizontal scroll at 390 px', () => {

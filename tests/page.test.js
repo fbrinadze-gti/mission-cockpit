@@ -46,6 +46,14 @@ test('text tokens reach 4.5:1 in both themes', () => {
   }
   assert.deepEqual(bad, []);
 });
+test('text on a row or lane that is pointed at reaches 4.5:1 in both themes', () => {
+  for (const th of [dark, light]) {
+    const [f, p] = [th.hover, th.panel].map(h => h.slice(1).match(/../g).map(x => parseInt(x, 16)));
+    const back = '#' + p.map((v, i) => Math.round(v + (f[i] - v) * f[3] / 255).toString(16).padStart(2, '0')).join('');
+    for (const t of ['ink', 'dim', 'amber', 'red', 'cyan', 'green']) assert.ok(ratio(th[t], back) >= 4.5, `--${t} on ${back}: ${ratio(th[t], back).toFixed(2)}`);
+  }
+  assert.match(html, /\.clk:hover\{background-color:var\(--hover\)\}/);
+});
 test('text on the needs-you row reaches 4.5:1 in both themes', () => {
   for (const th of [dark, light]) for (const t of ['ink', 'dim', 'hi', 'tx', 'amber', 'red', 'green']) assert.ok(ratio(th[t], th.warnbg) >= 4.5, `--${t}: ${ratio(th[t], th.warnbg).toFixed(2)}`);
 });

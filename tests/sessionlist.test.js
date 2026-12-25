@@ -135,7 +135,7 @@ test('J and K open the next and previous session, N the next that needs you, A a
   const p = await open(), go = async k => { press(p, k); if (now(p).readyState !== 2) await arrive(p); return where(p); };
   assert.equal(await go('j'), '/s/b'); assert.equal(await go('J'), '/s/c'); assert.equal(await go('k'), '/s/b');
   assert.equal(await go('n'), '/s/a', 'round to the first'); assert.equal(await go('n'), '/s/b');
-  assert.equal(await go('a'), '/'); assert.equal(p.$('hangar').style.display, 'block');
+  assert.equal(await go('a'), '/'); assert.ok(p.doc.body.classList.contains('hangar'));
   assert.equal(await go('j'), '/s/a'); assert.equal(await go('k'), '/s/a', 'the top of the list');
   assert.equal(p.$('cockpit').style.display, ''); assert.match(said(p), /Task of a/);
   press(p, '/'); assert.equal(p.doc.activeElement, p.$('session-list').querySelector('input'));
@@ -553,7 +553,7 @@ test('All sessions: a question is answered from this page, and its words show on
 });
 test('All sessions: the tab title counts what needs you, as the list does', async () => {
   const p = await open({ path: '/', list: [...CLOCK, L('b', 'plan', MIN)] });
-  assert.equal(p.doc.title, '(2) Needs you · Mission Cockpit'); assert.equal(p.$('status').textContent, '4 active');
+  assert.equal(p.doc.title, '(2) Needs you · Mission Cockpit'); assert.equal(p.$('status').textContent, '2 need you, 1 working, 1 stuck');
   p.$('session-list').querySelector('[data-id="b"] .ses-later').click(); p.tick();
   assert.equal(p.doc.title, '(1) Needs you · Mission Cockpit'); assert.deepEqual(names(lanes(p)).slice(0, 2), ['a', 'b']);
   now(p).emit('sessions', [L('w', 'working', 0)]); assert.equal(p.doc.title, 'Mission Cockpit');
@@ -588,7 +588,7 @@ test('All sessions: a redraw keeps the focus on a lane and its place; new needs 
 });
 test('All sessions: nothing in the clock is wider than a 390 px page', () => {
   const css = /\/\* shared clock:start([\s\S]*?)\/\* shared clock:end \*\//.exec(require('fs').readFileSync(require.resolve('../mission-cockpit/web/index.html'), 'utf8'))[1];
-  assert.match(css, /\.clk-name[^{]*\{[^}]*text-overflow:ellipsis/); assert.match(css, /\.clk-text\{[^}]*min-width:0/); assert.match(css, /\.clk-track\{[^}]*overflow:hidden/);
+  assert.match(css, /\.clk-name[^{]*\{[^}]*text-overflow:ellipsis/); assert.match(css, /\.clk-text\{[^}]*min-width:0/); assert.match(css, /\.clk-lanes,\.clk-rows\{overflow:hidden/);
   assert.deepEqual([...css.matchAll(/(?:^|[;{\s])(?:min-)?width:(\d+)px/g)].filter(m => +m[1] > 358), []);
 });
 
@@ -619,9 +619,9 @@ test('the demo shows itself and three samples in the list and on the clock, open
     assert.match(link(p, sample).getAttribute('href'), /^\?demo#\/s\//, 'a new tab gets the demo, not a page that is not there');
     assert.equal(click(p, link(p, sample)), true); assert.match(p.$('notice').textContent, /sample session/); assert.notEqual(p.$('cockpit').style.display, 'none');
     assert.equal(click(p, p.$('hangar-btn')), true); p.tick();
-    assert.equal(p.$('hangar').style.display, 'block'); assert.equal(lanes(p).length, 4); assert.ok(!p.$('picker-cell').contains(p.$('hangar-btn')));
+    assert.ok(p.doc.body.classList.contains('hangar')); assert.equal(lanes(p).length, 4); assert.ok(!p.$('picker-cell').contains(p.$('hangar-btn')));
     p.advance(60e3); assert.match(lane(p, 'demo').textContent, /Name|passkey|Working|Your turn|Done/i);
-    click(p, lane(p, 'demo')); p.tick(); assert.equal(p.$('hangar').style.display, 'none'); assert.equal(p.$('cockpit').style.display, ''); assert.notEqual(p.$('done-of').textContent, '—');
+    click(p, lane(p, 'demo')); p.tick(); assert.ok(!p.doc.body.classList.contains('hangar')); assert.equal(p.$('cockpit').style.display, ''); assert.notEqual(p.$('done-of').textContent, '—');
     assert.deepEqual([p.streams.length, p.calls.length, where(p)], [0, 0, path]);
     assert.equal(p.store['cockpit-later'], '{"mine":5}');
   }

@@ -241,7 +241,7 @@
     if (lane.finish) place(r.plan, lane.end, Math.min(lane.finish, to));
   }
   function setStyle(e, k, v) { if (e.style[k] !== v) e.style[k] = v; }
-  // Draws All sessions. opts as for renderList. Returns how many sessions need you and how many are at work.
+  // Draws All sessions. opts as for renderList. Returns how many sessions need you, are working and are stuck.
   function renderClock(el, list, opts) {
     var ui = el._ui || (el._ui = buildClock(el)), now = Date.now(), later = readLater(), focused = document.activeElement;
     var all = withAsks(list, opts.asks), g = group(all, later), c = clock(all, now, later), first = g.needs.length + g.later.length, seen = Object.create(null);
@@ -267,7 +267,8 @@
     ui.old.hidden = !c.earlier.length; setText(ui.n, String(c.earlier.length + cut));
     ui.more.hidden = !cut; setText(ui.more, 'Show all, ' + cut + ' more');
     if (focused && focused !== document.activeElement && el.contains(focused)) focused.focus({ preventScroll: true }); // moved with its lane
-    return { needs: g.needs.length, active: first + g.working.length };
+    var stuck = g.working.filter(function (s) { return viewOf(s).state === 'stuck'; }).length;
+    return { needs: g.needs.length, working: g.working.length - stuck, stuck: stuck };
   }
 
   // J and K follow the list as it is drawn; N looks through everything that needs you, also outside a search.

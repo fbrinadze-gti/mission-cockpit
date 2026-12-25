@@ -1143,7 +1143,8 @@ var hangarList = null;
 function renderHangar() {
   if (!hangarList) return;
   var n = CockpitSessions.renderClock($('shared-clock'), hangarList, listOpts()), need = n.needs;
-  $('status').className = 'stat s-status' + (n.active ? ' working' : ''); $('status').textContent = n.active + ' active';
+  $('status').className = 'stat s-status';
+  $('status').textContent = [need && need + (need === 1 ? ' needs you' : ' need you'), n.working && n.working + ' working', n.stuck && n.stuck + ' stuck'].filter(Boolean).join(', ') || 'Nothing is running';
   document.title = need ? '(' + need + ') Needs you · Mission Cockpit' : 'Mission Cockpit';
 }
 setInterval(function () { if (hangarMode) renderHangar(); }, 1000);
@@ -1151,7 +1152,7 @@ setInterval(function () { if (hangarMode) renderHangar(); }, 1000);
 function showHangar(on) {
   document.body.classList.toggle('hangar', on);
   ['cockpit', 'picker-cell'].forEach(function (id) { $(id).style.display = on || (demo === true && id === 'picker-cell') ? 'none' : ''; });
-  $('hangar').style.display = on ? 'block' : 'none'; $('menu-btn').hidden = on;
+  $('menu-btn').hidden = on;
   if (!on) return;
   $('mission-name').textContent = $('bar-name').textContent = 'All sessions'; $('mission-name').title = '';
   put($('missions'), ''); put($('waiting-text'), ''); $('waiting').style.display = 'none';

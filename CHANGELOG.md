@@ -2,7 +2,10 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## [Unreleased]
+## [1.14.0] - Unreleased
+
+### Added
+- **Phone alerts.** A phone or a browser can be told when a question or a plan has waited 30 seconds, also with the page closed. Off until you turn it on under **Alerts** on a paired page. It sends the project's name, whether it is a question or a plan, and the session's page address, encrypted, through the browser maker's push service, never the text. `doctor` shows whether alerts are on. Claude Code only.
 
 ### Changed
 - Codex support is no longer experimental. It has now been checked in a real Codex session.

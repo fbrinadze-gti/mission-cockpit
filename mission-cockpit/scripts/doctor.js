@@ -6,8 +6,9 @@
 const fs = require('fs');
 const path = require('path');
 const cfg = require('./config');
+const { valid, goodDevice } = require('./push');
 
-const KNOWN_KEYS = ['port', 'open', 'noBrowser', 'summaryFooter', 'retentionDays', 'history', 'historyDays', 'idleShutdownHours', 'loop', 'team', 'remoteHost'];
+const KNOWN_KEYS = ['port', 'open', 'noBrowser', 'summaryFooter', 'retentionDays', 'history', 'historyDays', 'idleShutdownHours', 'loop', 'team', 'remoteHost', 'push'];
 const OPEN_VALUES = ['first-task', 'session', 'never'];
 const DAY = 864e5;
 
@@ -158,6 +159,28 @@ async function token(ctx) {
   return ok('present');
 }
 
+// Phone alerts. Reads push.json itself: loading it through push.js would rewrite or set aside a damaged one.
+// Nothing from the file is printed, not even a parser's message, which can quote it.
+async function alerts() {
+  if (!cfg.push) return ok('phone alerts turned off in config.json ("push": false)');
+  const remote = '; remote address (remoteHost) ' + (cfg.remoteHost ? 'set' : 'not set');
+  let data = { devices: [], sent: [] };
+  try {
+    data = JSON.parse(fs.readFileSync(path.join(cfg.dir, 'push.json'), 'utf8'));
+  } catch (e) {
+    if (e.code && e.code !== 'ENOENT') return warn('push.json cannot be read (' + e.code + ')' + remote, "check the file's permissions");
+    if (!e.code) data = null;
+  }
+  if (!valid(data)) {
+    return warn('push.json is damaged' + remote, 'the cockpit sets it aside as push.json.broken when it starts; then turn alerts on again on each device');
+  }
+  const devices = data.devices.filter(goodDevice), stale = devices.filter(d => d.wrongKey).length;
+  const state = devices.length ? 'phone alerts on for ' + devices.length + ' device' + (devices.length > 1 ? 's' : '') : 'phone alerts off (no device has turned them on)';
+  if (!stale) return ok(state + remote);
+  return warn(state + '; ' + stale + (stale > 1 ? ' have keys that no longer fit' : ' has a key that no longer fits') + remote,
+    'on that device, open Alerts and choose Turn on again');
+}
+
 async function sessions() {
   const read = sessionFiles().map(x => Object.assign(x, { d: readSession(x.f) })).filter(x => x.d !== GONE);
   if (!read.length) return ok('no saved sessions');
@@ -188,7 +211,7 @@ async function hooks(ctx) {
     'if Claude Code is running here, check /plugin shows mission-cockpit enabled and /hooks lists its hooks');
 }
 
-const CHECKS = { node, folder, config, env, server, token, sessions, hooks };
+const CHECKS = { node, folder, config, env, server, token, alerts, sessions, hooks };
 
 async function pass(ctx) {
   const out = [];

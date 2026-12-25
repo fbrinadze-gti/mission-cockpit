@@ -30,7 +30,7 @@ Full docs (including how it works), screenshots and a live demo: https://github.
 - **A local server** (`scripts/server.js`) starts when needed, listens on `127.0.0.1:47777` and stops after 8 quiet hours.
 - **Your browser** is opened on the first task of a feature (`COCKPIT_OPEN=never` turns that off).
 - **Files** are written under `~/.claude/cockpit/`: the access token, session logs, plan versions and duration history.
-- **Network:** no outside requests by default. Only the team board and phone access, both off by default, let data leave your machine.
+- **Network:** no outside requests by default. Only the team board, phone access and phone alerts, all off by default, let data leave your machine.
 
 ## Settings
 
@@ -46,6 +46,8 @@ Environment variables, or `~/.claude/cockpit/config.json` (`{"open":"session","p
 
 `"remoteHost"` in `config.json` (off by default) names one extra host the server accepts, for phone access through something like `tailscale serve`. A phone you pair can also answer, and then receives question, plan and diff text.
 
+`"push": false` in `config.json` hides phone alerts and sends none.
+
 In `config.json` only: `"history": false` turns off the local duration history behind the first ETA, and `"historyDays"` (default 90) sets how long it's kept. In `config.json`: `"loop": {"edits": 6, "editMinutes": 10, "fails": 3, "repeats": 4}` (the defaults shown). Budgets were removed in 1.8.0; an old `budget` key or `COCKPIT_BUDGET_*` variable is ignored. Settings are read when the server starts: run `cli.js stop` after changing them.
 
 **Team board** (opt-in, `config.json` only; nothing is sent unless `url`, `name` and `postToken` are all set):
@@ -58,9 +60,33 @@ In `config.json` only: `"history": false` turns off the local duration history b
 
 ## Privacy and safety
 
-Nothing leaves the machine unless you turn on a feature that says it will. Two do, both off by default: the team board and phone access (a paired phone can also answer, and then receives question, plan and diff text). Without them the server binds to 127.0.0.1, only accepts events carrying its token, and needs a separate sending key (given after `cli.js pair`) for anything the page sends and for question, plan and diff text, only serves its session list and streams to a page that holds the read-only page key from the link the cockpit opens (the token persists across restarts; a web page can't send either), masks obvious secrets in shell commands, keeps 14 days of history and stops after 8 quiet hours, and makes no outbound request.
+Nothing leaves the machine unless you turn on a feature that says it will. Three do, all off by default: the team board, phone access (a paired phone can also answer, and then receives question, plan and diff text) and [phone alerts](#alerts-on-your-phone). Without them the server binds to 127.0.0.1, only accepts events carrying its token, and needs a separate sending key (given after `cli.js pair`) for anything the page sends and for question, plan and diff text, only serves its session list and streams to a page that holds the read-only page key from the link the cockpit opens (the token persists across restarts; a web page can't send either), masks obvious secrets in shell commands, keeps 14 days of history and stops after 8 quiet hours, and makes no outbound request.
 
 With the team board on, per session the board gets the project id (git remote, or folder name; with `shareLabels: false` and no remote, a `local:` hash instead of the folder name), the branch name (only when labels are shared) with a branch hash, the status and the last activity time. Per mission it gets the label (the first 80 characters of the prompt that started it, scrubbed), task subjects, statuses, times, dependencies, counts, the ETA, tokens and cost, and agent types. It never gets agent descriptions, tool calls, commands, file paths, your working folder, session ids or the activity log. Anyone with the board's view link can see when you are working. The cockpit footer shows **Sharing with** the board's host name and the last result while it is on. See the repository's `docs/team-board.md`.
+
+## Alerts on your phone
+
+Your phone can tell you that Claude is waiting, also with the page closed. Off until you turn it on for a device. Claude Code only.
+
+**Set up, iPhone or iPad (iOS 16.4 or later):**
+
+1. Turn on phone access first: set `remoteHost`, then follow `node scripts/cli.js phone`.
+2. Open the phone link in Safari, press **Alerts** and tap **Copy link**. The app asks for the link once.
+3. Tap Share, then **Add to Home Screen**.
+4. Open Cockpit from the Home Screen and paste the link.
+5. Open **Alerts** there. If it offers **Turn on answering**, pair with the code. Then press **Turn on phone alerts**.
+
+**Android or a computer:** open the cockpit in the browser, pair the page, press **Alerts**, then **Turn on phone alerts**.
+
+**Send a test** shows whether one arrives. Alerts have not yet been checked on a real phone.
+
+**What is sent.** When a question or a plan has waited 30 seconds: "Claude needs you", the project's folder name, whether it is a question or a plan, and the address of that session's page. Never the question's text, a file name or a command. It goes to the push service of your browser's maker (Apple, Google, Mozilla or Microsoft), encrypted. That service can still see that something was sent and when, to which device, from which IP address, and that the sender is Mission Cockpit.
+
+**Keys** are in `~/.claude/cockpit/push.json`, readable only by your user (on Windows the user profile protects it).
+
+**Turn it off** with **Remove this device** or **Remove all** in Alerts, or with `"push": false` in `config.json` and `node scripts/cli.js stop`.
+
+**The computer must be awake** and the cockpit running. To open the session from an alert on a phone, Tailscale must be on. `node scripts/cli.js doctor` says whether alerts are on and how many devices there are.
 
 ## Commands
 

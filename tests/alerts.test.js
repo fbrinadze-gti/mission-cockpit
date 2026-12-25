@@ -476,9 +476,9 @@ test('clearing removes nothing the page has shown since it began', async () => {
 test('the panel says what an open page does, and only while both are on', async () => {
   const p = await open(browser({ permission: 'granted', sub: MINE }), { devices: [MINE], store: { 'cockpit-key': PAGE, 'cockpit-send': SEND, 'cockpit-notify': '1' } });
   await bell(p);
-  assert.match(words(p), /An open page also tells you, at once\. The phone alert should then take the place of that notification\./);
+  assert.match(words(p), /A page open on that session also tells you, at once, when you are looking at something else\./);
   await click(p, 'Turn off');
-  assert.doesNotMatch(words(p), /An open page also tells you/);
+  assert.doesNotMatch(words(p), /A page open on that session also tells you/);
 });
 
 test('a tap on the session already shown leaves a Share or Save recap dialog alone, and closes the panel', async () => {

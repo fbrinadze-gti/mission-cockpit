@@ -23,7 +23,7 @@ Run it in your terminal (Claude Code 2.1.292 or later), then start Claude Code. 
 ![Node 18+](https://img.shields.io/badge/node-%E2%89%A518-4fd1ff.svg)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-a78bfa.svg)
 
-[**Live demo**](https://fbrinadze-gti.github.io/mission-cockpit/) · [The page](#the-page) · [Answer from the page](#answer-from-the-page) · [Privacy](#what-never-leaves-your-machine) · [Phone](#phone-access) · [Settings](#settings) · [Limits](#limits) · [FAQ](#faq)
+[**Live demo**](https://fbrinadze-gti.github.io/mission-cockpit/) · [The page](#the-page) · [Answer from the page](#answer-from-the-page) · [Privacy](#what-never-leaves-your-machine) · [Phone](#phone-access) · [Alerts](#alerts-on-your-phone) · [Settings](#settings) · [Limits](#limits) · [FAQ](#faq)
 
 </div>
 
@@ -106,7 +106,7 @@ The file is a JSON list of `{file, line, severity, text}`.
 
 ## What never leaves your machine
 
-With no settings changed, the cockpit makes no outside requests. Your prompts, code, diffs, plans and answers stay on your computer. The server listens only on `127.0.0.1`. Two features send something elsewhere, and both are off until you turn them on: [phone access](#phone-access) and the [team board](#team-board-opt-in).
+Until you turn on one of three features, the cockpit makes no outside requests. The server listens only on `127.0.0.1`. The three are [phone access](#phone-access), [phone alerts](#alerts-on-your-phone) and the [team board](#team-board-opt-in), and all are off by default. Phone access sends what you read and answer to your own phone over your tailnet. Alerts and the board send only the short summaries described in their sections.
 
 - **Keys.** Reading the page needs the key in the link the cockpit opens. Answering, notes, plan text and diffs need a second key that a page gets only by pairing. [SECURITY.md](SECURITY.md) says what this does not protect against.
 - **Secrets.** Tokens and passwords in shell commands, plans and findings are masked before they are stored (best effort).
@@ -123,9 +123,19 @@ Watch and answer from your phone, over your own [Tailscale](https://tailscale.co
 
 A paired phone receives question, plan and diff text. Use `tailscale serve`, never `funnel`, which would publish the cockpit to the internet.
 
+## Alerts on your phone
+
+When a question or a plan has waited 30 seconds, your phone can tell you, also with the page closed. Off until you turn it on for a device. Claude Code only. Setup is in the [plugin README](mission-cockpit/README.md#alerts-on-your-phone).
+
+- **Sent:** that Claude needs you, the project's folder name, whether it is a question or a plan, and the address of the session's page. Never the question's text, a file name or a command.
+- **To:** the push service of your browser's maker (Apple, Google, Mozilla or Microsoft), encrypted. It can still see that something was sent and when, to which device, from which IP address, and that the sender is Mission Cockpit.
+- **Needs:** a computer that is awake.
+
+[SECURITY.md](SECURITY.md#phone-alerts) has the details, where keys are kept and how to turn it off.
+
 ## Team board (opt-in)
 
-By default Mission Cockpit is for you alone. Two features send anything off your machine, the team board and phone access (`remoteHost`), and both are off by default. The team board is off until you set `team` in `config.json` (see [Settings](#settings)).
+By default Mission Cockpit is for you alone. Three features send anything off your machine, the team board, phone access (`remoteHost`) and [phone alerts](#alerts-on-your-phone), and all are off by default. The team board is off until you set `team` in `config.json` (see [Settings](#settings)).
 
 **What it is.** One teammate runs a small board server anywhere the whole team can reach: a cloud VM, an internal server, or a laptop behind Cloudflare Tunnel or Tailscale Funnel. Each member's cockpit posts a short summary to it. Project managers, product owners, executives and QA open the board from a share link, read-only, with nothing to install. The board shows projects first: one card per project with who is on it, their missions, progress and ETA. When 2 or more people are active on the same project it shows an amber callout, and a red one when they are on the same branch too. Click a person to see their mission's chart, read-only. It keeps the current state in memory only: no history, no accounts.
 
@@ -161,6 +171,7 @@ In `config.json` only:
 | Setting | Default | What it does |
 |---|---|---|
 | `remoteHost` | none | One extra host name the server accepts, for [phone access](#phone-access) |
+| `push` | `true` | `false` hides [phone alerts](#alerts-on-your-phone) and sends none. With `true`, none are sent until you turn them on for a device |
 | `retentionDays` | `14` | Days a session and its plans are kept |
 | `history`, `historyDays` | `true`, `90` | The duration history behind the first forecast |
 | `loop` | `{"edits": 6, "editMinutes": 10, "fails": 3, "repeats": 4}` | When an agent counts as looping. Counts are whole numbers of 2 or more |
@@ -202,6 +213,7 @@ Settings are read when the cockpit server starts. After changing them, run `/coc
 - The changes view needs git. Submodule changes are not listed, and files that use a git filter (such as Git LFS) may show no contents.
 - Answering, plan review and notes were checked in real sessions on Claude Code 2.1.357 on Windows.
 - Not tested on macOS or Linux with the real Claude Code dialog. Phone access was checked on an iPhone, not on Android.
+- Phone alerts have not yet been checked on a real phone.
 
 ## Compared with Plannotator
 

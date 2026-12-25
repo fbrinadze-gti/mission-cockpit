@@ -187,7 +187,9 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
   function settle(ev) {
     const t = typeof ev.t === 'number' ? ev.t : now(), ended = ev.kind === 'session_end';
     // Hooks post in parallel, so an event from before the card was opened is about an earlier prompt.
-    const over = c => ended || (c.t <= t && (ev.kind === 'prompt' || ev.kind === 'stop' ||
+    // Claude's own stop or Esc leaves a sub-agent's card: it runs in the background, or its hook's connection closes.
+    const turnOver = ev.kind === 'stop' || ev.kind === 'interrupt';
+    const over = c => ended || (c.t <= t && (ev.kind === 'prompt' || (turnOver && !c.agent) ||
       (ev.kind === 'tool' && ev.name === c.tool && (ev.agent || null) === c.agent) ||
       (ev.kind === 'agent_stop' && !!c.agent && ev.agent_id === c.agent)));
     let gone = pending().filter(c => c.sid === ev.sid && over(c));
@@ -204,7 +206,7 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
     if (ended && waiters.has(ev.sid)) waiters.get(ev.sid).done([]);
     if (ended) reachable.delete(ev.sid);
     if (ended && noteLists.delete(ev.sid)) changed = true;
-    if (ended || ev.kind === 'prompt' || ev.kind === 'stop') { // the turn is over: nothing is left to match
+    if (ended || ev.kind === 'prompt' || turnOver) { // the turn is over: nothing is left to match
       for (const k of [...answered, ...settled.keys()]) if (JSON.parse(k)[0] === ev.sid) { answered.delete(k); settled.delete(k); }
     }
     if (!ev.agent && PROGRESS.has(ev.kind)) {

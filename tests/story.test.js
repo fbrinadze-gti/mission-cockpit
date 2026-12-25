@@ -15,7 +15,7 @@ const of = (st, kind) => st.story.filter(i => i.kind === kind);
 const file = (id, subject) => ({ kind: 'task_create', id, subject });
 const go = (id, agent) => ({ kind: 'task_update', id, status: 'in_progress', agent });
 const finish = (id, agent) => ({ kind: 'task_update', id, status: 'completed', agent });
-const agent = (type, desc, id = 'x1') => [[0, { kind: 'agent_launch', type, desc }], [0, { kind: 'agent_start', agent_id: id, agent_type: type }]];
+const agent = (type, desc, id = 'x1', bg) => [[0, { kind: 'agent_launch', type, desc, bg }], [0, { kind: 'agent_start', agent_id: id, agent_type: type }]];
 const read = (f, a) => ({ kind: 'tool', name: 'Read', summary: f, path: f, agent: a });
 const edit = (f, a) => ({ kind: 'tool', name: 'Edit', summary: f, file: f, agent: a });
 const bash = (cmd, a, error) => ({ kind: 'tool', name: 'Bash', summary: cmd, fp: cmd, agent: a, ...(error && { ok: false, error }) });
@@ -173,7 +173,7 @@ test('missions are told apart by number, even at one timestamp', () => {
 });
 
 test('stopping while agents still run is not your turn', () => {
-  const two = [...agent('Explore', 'Look'), ...agent('Test', 'Check', 'x2'), [1, { kind: 'stop' }]];
+  const two = [...agent('Explore', 'Look', 'x1', true), ...agent('Test', 'Check', 'x2', true), [1, { kind: 'stop' }]];
   assert.equal(last(run(two)), 'Claude is waiting for 2 agents to finish');
   const one = [...two, [2, { kind: 'agent_stop', agent_id: 'x2' }]];
   const say = st => Core.storyText(st, of(st, 'standby')[0], st.meta.last);
@@ -185,7 +185,7 @@ test('only agents that really run are waited for: not a launch that was denied',
   const launch = bg => [0, { kind: 'agent_launch', type: 'Explore', desc: 'Look', bg }], stop = [1, { kind: 'stop' }];
   assert.equal(last(run([launch(false), stop])), 'Claude is finished for now. Your turn');
   assert.equal(last(run([launch(true), stop])), 'Claude is waiting for the Explore agent to finish');
-  assert.equal(last(run([launch(false), ...agent('Test', 'Check'), stop])), 'Claude is waiting for the Test agent to finish');
+  assert.equal(last(run([launch(false), ...agent('Test', 'Check', 'x1', true), stop])), 'Claude is waiting for the Test agent to finish');
 });
 
 test('an agent resumed after your turn is waited for again, until it stops', () => {

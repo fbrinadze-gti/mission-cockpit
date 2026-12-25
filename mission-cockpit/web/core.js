@@ -230,12 +230,11 @@
   var ASK_LINE = { question: ' asked you a question', plan: ' wants you to review a plan', permission: ' asked for your permission' };
 
   // {state: question|plan|permission|stuck|working|turn|done, line, since, holds, start, finish}. card: the open
-  // question or plan card, or null. line is the task's subject, the session's label or a fixed sentence, never
-  // a prompt, question, path or command of its own: /api/v1 returns it. A false "needs you" or "stuck" is the
-  // worst failure, so whatever is in doubt reads "turn".
+  // question or plan card, or null. line is the task's subject or a fixed sentence, never a prompt (so no
+  // session or mission label), question, path or command: /api/v1 returns it. A false "needs you" or "stuck"
+  // is the worst failure, so whatever is in doubt reads "turn".
   function sessionView(st, now, card) {
-    var w = st.waiting, mission = st.missions[st.missions.length - 1], name = (mission && mission.label) || st.meta.label;
-    var last = st.meta.last || 0, eta = st.meta.status === 'ended' ? null : forecast(st, st.mission, now).eta;
+    var w = st.waiting, last = st.meta.last || 0, eta = st.meta.status === 'ended' ? null : forecast(st, st.mission, now).eta;
     function view(state, since, line, holds) {
       line = visible(String(line).replace(/[\t\r\n ]+/g, ' ').trim());
       return { state: state, line: trunc(line, LINE_MAX), since: since, holds: holds || 0, start: st.meta.started, finish: eta };
@@ -243,31 +242,50 @@
     // A wait nobody can answer from here may be long gone: a prompt closed with Esc, a computer that slept.
     if (card || (w && now - w.t < WAIT_GONE_MS)) {
       var kind = card ? (card.tool === 'ExitPlanMode' ? 'plan' : 'question') : asks(st) || 'permission';
-      return view(kind, w ? w.t : card.t, storyWho(st, 'main') + ASK_LINE[kind], heldUp(st, taskOf(card || w, st)));
+      var since = card && (!w || (card.agent || null) !== (w.agent || null)) ? card.t : w.t;
+      return view(kind, since, storyWho(st, 'main') + ASK_LINE[kind], heldUp(st, taskOf(card || w, st)));
     }
-    if (w) return view('turn', last, name || 'Your turn');
+    if (w) return view('turn', last, 'Your turn');
     var ln = lane(st, now);
-    if (ln.lane === 'done') return view('done', ln.since, name || 'Done');
+    if (st.meta.status === 'ended') return view('done', ln.since, 'Session ended');
 
     var open = missionTasks(st, st.mission).filter(function (tk) { return tk.status === 'in_progress'; })
       .sort(function (a, b) { return b.started - a.started; });
-    // A session only just opened or resumed has nothing going on until something happens in it.
+    // A session only just opened, resumed or compacted by hand has nothing going on until something happens.
     var live = statusAt(st, now) === 'active' && !st.meta.fresh;
     if (live) {
-      var who = Object.keys(st.loops)[0];
+      // A sub-agent's loop counts only while it is running and was heard from lately.
+      var who = Object.keys(st.loops).filter(function (k) {
+        var a = st.agents[k];
+        return k === 'main' || (a.status === 'running' && now - (a.lastAt || a.started) <= HUNG_MS);
+      })[0];
       var moving = now - last <= STALL_MS || Object.keys(st.openTools).some(function (id) { return now - st.openTools[id].t <= HUNG_MS; });
       var stuck = who ? open.filter(function (tk) { return ownerKey(st, tk) === who; })[0] || open[0]
         : !moving && open.filter(function (tk) { return isStalled(st, tk, now); })[0];
-      if (who || stuck) return view('stuck', who ? st.loops[who].since : last, (stuck && stuck.subject) || name || storyWho(st, 'main') + ' is stuck');
+      if (who || stuck) return view('stuck', who ? st.loops[who].since : last, (stuck && stuck.subject) || storyWho(st, 'main') + ' is stuck');
     }
-    // Agents in the background keep working after Claude's own turn ends. A launch that was denied never started.
-    var agents = now - last > HUNG_MS || st.meta.fresh ? [] : st.agentOrder.map(function (k) { return st.agents[k]; })
-      .filter(function (a) { return a.status === 'running' && (a.realId || a.bg); });
+    // Agents in the background keep working after Claude's own turn ends: only ones that really started (a
+    // denied launch never did).
+    var agents = now - last > HUNG_MS ? [] : st.agentOrder.map(function (k) { return st.agents[k]; })
+      .filter(function (a) { return a.realId && background(st, a); });
     if (live || agents.length) {
-      var since = agents.reduce(function (a, ag) { return Math.min(a, ag.started); }, ln.lane === 'working' ? ln.since : last);
-      return view('working', since, (open[0] && open[0].subject) || name || storyWho(st, 'main') + ' is working');
+      var began = agents.reduce(function (a, ag) { return Math.min(a, ag.started); }, ln.lane === 'working' ? ln.since : last);
+      return view('working', began, (open[0] && open[0].subject) || storyWho(st, 'main') + ' is working');
     }
-    return view('turn', last, name || 'Your turn');
+    return ln.lane === 'done' ? view('done', ln.since, 'Mission finished') : view('turn', last, 'Your turn');
+  }
+
+  // Running apart from Claude's own turn: a background agent, or one that such an agent launched.
+  function background(st, ag) { return !!ag && ag.status === 'running' && (ag.bg || background(st, st.agents[ag.parent])); }
+  // Agents that can no longer be running, without the "finished" line of one that returned.
+  function retire(st, t, keep) {
+    st.agentOrder.forEach(function (k) {
+      var ag = st.agents[k];
+      if (ag.status !== 'running' || keep(ag)) return;
+      ag.status = 'done'; ag.stopped = ag.quit = t; ag.retired = true;
+      storyClose(st, t, 'work', k);
+      loopReset(st, t, k);
+    });
   }
 
   // How many unfinished tasks wait, directly or not, on this one.
@@ -505,9 +523,9 @@
   // Every event kind the server takes from the hook or the page; it refuses anything else. A stored
   // log also holds 'prior', which only the server records (#15).
   var KINDS = ['session_start', 'prompt', 'agent_launch', 'task_create', 'task_update', 'todo_write',
-    'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'session_end', 'waiting', 'compact', 'usage', 'tool_start', 'plan', 'findings'];
+    'agent_result', 'agent_start', 'agent_stop', 'tool', 'stop', 'interrupt', 'session_end', 'waiting', 'compact', 'usage', 'tool_start', 'plan', 'findings'];
   var PLAN_DECISIONS = { shown: 'Claude showed plan version ', approved: 'You approved plan version ', sentback: 'You sent back plan version ' };
-  var PASSIVE = { findings: 1, stop: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, prior: 1, plan: 1 };
+  var PASSIVE = { findings: 1, stop: 1, interrupt: 1, session_end: 1, usage: 1, waiting: 1, tool_start: 1, prior: 1, plan: 1 };
   var TASK_REF = /\b(?:task|tasks)\s*#?\s*(\d+)\b|#(\d+)\b/gi;
 
   function apply(st, ev) {
@@ -518,15 +536,18 @@
     st.meta.started = st.meta.started || t;
     st.meta.last = t;
     var before = storyBefore(st, ev, t);
+    // Claude Code's own helper agents report a stop we never saw start, also after the turn is over.
+    var stray = ev.kind === 'agent_stop' && !agentKeyFor(st, ev.agent_id);
     // A sign of work from whoever asked clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
     if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') {
       // Start and stop name their agent agent_id; on agent_result that is the child, and main is the one moving.
       var actor = ev.agent || ((ev.kind === 'agent_start' || ev.kind === 'agent_stop') && ev.agent_id) || null;
       if (st.waiting && (actor === st.waiting.agent || ev.kind === 'prompt')) st.waiting = null; // a prompt: the user is back
-      if (!st.waiting) st.meta.status = 'active';
+      if (!st.waiting && !stray) st.meta.status = 'active';
     }
-    // Opened or resumed, and nothing since (a compaction is mid-turn): see sessionView.
-    if (!PASSIVE[ev.kind]) st.meta.fresh = ev.kind === 'session_start' && ev.source !== 'compact';
+    // Opened, resumed or compacted by hand, and nothing since: see sessionView. An automatic compaction is mid-turn.
+    if (!PASSIVE[ev.kind] && !stray) st.meta.fresh = ev.kind === 'session_start' ? ev.source !== 'compact' || !!st.meta.fresh
+      : ev.kind === 'compact' && ev.trigger === 'manual';
 
     switch (ev.kind) {
       case 'prior': { // recorded by the server, never posted by the hook (not in KINDS)
@@ -541,11 +562,19 @@
         if (ev.head && !st.meta.head) { st.meta.head = ev.head; st.meta.headCwd = ev.root || ev.cwd; }
         // A new start (e.g. a resumed session) lifts "ended"; isActive would otherwise refuse it for good.
         st.meta.status = 'active';
+        // A resume runs in a new process: nothing that was asked or running before it still is.
+        if (ev.source === 'resume') {
+          st.waiting = null;
+          st.openTools = {};
+          loopReset(st, t, 'main');
+          retire(st, t, function () { return false; });
+        }
         pushLog(st, t, 'main', 'sys', 'SESSION ' + (ev.source || 'start').toUpperCase() + (st.meta.project ? ' — ' + st.meta.project : '') + (ev.branch ? ' @ ' + ev.branch : ''));
         break;
       }
       case 'prompt': {
         st.lastPrompt = trunc(ev.text, 200);
+        loopReset(st, t, 'main'); // a new turn: an interrupted loop is over
         if (!st.meta.label) st.meta.label = st.lastPrompt;
         pushLog(st, t, 'user', 'prompt', '» ' + trunc(ev.text, 160));
         break;
@@ -622,7 +651,12 @@
       }
       case 'agent_result': {
         if (ev.agent_id) bindLaunch(st, t, ev.desc, ev.agent_id);
-        if (ev.bg && ev.ok !== false) break; // a background launch returning is not the agent finishing
+        if (ev.bg && ev.ok !== false) { // a background launch returning is not the agent finishing
+          var sent = st.agents[agentKeyFor(st, ev.agent_id)] || st.agentOrder.map(function (k) { return st.agents[k]; })
+            .filter(function (a) { return a.status === 'running' && a.desc === ev.desc; }).pop();
+          if (sent) sent.bg = true; // also when Claude Code moved it there by itself
+          break;
+        }
         for (var r = st.agentOrder.length - 1; r >= 0; r--) {
           var ra = st.agents[st.agentOrder[r]];
           if (ra.status === 'running' && (!ev.desc || ra.desc === ev.desc)) {
@@ -687,6 +721,8 @@
       }
       case 'plan': {
         st.plan = { version: ev.version, decision: ev.decision, t: t };
+        // A denied call never settles, so a plan sent back would otherwise wait for good.
+        if (ev.decision === 'sentback' && st.waiting && asks(st) === 'plan' && t >= st.waiting.t) { st.waiting = null; st.meta.status = 'active'; }
         pushLog(st, t, ev.decision === 'shown' ? 'main' : 'user', 'sys', PLAN_DECISIONS[ev.decision] + ev.version);
         break;
       }
@@ -710,13 +746,18 @@
         st.mainUsage = { tokens: Math.max(0, allT - subT), cost: st.usage.cost == null || subC == null ? null : Math.max(0, Math.round((st.usage.cost - subC) * 10000) / 10000) };
         break;
       }
-      case 'stop': {
-        if (st.meta.status !== 'ended') st.meta.status = 'idle';
-        st.waiting = null;
+      case 'stop':
+      case 'interrupt': { // Esc: no Stop follows
+        // A background agent's own call cut off is not the end of Claude's turn.
+        if (ev.kind === 'interrupt' && background(st, st.agents[agentKeyFor(st, ev.agent)])) break;
+        // It carries on past the end of the turn, and so does a permission it is waiting for.
+        if (!(st.waiting && background(st, st.agents[agentKeyFor(st, st.waiting.agent)]))) st.waiting = null;
+        if (st.meta.status !== 'ended') st.meta.status = st.waiting ? 'waiting' : 'idle';
         // Denied or interrupted calls never report back; at the end of a turn nothing is running.
         st.openTools = {}; st.doneTools = {};
         loopReset(st, t, 'main');
-        pushLog(st, t, 'main', 'sys', 'STANDING BY — waiting for operator');
+        retire(st, t, function (a) { return background(st, a); });
+        pushLog(st, t, 'main', 'sys', (ev.kind === 'stop' ? 'STANDING BY' : 'INTERRUPTED') + ' — waiting for operator');
         break;
       }
       case 'session_end': {
@@ -795,7 +836,7 @@
 
   // One event's part of the story. Runs last in apply(), so st already holds the new state.
   function story(st, ev, t, who, before) {
-    var stopped = ev.kind === 'session_end' ? [] : before.running.filter(function (k) { return st.agents[k].status !== 'running'; });
+    var stopped = ev.kind === 'session_end' ? [] : before.running.filter(function (k) { return st.agents[k].status !== 'running' && !st.agents[k].retired; });
     if (ev.kind === 'agent_stop' && agentKeyFor(st, ev.agent_id)) stopped.push(agentKeyFor(st, ev.agent_id)); // resumed after it returned
     stopped.forEach(function (k) { st.agents[k].quit = t; });
     var moved = ev.kind === 'task_update' || ev.kind === 'todo_write' || ev.kind === 'agent_launch';
@@ -840,6 +881,9 @@
         storyClose(st, t, 'work', who);
         storyAdd(st, t, 'plan', who, { text: ev.decision, version: ev.version });
         break;
+      case 'interrupt':
+        if (st.meta.status === 'active') break; // a background agent's call: the turn goes on
+      // falls through
       case 'stop':
         storyClose(st, t, 'work', 'main');
         if (!st.storyOpen['standby:main']) storyAdd(st, t, 'standby', 'main');

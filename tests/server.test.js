@@ -975,3 +975,58 @@ test('/api/v1/sessions holds no prompt, question, path or command from a session
     await asking;
   }
 });
+
+const mineOf = async sid => JSON.parse((await req('GET', '/api/v1/sessions', null, { 'x-cockpit': PK() })).body).sessions.find(s => s.id === sid);
+
+test('/api/v1/sessions view never holds the first prompt', async () => {
+  const sid = 'hostile-' + Date.now(), post = ev => req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN });
+  await post({ kind: 'prompt', text: 'run cat /etc/zebrapasswd && rm zebra.js' });
+  for (const ev of [null, { kind: 'stop' }, { kind: 'session_end' }]) {
+    if (ev) await post(ev);
+    assert.doesNotMatch(JSON.stringify((await mineOf(sid)).view), /zebra/);
+  }
+});
+
+test('a plan sent back from the page, and an interrupt, stop asking for you', async () => {
+  const sid = 'sent-' + Date.now(), post = ev => req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN });
+  const send = { 'x-cockpit-send': require('../mission-cockpit/scripts/config').proof(TOKEN, 'send') };
+  await post({ kind: 'prompt', text: 'plan it' });
+  const asking = req('POST', '/api/ask', { sid, tool: 'ExitPlanMode', input: { plan: '# P' } }, { 'x-cockpit': TOKEN });
+  let card;
+  for (let i = 0; i < 40 && !card; i++) { await sleep(50); card = JSON.parse((await req('GET', '/api/replies', null, send)).body).cards.find(c => c.sid === sid); }
+  assert.equal((await mineOf(sid)).view.state, 'plan');
+  await req('POST', '/api/reply', { id: card.id, reply: { kind: 'sendback', text: 'smaller' } }, send);
+  await asking;
+  assert.equal((await mineOf(sid)).view.state, 'working');
+  await post({ kind: 'interrupt' });
+  assert.equal((await mineOf(sid)).view.state, 'turn');
+});
+
+test('10: /api/stream sends an unchanged list once', async () => {
+  await withServer({}, {}, async ({ port, token }) => {
+    await req('POST', '/api/event', { sid: 'once', kind: 'prompt', text: 'hi' }, { 'x-cockpit': token }, port);
+    const all = watch('/api/stream', port, pageKey(token));
+    try {
+      await all.ready;
+      await sleep(1500);
+      const page = watch('/api/s/once/stream', port, pageKey(token));
+      try { await page.ready; await sleep(1500); } finally { page.close(); }
+      // one with connect, one when the session page joined (it changes "watching")
+      assert.deepEqual(all.events('sessions').map(l => l[0].watching).slice(0, 2), [0, 1]);
+      assert.equal(all.events('sessions').filter(l => l[0].watching === 0).length, 1);
+    } finally { all.close(); }
+  });
+});
+
+test('11: the timed check delivers a state that time alone changed', async () => {
+  await withServer({}, { COCKPIT_CHECK_MS: '200' }, async ({ port, token }) => {
+    // Silent for half an hour less 3 s: "working" now, "turn" 3 s on with no event at all.
+    await req('POST', '/api/event', { sid: 'tick', kind: 'prompt', text: 'hi', t: Date.now() - Core.HUNG_MS + 3000 }, { 'x-cockpit': token }, port);
+    const page = watch('/api/s/tick/stream', port, pageKey(token));
+    try {
+      await page.ready;
+      assert.equal((await page.until('sessions'))[0][0].view.state, 'working');
+      await until(() => page.events('sessions').at(-1)[0].view.state === 'turn', 8000);
+    } finally { page.close(); }
+  });
+});

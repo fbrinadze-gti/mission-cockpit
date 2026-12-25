@@ -158,7 +158,7 @@ function normalize(input, mode) {
     if (ev === 'PreToolUse') return name && id && LONG_RE.test(name) ? { kind: 'tool_start', id, agent } : null;
     const failed = ev === 'PostToolUseFailure';
     if ((ev !== 'PostToolUse' && !failed) || !name) return null;
-    if (failed && input.is_interrupt) return null; // the operator pressed Esc: not an error
+    if (failed && input.is_interrupt) return { kind: 'interrupt', agent }; // Esc: not an error, but the turn is over
     const error = failed && !/^(AskUserQuestion|ExitPlanMode)$/.test(name) ? trunc(redact(input.error), 200) : undefined;
     if (failed && AGENT_TOOLS.has(name)) return { kind: 'agent_result', desc: trunc(ti.description || ti.name, 120), ok: false, error, agent };
     if (TASK_TOOLS.has(name)) return null;

@@ -272,14 +272,14 @@
         return k === 'main' || (a.status === 'running' && now - (a.lastAt || a.started) <= HUNG_MS);
       })[0];
       if (who) {
-        var loop = st.loops[who], n = / (\d+) times in [^/]*$/.exec(loop.text); // the count is all of the text that may be told
+        var loop = st.loops[who], n = /^.* (\d+) times in /.exec(loop.text); // the last one: a command can hold such words itself
         return view('stuck', loop.since, LOOP_LINE[loop.kind].replace('#', n ? n[1] : 'several').replace('@', st.opts.loop.editMinutes));
       }
-      // Silence alone proves nothing: a task left running with no call open and no agent running, in front of
-      // Claude or behind it, is your turn.
+      // Silence alone proves nothing: with no call open and no agent running, in front of Claude or behind it, it is
+      // your turn, or the mission is finished and its Stop never came.
       var busy = st.agentOrder.some(function (k) { return st.agents[k].realId && st.agents[k].status === 'running'; });
       var called = Object.keys(st.openTools).some(function (id) { return now - st.openTools[id].t <= HUNG_MS; });
-      if (open.length && !busy && !called && now - last >= STALL_MS) return view('turn', last, 'Nothing has happened for 5 minutes');
+      if (!busy && !called && now - last >= STALL_MS) return ln.lane === 'done' ? view('done', ln.since, 'Mission finished') : view('turn', last, 'Nothing has happened for 5 minutes');
     }
     if (live || agents.length) {
       var began = agents.reduce(function (a, ag) { return Math.min(a, ag.started); }, ln.lane === 'working' ? ln.since : last);
@@ -572,6 +572,7 @@
     var who = agentKeyFor(st, ev.agent) || 'main';
     if (ev.kind === 'budget') return; // budgets were removed (#72); an older saved log may still hold one
     st.finished = [];
+    if (ev.kind === 'waiting' && st.meta.status === 'ended') return st; // a notice that lands late: nobody is left to answer
     st.meta.started = st.meta.started || t;
     st.meta.last = t;
     var before = storyBefore(st, ev, t);
@@ -585,7 +586,7 @@
       // Start and stop name their agent agent_id; on agent_result that is the child, and main is the one moving.
       var actor = ev.agent || ((ev.kind === 'agent_start' || ev.kind === 'agent_stop') && ev.agent_id) || null;
       endWaits(st, function (w) { return actor === w.agent || ev.kind === 'prompt'; }); // a prompt: the user is back
-      if (!st.waiting && !stray) st.meta.status = 'active';
+      if (!st.waiting && (!stray || st.meta.status === 'waiting')) st.meta.status = 'active';
     }
     // Opened, resumed or compacted by hand, and nothing since: see sessionView. An automatic compaction is mid-turn.
     if (!PASSIVE[ev.kind] && !stray) st.meta.fresh = ev.kind === 'session_start' ? ev.source !== 'compact' || !!st.meta.fresh
@@ -1146,7 +1147,7 @@
           return ag.status === 'running' ? ag.realId || ag.bg : resumed(ag); // a launch that was denied never started
         });
         return left.length ? w + ' is waiting for ' + (left.length > 1 ? left.length + ' agents' : storyWho(st, left[0]).replace(/^The/, 'the')) + ' to finish'
-          : w + ' has stopped for now. Your turn';
+          : missionState(st, item.mission) === 'done' ? 'Mission finished' : w + ' has stopped for now. Your turn';
       }
       case 'plan': return item.text === 'shown' ? w + ' showed you plan version ' + item.version
         : item.text === 'approved' ? 'You approved plan version ' + item.version : 'You sent plan version ' + item.version + ' back';

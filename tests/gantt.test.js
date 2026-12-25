@@ -186,3 +186,18 @@ test('the legend says nothing of critical or forecast for a task the window leav
   assert.ok(f.sch[only].e < c.now - 30 * MIN);
   assert.ok(!f.sch[only].proj && !f.critical[only], 'only finished work ends before now, and that is neither');
 });
+
+test('neighbouring clock labels keep 8 px between them, and Now keeps its place', () => {
+  for (let sec = 40; sec < 400; sec += 7) for (const width of [340, 720, 1048]) for (const window of [false, true]) {
+    const c = long(); c.now = T0 + 481 * MIN; c.layout.left = width > 700 ? 300 : 16;
+    const st = Core.createState(), at = (s, e) => Core.apply(st, { t: T0 + 5000 + s * 1000, ...e });
+    at(0, { kind: 'task_create', id: '1', subject: 'A' }); at(1, { kind: 'task_update', id: '1', status: 'in_progress' });
+    const o = { now: T0 + 5000 + sec * 1000, width, theme: 'dark' }, what = [sec, width, window].join(' ');
+    const svg = Gantt.tasks(st, 1, { ...o, window, layout: { left: c.layout.left, height: 100, rows: { '1:1': { y: 30, h: 64, cy: 62, tone: 'work', color: '#4fd1ff' } } } }).svg;
+    const now = +/<text x="([\d.]+)" y="16" class="now"/.exec(svg)[1];
+    const all = axis(svg).map(l => [l.x - l.s.length * 3.5, l.x + l.s.length * 3.5]).concat([[now - 14, now + 14]]).sort((a, b) => a[0] - b[0]);
+    all.slice(1).forEach((l, i) => assert.ok(l[0] - all[i][1] >= 7.9, what + ': ' + JSON.stringify(all)));
+    const lanes = axis(Gantt.lanes(st, 1, { ...o, clock: true }).svg);
+    lanes.slice(1).forEach((l, i) => assert.ok(l.x - lanes[i].x - lanes[i].s.length * 7 >= 7.9, 'agents ' + what));
+  }
+});

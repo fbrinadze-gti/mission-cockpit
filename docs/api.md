@@ -28,7 +28,7 @@ Each session in the list has one state, one line and one forecast:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `state` | `question`, `plan`, `permission`, `stuck`, `working`, `turn`, `done` | `question`, `plan`: Claude cannot go on without you. `permission`: Claude asked to run something (it may already be approved). `stuck`: an agent is going in circles; silence alone is never `stuck`. `turn`: Claude finished its turn, or has gone silent; it never needs you, and does not by itself mean Claude finished. A task left running with nothing happening for 5 minutes, no call open and no agent running reads `turn`, with the line "Nothing has happened for 5 minutes". A wait of 2 hours with no open question or plan card reads `turn`. `done`: the session ended, or the mission is finished and nothing is active |
+| `state` | `question`, `plan`, `permission`, `stuck`, `working`, `turn`, `done` | `question`, `plan`: Claude cannot go on without you. `permission`: Claude asked to run something (it may already be approved). `stuck`: an agent is going in circles; silence alone is never `stuck`. `turn`: Claude finished its turn, or has gone silent; it never needs you, and does not by itself mean Claude finished. After 5 minutes with nothing happening, no call open and no agent running, a session reads `turn` with the line "Nothing has happened for 5 minutes", or `done` when its mission is finished. A wait of 2 hours with no open question or plan card reads `turn`. `done`: the session ended, or the mission is finished and nothing is active |
 | `line` | string | At most 140 characters: the task's subject or a fixed sentence. Never a prompt, question, path or command |
 | `since` | epoch ms | When this state began, as near as the events tell |
 | `holds` | integer | How many unfinished tasks wait on the one asking |
@@ -44,8 +44,8 @@ The `sessions` event of the page's streams carries the same field.
 | `id` | string | Session id |
 | `api` | `1` | API version |
 | `project`, `branch` | string or null | The project folder's name and the git branch |
-| `status` | `active`, `waiting`, `idle`, `ended` | Whether Claude is working, waiting on you, idle, or the session has ended |
-| `waiting` | `{text, since}` or null | Claude is waiting on a permission prompt or a question |
+| `status` | `active`, `waiting`, `idle`, `ended` | Whether Claude is working, waiting on you, idle, or the session has ended. It is `idle` after an Esc that interrupts a call |
+| `waiting` | `{text, since}` or null | Claude is waiting on a permission prompt or a question. It stays, with `status` `waiting`, after Claude's Stop when a background agent asked |
 | `mission` | integer or null | The mission the `tasks` belong to |
 | `missions[]` | `{n, label, state, done, total}` | Every mission; `label` is the start of the prompt that began it; `state` is `done`, `live` (the current mission of a session that hasn't ended) or empty |
 | `tasks[]` | object | The mission's tasks: `id`, `subject`, `status` (`pending`, `in_progress`, `completed`), `blocked`, `blockedBy` (task ids), `stalled`, `looping`, `agent` (sub-agent type, or null for the main agent), `started` and `done` (epoch ms or null) |

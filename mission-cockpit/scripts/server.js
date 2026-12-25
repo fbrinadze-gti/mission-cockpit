@@ -129,9 +129,10 @@ function broadcastHangar() {
   streamList();
   if (!hangarClients.size) return;
   const data = JSON.stringify(listSessions());
-  for (const c of hangarClients) sendList(c, data);
+  for (const c of hangarClients) if (!c.writableNeedDrain) sendList(c, data);
 }
-// Session pages get the list too: only when it changed, and at most once a second.
+// Session pages get the list too: only when it changed, and at most once a second. A page that is not reading gets
+// none until it does: the next one here is the whole list again.
 const LIST_MS = 1000;
 let listTimer = null, listAt = 0;
 function streamList() {
@@ -142,7 +143,7 @@ function streamList() {
     if (!pages.length) return;
     listAt = Date.now();
     const data = JSON.stringify(listSessions());
-    for (const c of pages) if (c.list !== data) sendList(c, data);
+    for (const c of pages) if (c.list !== data && !c.writableNeedDrain) sendList(c, data);
   }, Math.max(0, listAt + LIST_MS - Date.now()));
 }
 // "Stuck" and "your turn" come from time passing, with no event to say so.

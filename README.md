@@ -52,12 +52,15 @@ The page opens by itself when the first task of a feature is filed. If a cockpit
 
 <img src="docs/media/flight-plan.png" alt="The timeline: one row per task, with its bar, its state in words and what happened" width="100%">
 
+- **Sessions.** The list on the left puts what needs you first, then what is working. Search it, or set a session aside with **Later** until it asks something new.
+- **All sessions.** Every session from the last 6 hours as a bar on one clock.
 - **Header.** The mission, how many tasks are done, when it should finish and the cost so far. **More numbers** shows the rest.
-- **Timeline.** One row per task, with its state in words, its bar and its own sentences. Arrows show what waits for what (Claude Code). The chain that decides the finish is marked.
+- **Timeline.** One row per task, with its state in words, its bar and its own sentences. A waiting task says what it waits for; point at it to see the arrows (Claude Code). It opens on now; **Whole mission** shows all of it. A session without tasks shows what happened turn by turn.
 - **Story and Details.** Story says what happened in plain sentences, such as which tasks a finished one unblocked. Details is the full log.
 - **Tasks and Agents.** Switch to one lane per agent, with busy time and gaps.
-- **Waiting and stuck.** A banner says when Claude needs you. An agent going in circles is marked, and Claude is told. A stuck task offers **Copy recovery prompt**.
-- **Also.** **All sessions** sorts your sessions into Needs you, Working, Idle and Done. There is also **Replay**, **Copy summary** (Markdown for a pull request), desktop notifications and a light theme.
+- **Waiting and stuck.** What needs you is at the top, in amber. An agent going in circles is marked, and Claude is told. A stuck task offers **Copy recovery prompt**.
+- **Keyboard.** J and K move between sessions, N opens the next one that needs you, ? lists the rest.
+- **Also.** **Replay**, **Copy summary** (Markdown for a pull request), desktop notifications, and light and dark themes.
 
 <img src="docs/media/agents-view.png" alt="The Agents view: one lane per agent with busy time and gaps" width="100%">
 
@@ -103,6 +106,8 @@ To put CI or linter results on the task that last edited each file:
 The file is a JSON list of `{file, line, severity, text}`.
 
 **Save recap** makes a picture to share: title, tasks, agents, time and forecast accuracy. It has no file names, prompts or cost, and you can change the title first.
+
+**Share** draws a finished mission as rings, one mark per task, with the time it took. Names are off unless you add one. The picture is made on your computer and nothing is uploaded.
 
 ## What never leaves your machine
 
@@ -235,6 +240,7 @@ flowchart LR
 | `scripts/board.js` | The team board server, started with `cli.js team-board serve`. |
 | `web/core.js` | One reducer that turns events into state, plus the function that builds the team summary. The server and the page both run it, so they always agree. |
 | `web/page.js` | The cockpit page: header, timeline and story. |
+| `web/sessions.js`, `motion.js`, `share.js` | The session list and shared clock; sheets and swipes; the finish moment and the picture to share. |
 | `web/reply.js`, `plan.js`, `review.js` | Answer cards and notes; plan display; the changes view and the recap picture. |
 | `scripts/replies.js`, `plans.js`, `changes.js` | Open cards and notes (memory only); saved plan versions; the read-only git diff. |
 | `web/gantt.js` | The timeline chart (Tasks and Agents views), shared by the cockpit page and the team board page. |

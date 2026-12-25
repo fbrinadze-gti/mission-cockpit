@@ -2,10 +2,27 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## [Unreleased]
+## [1.14.0] - Unreleased
+
+### Added
+- **A new page, built around your sessions.** The list on the left puts what needs you first, then what is working, then the rest. Each session has one line that says what is going on. Switching is instant, without a reload, and an unsent answer waits for its own session.
+- **Search and Later.** Find a session by name, project or branch. Set one aside with **Later**; it comes back when it asks something new.
+- **All sessions on one clock.** Every session from the last 6 hours is a bar on the same time axis, with the expected finish dashed.
+- **A page for sessions without tasks.** It shows what happened turn by turn instead of an empty timeline.
+- **A finish moment, and a picture to share.** When a mission is done, its tasks draw as rings. **Share** copies or saves the picture. Names are off unless you add one, and nothing is uploaded.
+- **Keyboard.** J and K move between sessions, N opens the next one that needs you, A opens All sessions, / searches, ? lists the keys.
+- **On a phone** the page works like an app: questions open in a sheet, a swipe sets a session aside, and Sessions and Clock are tabs.
 
 ### Changed
+- New look in light and dark, with motion that follows your system's Reduce Motion setting.
+- The timeline opens on now. **Whole mission** shows all of it. A waiting task says what it waits for, and its arrows show when you point at it.
+- A session that has only gone quiet is no longer called stuck. After 5 minutes with nothing running it says "Your turn. Nothing has happened for 5 minutes". Red is kept for real loops.
 - Codex support is no longer experimental. It has now been checked in a real Codex session.
+
+### Fixed
+- A question dismissed with Esc no longer shows as waiting for you.
+- When two agents wait at once, answering one no longer hides the other.
+- An agent you are waiting for that goes quiet still counts as working.
 
 ## [1.13.0] - 2026-12-23
 

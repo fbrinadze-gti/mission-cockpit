@@ -15,7 +15,7 @@ const of = (st, kind) => st.story.filter(i => i.kind === kind);
 const file = (id, subject) => ({ kind: 'task_create', id, subject });
 const go = (id, agent) => ({ kind: 'task_update', id, status: 'in_progress', agent });
 const finish = (id, agent) => ({ kind: 'task_update', id, status: 'completed', agent });
-const agent = (type, desc, id = 'x1') => [[0, { kind: 'agent_launch', type, desc }], [0, { kind: 'agent_start', agent_id: id, agent_type: type }]];
+const agent = (type, desc, id = 'x1', bg) => [[0, { kind: 'agent_launch', type, desc, bg }], [0, { kind: 'agent_start', agent_id: id, agent_type: type }]];
 const read = (f, a) => ({ kind: 'tool', name: 'Read', summary: f, path: f, agent: a });
 const edit = (f, a) => ({ kind: 'tool', name: 'Edit', summary: f, file: f, agent: a });
 const bash = (cmd, a, error) => ({ kind: 'tool', name: 'Bash', summary: cmd, fp: cmd, agent: a, ...(error && { ok: false, error }) });
@@ -173,28 +173,28 @@ test('missions are told apart by number, even at one timestamp', () => {
 });
 
 test('stopping while agents still run is not your turn', () => {
-  const two = [...agent('Explore', 'Look'), ...agent('Test', 'Check', 'x2'), [1, { kind: 'stop' }]];
+  const two = [...agent('Explore', 'Look', 'x1', true), ...agent('Test', 'Check', 'x2', true), [1, { kind: 'stop' }]];
   assert.equal(last(run(two)), 'Claude is waiting for 2 agents to finish');
   const one = [...two, [2, { kind: 'agent_stop', agent_id: 'x2' }]];
   const say = st => Core.storyText(st, of(st, 'standby')[0], st.meta.last);
   assert.equal(say(run(one)), 'Claude is waiting for the Explore agent to finish');
-  assert.equal(say(run([...one, [3, { kind: 'agent_stop', agent_id: 'x1' }]])), 'Claude is finished for now. Your turn');
+  assert.equal(say(run([...one, [3, { kind: 'agent_stop', agent_id: 'x1' }]])), 'Claude has stopped for now. Your turn');
 });
 
 test('only agents that really run are waited for: not a launch that was denied', () => {
   const launch = bg => [0, { kind: 'agent_launch', type: 'Explore', desc: 'Look', bg }], stop = [1, { kind: 'stop' }];
-  assert.equal(last(run([launch(false), stop])), 'Claude is finished for now. Your turn');
+  assert.equal(last(run([launch(false), stop])), 'Claude has stopped for now. Your turn');
   assert.equal(last(run([launch(true), stop])), 'Claude is waiting for the Explore agent to finish');
-  assert.equal(last(run([launch(false), ...agent('Test', 'Check'), stop])), 'Claude is waiting for the Test agent to finish');
+  assert.equal(last(run([launch(false), ...agent('Test', 'Check', 'x1', true), stop])), 'Claude is waiting for the Test agent to finish');
 });
 
 test('an agent resumed after your turn is waited for again, until it stops', () => {
   const ev = [...agent('Explore', 'Look'), [1, { kind: 'stop' }], [MIN, { kind: 'agent_stop', agent_id: 'x1' }]];
   const say = st => Core.storyText(st, of(st, 'standby')[0], st.meta.last);
-  assert.equal(say(run(ev)), 'Claude is finished for now. Your turn');
+  assert.equal(say(run(ev)), 'Claude has stopped for now. Your turn');
   const again = [...ev, [3 * MIN, read('b', 'x1')]];
   assert.equal(say(run(again)), 'Claude is waiting for the Explore agent to finish');
-  assert.equal(say(run([...again, [4 * MIN, { kind: 'agent_stop', agent_id: 'x1' }]])), 'Claude is finished for now. Your turn');
+  assert.equal(say(run([...again, [4 * MIN, { kind: 'agent_stop', agent_id: 'x1' }]])), 'Claude has stopped for now. Your turn');
 });
 
 test('a plan shown, approved and sent back', () => {
@@ -242,7 +242,7 @@ test('a permission prompt, by whoever asks, until it is answered', () => {
 
 test('stop, prompt, mission, compaction and the session ending', () => {
   const st = run([[0, { kind: 'prompt', text: 'Add <b>login</b>' }], [1, file('1', 'A')], [2, { kind: 'compact' }], [3, { kind: 'stop' }]]);
-  assert.deepEqual(lines(st), ['You asked: “Add <b>login</b>”', 'Mission 1 started', 'Claude summarized the earlier conversation to free up space', 'Claude is finished for now. Your turn']);
+  assert.deepEqual(lines(st), ['You asked: “Add <b>login</b>”', 'Mission 1 started', 'Claude summarized the earlier conversation to free up space', 'Claude has stopped for now. Your turn']);
   const over = run([[0, { kind: 'stop' }], [1, { kind: 'prompt', text: 'go on' }], [2, edit('a.js')], [3, { kind: 'session_end' }]]);
   assert.deepEqual(lines(over), ['Claude finished its turn', 'You asked: “go on”', 'Claude edited a.js', 'The session ended']);
 });
@@ -267,7 +267,7 @@ test('calls from an agent the cockpit has not paired are not told as Claude’s'
 
 test('a Codex session says Codex, not Claude', () => {
   const st = run([[0, { kind: 'session_start', app: 'codex' }], [1, edit('a.js')], [2, { kind: 'waiting', text: 'Codex wants to run Bash: install' }], [3, { kind: 'stop' }]]);
-  assert.deepEqual(lines(st), ['Codex edited a.js', 'Codex needed you: may it run a shell command?', 'Codex is finished for now. Your turn']);
+  assert.deepEqual(lines(st), ['Codex edited a.js', 'Codex needed you: may it run a shell command?', 'Codex has stopped for now. Your turn']);
   assert.equal(normalize({ hook_event_name: 'SessionStart', cwd: __dirname }, 'tasks').app, 'claude');
   const code = "process.stdout.write(require(process.argv[1]).normalize({ hook_event_name: 'SessionStart' }, 'tasks').app)";
   assert.equal(execFileSync(process.execPath, ['-e', code, require.resolve('../mission-cockpit/scripts/hook.js'), '--agent', 'codex'], { encoding: 'utf8' }), 'codex');
@@ -297,4 +297,76 @@ test('20,000 events and 40 tasks leave at most 400 items and replay in under 1 s
   assert.ok(new Set(st.story.map(i => i.id)).size === 400);
   assert.ok(ms < 1000, 'took ' + ms + ' ms');
   lines(st).forEach(l => assert.doesNotMatch(l, /undefined|null|NaN/));
+});
+
+// Turns (v1.14.0): the story cut at each prompt.
+const ask = text => ({ kind: 'prompt', text });
+const stop = { kind: 'stop' };
+const brief = st => Core.turns(st).map(u => [u.asked, u.t - T0, u.end == null ? null : u.end - T0, u.items.map(i => i.kind).join(' ')]);
+
+test('turns: one per prompt, newest first, each with its own work', () => {
+  const st = run([[0, ask('one')], [1, edit('a.js')], [2, stop], [10, ask('two')], [11, file('1', 'A')], [12, finish('1')], [20, ask('three')], [21, edit('b.js')]]);
+  // end: when Claude stopped, or the next prompt if it never did; null while the newest goes on.
+  assert.deepEqual(brief(st), [['three', 20, null, 'work'], ['two', 10, 20, 'mission done'], ['one', 0, 2, 'work']]);
+});
+
+test('turns: a stop ends the turn until Claude moves again', () => {
+  const ev = [[0, ask('one')], [1, edit('a.js')], [2, stop]];
+  assert.deepEqual(brief(run(ev)), [['one', 0, 2, 'work']]);
+  assert.deepEqual(brief(run([...ev, [3, edit('b.js')]])), [['one', 0, null, 'work work']]);
+  assert.deepEqual(brief(run([...ev, [3, { kind: 'session_end' }]])), [['one', 0, 2, 'work']]);
+});
+
+test('turns: a prompt sent mid-work starts its own work', () => {
+  const st = run([[0, ask('one')], [1, edit('a.js')], [2, ask('two')], [3, edit('b.js')], [4, edit('c.js')], [5, stop]]);
+  assert.deepEqual(brief(st), [['two', 2, 5, 'work'], ['one', 0, 2, 'work']]);
+  assert.deepEqual(Core.turns(st).map(u => u.items[0].edits), [2, 1]);
+});
+
+test('turns: what follows a stop without Claude doing anything keeps the stop time', () => {
+  const ev = [[0, ask('one')], [1, edit('a.js')], [2, stop]];
+  const end = more => brief(run([...ev, ...more]))[0][2];
+  assert.equal(end([[60, { kind: 'compact', trigger: 'manual' }], [61, { kind: 'session_start', source: 'compact' }]]), 2);
+  assert.equal(end([[60, { kind: 'session_start', source: 'resume' }]]), 2);
+  assert.equal(end([[9999, { kind: 'session_end' }]]), 2);
+  assert.equal(end([[60, { kind: 'compact' }], [9999, { kind: 'session_end' }]]), 2);
+});
+
+test('turns: an interrupt ends the turn at its own time', () => {
+  // Over a second after the prompt: sooner, it is taken for the Esc that came before it.
+  const ev = [[0, ask('one')], [1, edit('a.js')], [2000, { kind: 'interrupt' }]];
+  assert.deepEqual(brief(run(ev)), [['one', 0, 2000, 'work']]);
+  assert.deepEqual(brief(run([...ev, [5000, ask('two')]]))[1], ['one', 0, 2000, 'work']);
+});
+
+test('turns: work before the first prompt is a turn with asked null', () => {
+  const st = run([[5, edit('a.js')], [6, stop], [10, ask('one')]]);
+  assert.deepEqual(brief(st), [['one', 10, null, ''], [null, 5, 6, 'work']]);
+  assert.deepEqual(Core.turns(run([[0, stop]])), [], 'a stop alone is no turn');
+});
+
+test('turns: a prompt with nothing after it yet has no items and end null', () => {
+  assert.deepEqual(brief(run([[0, ask('one')]])), [['one', 0, null, '']]);
+  assert.deepEqual(Core.turns(run([])), []);
+});
+
+test('turns: when the story was capped, the oldest turn keeps what is left', () => {
+  const ev = [[0, ask('one')]];
+  for (let i = 1; i <= 450; i++) ev.push([i, { kind: 'compact' }]);
+  ev.push([500, ask('two')]);
+  const got = Core.turns(run(ev));
+  assert.deepEqual(got.map(u => [u.asked, u.items.length]), [['two', 0], [null, 399]]);
+});
+
+test('turns: a mission a background agent opens after Stop does not reopen the turn', () => {
+  const st = run([[0, ask('one')], [1, file('1', 'A')], [2, finish('1')], ...agent('Explore', 'Look', 'x1', true), [3000, { kind: 'stop' }],
+    [4000, { kind: 'task_create', id: '2', subject: 'B', agent: 'x1' }]]);
+  assert.equal(of(st, 'mission').length, 2, 'the agent opened a mission');
+  assert.equal(brief(st)[0][2], 3000);
+});
+
+test('once the mission is finished its last line says so, not that it is your turn', () => {
+  const done = [[0, { kind: 'prompt', text: 'Go' }], [1, file('1', 'A')], [2, go('1')], [3, finish('1')], [4, { kind: 'stop' }]];
+  assert.equal(last(run(done)), 'Mission finished');
+  assert.equal(last(run([...agent('Explore', 'Look', 'x1', true), ...done])), 'Claude is waiting for the Explore agent to finish');
 });

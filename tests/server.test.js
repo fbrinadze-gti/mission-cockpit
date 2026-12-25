@@ -933,3 +933,251 @@ test('a signal saves what is pending before the server exits', async () => {
   fs.writeFileSync(pre, "process.on('message', s => process.emit(s, s)); process.channel.unref();");
   assert.deepEqual(await savedAfter(s => s.srv.send('SIGTERM'), { args: ['-r', pre], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }), ['bye']);
 });
+
+test('a session stream also carries the session list, unchanged lists are not sent, 100 events in a second send at most 2', async () => {
+  await withServer({}, {}, async ({ port, token }) => {
+    const post = ev => req('POST', '/api/event', ev, { 'x-cockpit': token }, port);
+    await post({ sid: 'list', kind: 'prompt', text: 'hi' });
+    const page = watch('/api/s/list/stream', port, pageKey(token));
+    try {
+      await page.ready;
+      await sleep(1500);
+      assert.equal(page.events('sessions').length, 1, 'once, with init');
+      assert.equal(page.events('sessions')[0][0].view.state, 'working');
+      const from = Date.now();
+      await Promise.all(Array.from({ length: 100 }, (_, i) => post({ sid: 'list', kind: 'prompt', text: 'n' + i })));
+      const spent = Date.now() - from;
+      await sleep(1500);
+      const more = page.events('sessions').length - 1;
+      assert.ok(more >= 1 && more <= 1 + Math.ceil(spent / 1000), more + ' lists in ' + spent + ' ms');
+    } finally { page.close(); }
+  });
+});
+
+test('/api/v1/sessions holds no prompt, question, path or command from a session that has all four', async () => {
+  const sid = 'quiet-' + Date.now(), post = ev => req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN });
+  await post({ kind: 'prompt', text: 'Ship the export' });
+  await post({ kind: 'prompt', text: 'zebraprompt' });
+  await post({ kind: 'tool', name: 'Bash', summary: 'zebracommand' });
+  await post({ kind: 'tool', name: 'Edit', summary: 'src/zebrapath.js', file: 'src/zebrapath.js' });
+  const asking = req('POST', '/api/ask', { sid, tool: 'AskUserQuestion', input: { questions: [{ question: 'zebraquestion?', options: [{ label: 'yes' }] }] } }, { 'x-cockpit': TOKEN });
+  try {
+    const mine = () => req('GET', '/api/v1/sessions', null, { 'x-cockpit': PK() });
+    let body;
+    for (let i = 0; i < 40 && !/asked you a question/.test(body || ''); i++) { await sleep(50); body = (await mine()).body; }
+    assert.equal(JSON.parse(body).sessions.find(s => s.id === sid).view.state, 'question');
+    assert.doesNotMatch(body, /zebra/);
+    await post({ kind: 'waiting', text: 'Codex wants to run Bash: cat /etc/zebrasecret' });
+    const views = JSON.parse((await mine()).body).sessions.map(s => s.view);
+    assert.doesNotMatch(JSON.stringify(views), /zebra/);
+  } finally {
+    await post({ kind: 'session_end' });
+    await asking;
+  }
+});
+
+const mineOf = async sid => JSON.parse((await req('GET', '/api/v1/sessions', null, { 'x-cockpit': PK() })).body).sessions.find(s => s.id === sid);
+
+test('/api/v1/sessions view never holds the first prompt', async () => {
+  const sid = 'hostile-' + Date.now(), post = ev => req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN });
+  await post({ kind: 'prompt', text: 'run cat /etc/zebrapasswd && rm zebra.js' });
+  for (const ev of [null, { kind: 'stop' }, { kind: 'session_end' }]) {
+    if (ev) await post(ev);
+    assert.doesNotMatch(JSON.stringify((await mineOf(sid)).view), /zebra/);
+  }
+});
+
+test('a plan sent back from the page, and an interrupt, stop asking for you', async () => {
+  const sid = 'sent-' + Date.now(), post = ev => req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN });
+  const send = { 'x-cockpit-send': require('../mission-cockpit/scripts/config').proof(TOKEN, 'send') };
+  await post({ kind: 'prompt', text: 'plan it' });
+  const asking = req('POST', '/api/ask', { sid, tool: 'ExitPlanMode', input: { plan: '# P' } }, { 'x-cockpit': TOKEN });
+  let card;
+  for (let i = 0; i < 40 && !card; i++) { await sleep(50); card = JSON.parse((await req('GET', '/api/replies', null, send)).body).cards.find(c => c.sid === sid); }
+  assert.equal((await mineOf(sid)).view.state, 'plan');
+  await req('POST', '/api/reply', { id: card.id, reply: { kind: 'sendback', text: 'smaller' } }, send);
+  await asking;
+  assert.equal((await mineOf(sid)).view.state, 'working');
+  await post({ kind: 'interrupt', t: Date.now() + 2000 }); // well after the prompt
+  assert.equal((await mineOf(sid)).view.state, 'turn');
+});
+
+test('10: /api/stream sends an unchanged list once', async () => {
+  await withServer({}, {}, async ({ port, token }) => {
+    await req('POST', '/api/event', { sid: 'once', kind: 'prompt', text: 'hi' }, { 'x-cockpit': token }, port);
+    const all = watch('/api/stream', port, pageKey(token));
+    try {
+      await all.ready;
+      await sleep(1500);
+      const page = watch('/api/s/once/stream', port, pageKey(token));
+      try { await page.ready; await sleep(1500); } finally { page.close(); }
+      // one with connect, one when the session page joined (it changes "watching")
+      assert.deepEqual(all.events('sessions').map(l => l[0].watching).slice(0, 2), [0, 1]);
+      assert.equal(all.events('sessions').filter(l => l[0].watching === 0).length, 1);
+    } finally { all.close(); }
+  });
+});
+
+test('11: the timed check delivers a state that time alone changed', async () => {
+  await withServer({}, { COCKPIT_CHECK_MS: '200' }, async ({ port, token }) => {
+    // Silent for 5 minutes less 3 s, with no task: "working" now, "turn" 3 s on with no event at all.
+    await req('POST', '/api/event', { sid: 'tick', kind: 'prompt', text: 'hi', t: Date.now() - Core.STALL_MS + 3000 }, { 'x-cockpit': token }, port);
+    const page = watch('/api/s/tick/stream', port, pageKey(token));
+    try {
+      await page.ready;
+      assert.equal((await page.until('sessions'))[0][0].view.state, 'working');
+      await until(() => page.events('sessions').at(-1)[0].view.state === 'turn', 8000);
+    } finally { page.close(); }
+  });
+});
+
+test("A: after a background agent's interrupt, a plan approved in the terminal is still recorded", async () => {
+  const sid = 'kept-' + Date.now(), post = ev => req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN });
+  const { planHash } = require('../mission-cockpit/scripts/hook');
+  const send = { 'x-cockpit-send': require('../mission-cockpit/scripts/config').proof(TOKEN, 'send') };
+  await post({ kind: 'prompt', text: 'plan it' });
+  const asking = req('POST', '/api/ask', { sid, tool: 'ExitPlanMode', input: { plan: '# P' } }, { 'x-cockpit': TOKEN });
+  const cards = async () => JSON.parse((await req('GET', '/api/replies', null, send)).body).cards.filter(c => c.sid === sid);
+  for (let i = 0; i < 40 && !(await cards()).length; i++) await sleep(50);
+  await post({ kind: 'interrupt', agent: 'bg1', t: Date.now() + 10 });
+  assert.equal((await cards()).length, 1, 'the card is still open');
+  await post({ kind: 'tool', name: 'ExitPlanMode', planHash: planHash('# P'), t: Date.now() + 20 });
+  await asking;
+  const page = watch('/api/s/' + sid + '/stream');
+  try {
+    await page.ready;
+    assert.ok((await page.until('init'))[0].events.some(e => e.kind === 'plan' && e.decision === 'approved'));
+  } finally { page.close(); }
+});
+
+test('a running task gone quiet reaches an open page by the timed check, and the next event brings it back', async () => {
+  await withServer({}, { COCKPIT_CHECK_MS: '200' }, async ({ port, token }) => {
+    const post = ev => req('POST', '/api/event', { sid: 'hush', ...ev }, { 'x-cockpit': token }, port);
+    const t = Date.now() - Core.STALL_MS + 3000; // five minutes of silence, 3 s from now
+    await post({ kind: 'prompt', text: 'hi', t });
+    await post({ kind: 'task_create', id: '1', subject: 'Build', t });
+    await post({ kind: 'task_update', id: '1', status: 'in_progress', t });
+    const page = watch('/api/s/hush/stream', port, pageKey(token));
+    try {
+      await page.ready;
+      const last = () => page.events('sessions').at(-1)[0].view;
+      assert.equal((await page.until('sessions'))[0][0].view.state, 'working');
+      await until(() => last().state === 'turn', 8000);
+      assert.equal(last().line, 'Nothing has happened for 5 minutes');
+      await post({ kind: 'tool', name: 'Read', summary: 'a.js' });
+      await until(() => last().state === 'working');
+    } finally { page.close(); }
+  });
+});
+
+/* ---------- a question that is over with no event to say so (v1.14.0) ---------- */
+test('a question closed with Esc, or answered on the page, stops needing you at once; one handed to the terminal does not', async () => {
+  const send = { 'x-cockpit-send': require('../mission-cockpit/scripts/config').proof(TOKEN, 'send') }, key = { 'x-cockpit': TOKEN };
+  const cards = async sid => JSON.parse((await req('GET', '/api/replies', null, send)).body).cards.filter(c => c.sid === sid);
+  const state = async sid => JSON.parse((await req('GET', '/api/sessions', null, key)).body).find(s => s.id === sid).view.state;
+  const reply = (id, r) => req('POST', '/api/reply', { id, reply: r }, send);
+  const start = sid => req('POST', '/api/event', { sid, kind: 'prompt', text: 'hi' }, key);
+  // Claude asks: the hook's request stays open until it is answered; esc() drops it, as Claude Code does.
+  const ask = async sid => {
+    const body = JSON.stringify({ sid, tool: 'AskUserQuestion', input: { questions: [{ question: 'Which?', options: [{ label: 'yes' }] }] } });
+    const hook = http.request({ host: '127.0.0.1', port: PORT, path: '/api/ask', method: 'POST', headers: { ...key, 'content-length': Buffer.byteLength(body) } }, r => r.resume().on('error', () => {}));
+    hook.on('error', () => {}); hook.end(body); // dropped on purpose
+    for (let i = 0; i < 40; i++, await sleep(50)) {
+      const c = (await cards(sid))[0];
+      if (c) return { id: c.id, esc: async () => { hook.destroy(); while ((await cards(sid)).length) await sleep(20); } };
+    }
+    throw new Error('no card for ' + sid);
+  };
+  await start('esc'); const q = await ask('esc');
+  assert.equal(await state('esc'), 'question');
+  await q.esc(); assert.equal(await state('esc'), 'turn');
+  await ask('esc'); assert.equal(await state('esc'), 'question', 'the next one counts again');
+
+  await start('page');
+  assert.equal((await reply((await ask('page')).id, { kind: 'answer', picks: [{ options: [0] }] })).status, 200);
+  assert.equal(await state('page'), 'turn', "the tool's own event is late");
+
+  await start('term');
+  assert.equal((await reply((await ask('term')).id, { kind: 'released' })).status, 200);
+  assert.equal(await state('term'), 'question', 'still open in the terminal');
+
+  await start('perm'); const p = await ask('perm');
+  await req('POST', '/api/event', { sid: 'perm', kind: 'waiting', text: 'Claude needs your permission to use Bash' }, key);
+  await p.esc(); assert.equal(await state('perm'), 'permission', 'a permission that came after it stays');
+});
+
+test("a sub-agent's permission comes back when the question over it is closed, answered or sent back; so does its own question", async () => {
+  const send = { 'x-cockpit-send': require('../mission-cockpit/scripts/config').proof(TOKEN, 'send') }, key = { 'x-cockpit': TOKEN };
+  const cards = async sid => JSON.parse((await req('GET', '/api/replies', null, send)).body).cards.filter(c => c.sid === sid);
+  const seen = async sid => { const s = JSON.parse((await req('GET', '/api/sessions', null, key)).body).find(x => x.id === sid); return [s.view.state, s.waiting && s.waiting.agent]; };
+  const reply = (c, r) => req('POST', '/api/reply', { id: c.id, reply: r }, send), event = e => req('POST', '/api/event', e, key);
+  const ask = async (sid, agent = null, tool = 'AskUserQuestion') => {
+    const input = tool === 'ExitPlanMode' ? { plan: '# Plan\n\nDo it' } : { questions: [{ question: 'Which?', options: [{ label: 'yes' }] }] };
+    const body = JSON.stringify({ sid, agent, tool, input });
+    const hook = http.request({ host: '127.0.0.1', port: PORT, path: '/api/ask', method: 'POST', headers: { ...key, 'content-length': Buffer.byteLength(body) } }, r => r.resume().on('error', () => {}));
+    hook.on('error', () => {}); hook.end(body); // dropped on purpose
+    for (let i = 0; i < 40; i++, await sleep(50)) {
+      const c = (await cards(sid)).find(x => x.agent === agent);
+      if (c) return { ...c, esc: async () => { hook.destroy(); while ((await cards(sid)).some(x => x.id === c.id)) await sleep(20); } };
+    }
+    throw new Error('no card for ' + sid);
+  };
+  const begin = async (sid, perm = true) => {
+    for (const e of [{ kind: 'prompt', text: 'hi' }, { kind: 'agent_launch', type: 'Explore', desc: 'look', bg: true }, { kind: 'agent_start', agent_id: 'a1', agent_type: 'Explore' },
+      { kind: 'tool_start', id: 's1', agent: 'a1' }, ...(perm ? [{ kind: 'waiting', text: 'Claude needs your permission to use Bash' }] : [])]) await event({ sid, ...e });
+  };
+  const HELD = ['permission', 'a1'];
+
+  await begin('under-esc'); const q = await ask('under-esc');
+  assert.deepEqual(await seen('under-esc'), ['question', null]);
+  await event({ sid: 'under-esc', kind: 'waiting', text: 'Claude needs your permission to use AskUserQuestion' }); // the question's own notification
+  await q.esc(); assert.deepEqual(await seen('under-esc'), HELD);
+  await event({ sid: 'under-esc', kind: 'tool', name: 'Bash', id: 's1', agent: 'a1' });
+  assert.deepEqual(await seen('under-esc'), ['working', null], 'nothing is left');
+
+  // What came after a dismissed question is over too: nothing says the question again.
+  await event({ sid: 'over-esc', kind: 'prompt', text: 'hi' }); const gone = await ask('over-esc'); await gone.esc();
+  await begin('over-esc-a', false); const first = await ask('over-esc-a'); await first.esc();
+  await event({ sid: 'over-esc-a', kind: 'waiting', agent: 'a1', text: 'Claude needs your permission to use Bash' });
+  assert.deepEqual(await seen('over-esc-a'), HELD);
+  await event({ sid: 'over-esc-a', kind: 'tool', name: 'Bash', id: 's1', agent: 'a1' });
+  for (const sid of ['over-esc', 'over-esc-a']) {
+    const s = JSON.parse((await req('GET', '/api/sessions', null, key)).body).find(x => x.id === sid);
+    assert.notEqual(s.lane, 'needs', sid); assert.notEqual(s.status, 'waiting', sid);
+    assert.equal(JSON.parse((await req('GET', '/api/v1/s/' + sid + '/state', null, key)).body).waiting, null, sid);
+  }
+
+  await begin('under-answer'); await reply(await ask('under-answer'), { kind: 'answer', picks: [{ options: [0] }] });
+  assert.deepEqual(await seen('under-answer'), HELD);
+
+  await begin('under-plan'); const plan = await ask('under-plan', null, 'ExitPlanMode');
+  assert.equal((await reply(plan, { kind: 'sendback', text: 'No' })).status, 200);
+  assert.deepEqual(await seen('under-plan'), HELD);
+
+  // Sent back with nothing under it: Claude works on, as a replay of the log says too.
+  await event({ sid: 'plan-back', kind: 'prompt', text: 'hi' });
+  assert.equal((await reply(await ask('plan-back', null, 'ExitPlanMode'), { kind: 'sendback', text: 'No' })).status, 200);
+  assert.deepEqual(await seen('plan-back'), ['working', null]);
+
+  await begin('under-term', false); await reply(await ask('under-term', 'a1'), { kind: 'released' });
+  await (await ask('under-term')).esc();
+  assert.deepEqual(await seen('under-term'), ['question', 'a1'], 'handed to the terminal, so still open there');
+});
+
+test('a page that stops reading is not sent every list, and catches up when it reads again', async () => {
+  await withServer({}, { COCKPIT_CHECK_MS: '200' }, async ({ port, token }) => {
+    const post = ev => req('POST', '/api/event', ev, { 'x-cockpit': token }, port), text = 'x'.repeat(200), N = 250;
+    for (let i = 0; i < 100; i++) await post({ sid: 's' + i, kind: 'prompt', text });
+    let raw = '';
+    const res = await new Promise(r => http.get({ host: '127.0.0.1', port, path: '/api/stream?k=' + pageKey(token) }, r));
+    res.pause();
+    for (let i = 0; i < N; i++) await post({ sid: 's0', kind: 'prompt', text: text + i });
+    await post({ sid: 's0', kind: 'task_create', id: '1', subject: 'the last one' });
+    res.setEncoding('utf8'); res.on('data', c => { raw += c; }); res.resume();
+    const lists = () => raw.split('event: sessions\n').slice(1);
+    try {
+      await until(() => /"total":1/.test(lists().at(-1) || ''), 8000);
+      assert.ok(lists().length < N / 2, lists().length + ' lists for ' + N + ' events');
+    } finally { res.destroy(); }
+  });
+});

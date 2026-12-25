@@ -95,7 +95,7 @@ const barY = (p, id) => +/<rect class="row-bg"[^>]* y="([\d.]+)"/.exec(p.$('gant
 
 test('every id the page looks up is in the markup, and there is one reply slot', () => {
   const src = fs.readFileSync(path.join(WEB, 'page.js'), 'utf8'), html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
-  const made = ['launch', 'liftoff', 'replay']; // made by the script (replay is in the markup too, and again in the REPLAY bar)
+  const made = ['replay']; // made by the script (replay is in the markup too, and again in the REPLAY bar)
   const ids = [...new Set([...src.matchAll(/\$\('([\w-]+)'\)/g)].map(m => m[1]))].filter(id => !made.includes(id));
   assert.deepEqual(ids.filter(id => !html.includes(`id="${id}"`)), []);
   assert.equal((html.match(/id="reply-slot"/g) || []).length, 1);
@@ -112,7 +112,7 @@ test("Story is the default and Details shows today's log", () => {
   assert.match(p.$('log').textContent, /TASK #1 FILED/);
   assert.match(p.$('log').textContent, /LOOPING/);
   // An open task shows its own part of that log.
-  assert.match(row(p, 2).textContent, /Bash failed|LOOPING/);
+  assert.match(row(p, 2).textContent, /Bash failed|LOOPING/i);
   assert.doesNotMatch(row(p, 2).textContent, /src\/a\.ts/);
 });
 
@@ -137,15 +137,35 @@ test('each task says its state in a word and what is happening in a sentence', (
   assert.match(head(on, 3).textContent, /Working/); assert.match(head(on, 3).textContent, /Claude is editing src\/b\.ts/);
 });
 
+// Task 1 is under way and the last event was 6 minutes ago. agent: a sub-agent has it, and is still running.
+const hush = (agent, ago = 6) => [{ kind: 'session_start', cwd: '/code/acme', source: 'startup' }, { kind: 'prompt', text: 'Go' }, { kind: 'task_create', id: '1', subject: 'Build it' },
+  ...(agent ? [{ kind: 'agent_launch', type: 'coder', desc: 'Build it (task #1)', bg: true }, { kind: 'agent_start', agent_id: 'a1', agent_type: 'coder' }] : []),
+  { kind: 'task_update', id: '1', status: 'in_progress', ...(agent && { agent: 'a1' }) }].map((e, i) => ({ t: Date.now() - ago * 60e3 + i, ...e }));
+test('silence alone is never stuck: five quiet minutes with nothing running is your turn, and the recovery prompt stays', () => {
+  const p = open(hush()), copy = q => row(q, 1).querySelectorAll('button').find(b => b.textContent === 'Copy recovery prompt');
+  assert.match(head(p, 1).textContent, /Your turn.*Nothing has happened for 5 minutes/); assert.equal(p.$('status').textContent, 'Your turn');
+  assert.match(p.$('crew-btn').textContent, /Claude your turn/); assert.ok(row(p, 1).classList.contains('s-quiet'));
+  assert.doesNotMatch(p.$('cockpit').textContent, /stuck|stalled/i); assert.doesNotMatch(p.$('gantt').innerHTML, /STALLED/);
+  assert.equal(copy(p).hidden, false); assert.equal(copy(p).parentNode.hidden, false);
+  const on = open(hush(true)); // an agent is still running, so it is not your turn either
+  assert.match(head(on, 1).textContent, /Working.*Nothing has happened for 5 minutes/); assert.notEqual(on.$('status').textContent, 'Your turn'); assert.equal(copy(on).hidden, false);
+});
+
+test('an agent silent for 40 minutes: its task says your turn, as the list does', () => {
+  const p = open(hush(true, 40));
+  assert.equal(p.$('status').textContent, 'Your turn');
+  assert.match(head(p, 1).textContent, /Your turn.*Nothing has happened for 5 minutes/); assert.ok(row(p, 1).classList.contains('s-quiet'));
+});
+
 test('a task still open when the session ends is paused, not working', () => {
   const p = open(busy([{ kind: 'session_end' }]));
   assert.match(head(p, 3).textContent, /Paused/);
   assert.doesNotMatch(p.$('rows').textContent, /Working|Stuck|Needs you/);
 });
 
-test('working, stuck and needs-you tasks start open; your own choice wins over that and over redraws', () => {
+test('only a stuck task starts open; your own choice wins over that and over redraws', () => {
   const p = open(busy());
-  assert.deepEqual([1, 2, 3, 4, 5].map(id => isOpen(p, id)), [false, true, true, false, false]);
+  assert.deepEqual([1, 2, 3, 4, 5].map(id => isOpen(p, id)), [false, true, false, false, false]);
   head(p, 1).click(); head(p, 2).click(); p.tick();
   p.stream.emit('ev', { kind: 'tool', name: 'Read', summary: 'x', path: 'x', agent: 'a1', t: Date.now() }); p.tick();
   assert.deepEqual([1, 2].map(id => isOpen(p, id)), [true, false]);
@@ -169,50 +189,20 @@ test('what belongs to no task is in the Mission row', () => {
   assert.match(m.textContent, /Mission/);
   m.querySelector('button').click(); p.tick();
   assert.match(m.textContent, /You asked: “Add passkeys”/);
-  // Before any task is filed the prompt still shows.
+  // Before any task is filed the prompt still shows, as a turn (v1.14.0).
   const early = open(busy().slice(0, 2));
-  assert.match(early.$('rows').textContent, /You asked: “Add passkeys”/);
-  assert.match(early.$('gantt-wrap').textContent, /Tasks appear here as Claude files them/);
+  assert.match(early.$('turns').textContent, /You asked: “Add passkeys”/);
+  assert.equal(early.$('gantt-wrap').hidden, true);
 });
 
-test('text typed in #reply-slot survives a redraw', () => {
+test('the reply slot stays above the timeline, with its text and focus, whichever task it is about', () => {
   const p = open(busy());
-  const slot = p.page.replySlot('1:3'), box = p.doc.createElement('textarea');
+  const slot = p.$('reply-slot'), home = p.$('slot-home'), box = p.doc.createElement('textarea');
   slot.appendChild(box); box.value = 'In account settings'; box.focus();
-  assert.ok(row(p, 3).contains(slot));
-  p.stream.emit('ev', { kind: 'tool', name: 'Edit', summary: 'b', file: 'b', agent: 'a1', t: Date.now() }); p.tick(); p.tick();
-  assert.ok(slot.contains(box)); assert.equal(box.value, 'In account settings');
-  assert.equal(p.doc.activeElement, box);
-});
-
-test('moving #reply-slot keeps focus and text, and the same target touches nothing', () => {
-  const p = open(busy());
-  const slot = p.$('reply-slot'), home = slot.parentNode, box = p.doc.createElement('input');
-  slot.appendChild(box); box.value = 'half a sent'; box.selectionStart = 4; box.selectionEnd = 6;
-  let range = null; box.setSelectionRange = (a, b) => { range = [a, b]; };
-  box.focus();
-  assert.equal(p.page.replySlot('1:3'), slot);
-  assert.equal(slot.parentNode, row(p, 3));
-  assert.equal(p.doc.activeElement, box); assert.deepEqual(range, [4, 6]);
-  const ins = row(p, 3).insertBefore; row(p, 3).insertBefore = () => assert.fail('moved again');
-  p.page.replySlot('1:3'); p.tick();
-  row(p, 3).insertBefore = ins;
-  // No such row, or the AGENTS view: under the header, and back when its row is.
+  for (const k of ['1:3', '9:9', null]) { assert.equal(p.page.replySlot(k), slot); p.tick(); assert.ok(slot.parentNode === home); }
+  p.stream.emit('ev', { kind: 'task_update', id: '3', status: 'deleted', t: Date.now() }); p.tick(); p.tick();
   p.doc.querySelector('[data-view="agents"]').click(); p.tick();
-  assert.equal(slot.parentNode, home); assert.equal(p.doc.activeElement, box);
-  p.doc.querySelector('[data-view="tasks"]').click(); p.tick();
-  assert.equal(slot.parentNode, row(p, 3));
-  p.page.replySlot('9:9'); assert.equal(slot.parentNode, home);
-  p.page.replySlot(null); assert.equal(slot.parentNode, home);
-  assert.equal(box.value, 'half a sent'); assert.equal(p.doc.activeElement, box);
-});
-
-test('a row that goes away leaves the reply slot behind', () => {
-  const p = open(busy());
-  const slot = p.page.replySlot('1:3');
-  p.stream.emit('ev', { kind: 'task_update', id: '3', status: 'deleted', t: Date.now() }); p.tick();
-  assert.equal(row(p, 3), null);
-  assert.equal(p.$('reply-slot'), slot);
+  assert.ok(slot.contains(box)); assert.equal(box.value, 'In account settings'); assert.ok(p.doc.activeElement === box);
 });
 
 test('a task named <img src=x onerror=alert(1)> shows as text', () => {
@@ -240,10 +230,10 @@ test('REPLAY: a path with a quote or an angle bracket stays text in the way back
 
 test("a finished mission's chart ends with its work, not with today", () => {
   const day = 86400e3, p = open(busy().slice(0, 10).filter(e => !(e.id > 1)).map(e => ({ ...e, t: e.t - day })).concat({ kind: 'session_end', t: Date.now() - day }));
-  const bar = /width="([\d.]+)" height="20" fill="#3ee08f"/.exec(p.$('gantt').innerHTML);
+  const bar = /width="([\d.]+)" height="16" fill="var\(--good\)"/.exec(p.$('gantt').innerHTML);
   assert.ok(+bar[1] > 300, 'a one-minute task still has a bar to look at: ' + bar[1]);
-  assert.doesNotMatch(p.$('gantt').textContent, /NOW/);
-  assert.match(open(busy()).$('gantt').textContent, /NOW/);
+  assert.doesNotMatch(p.$('gantt').textContent, /Now/);
+  assert.match(open(busy()).$('gantt').textContent, /Now/);
 });
 
 test('a row is not rebuilt when nothing in it changed', () => {
@@ -268,7 +258,7 @@ test('a change of state is announced once, not on every tick', () => {
 test('the header shows progress, finish and cost; the rest is behind More numbers', () => {
   const p = open(busy([{ kind: 'usage', input: 1000, output: 100, cost: 1.84 }]));
   assert.equal(p.$('done-of').textContent, '1 of 5');
-  assert.match(p.$('eta').textContent, /^About \d/);
+  assert.match(p.$('eta').textContent, /^about \d/);
   assert.equal(p.$('cost').textContent, '$1.84');
   assert.equal(p.$('kpis').hidden, true);
   p.$('nums-btn').click();
@@ -290,7 +280,7 @@ test('ALL SESSIONS keeps the reply slot under the header and hides the mission',
   p.stream.emit('sessions', []);
   assert.equal(p.$('cockpit').style.display, 'none');
   assert.equal(p.$('cockpit').contains(p.$('reply-slot')), false);
-  assert.match(p.$('hangar').textContent, /HANGAR EMPTY/);
+  assert.match(p.$('shared-clock').textContent, /No sessions yet/);
 });
 
 test('the page has no horizontal scroll at 390 px', () => {
@@ -320,4 +310,33 @@ test('40 tasks and 20,000 events: a frame stays under 200 ms', t => {
   times.sort((a, b) => a - b);
   t.diagnostic(`frame time, 40 open tasks and 20,000 events: median ${times[10].toFixed(1)} ms, slowest ${times[19].toFixed(1)} ms`);
   assert.ok(times[10] < 200, `median ${times[10]} ms`);
+});
+
+test('a new session: the name and state of the list, and nothing where project and branch are unknown', () => {
+  const p = openPage({ events: [{ kind: 'session_start', source: 'startup', t: Date.now() }], path: '/s/abc' }), pb = () => p.$('project').parentNode;
+  p.stream.init(); p.tick();
+  assert.equal(p.$('mission-name').textContent, 'Untitled session'); assert.equal(p.$('status').textContent, 'Your turn');
+  assert.match(p.$('crew-btn').textContent, /Claude your turn/); assert.equal(pb().hidden, true);
+  assert.doesNotMatch(fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'), /flight plan…|T\+00/i);
+  const facts = more => { const q = openPage({ events: [{ kind: 'session_start', source: 'startup', t: Date.now(), ...more }], path: '/s/abc' }); q.stream.init(); q.tick(); assert.equal(q.$('project').parentNode.hidden, false); return q.$('project').parentNode.textContent; };
+  assert.equal(facts({ cwd: '/w/acme', branch: 'main' }), 'acme, branch main'); assert.equal(facts({ cwd: '/w/acme' }), 'acme'); assert.equal(facts({ branch: 'main' }), 'Branch main');
+});
+
+test('header and Agents line say one state: stuck with its reason, and Done once the session ended', () => {
+  const t = Date.now(), base = [{ kind: 'prompt', text: 'Go' }, { kind: 'task_create', id: '1', subject: 'Build it' }, { kind: 'task_update', id: '1', status: 'in_progress' }];
+  const at = more => { const p = openPage({ events: base.concat(more).map((e, i) => ({ t: t - 9000 + i, ...e })), path: '/s/abc' }); p.stream.init(); p.tick(); return p; };
+  const loop = at(Array(5).fill({ kind: 'tool', name: 'Bash', summary: 'npm test', fp: 'x', ok: false }));
+  assert.equal(loop.$('status').textContent, 'Stuck'); assert.equal(loop.$('status-why').textContent, 'The same command has failed 5 times'); assert.equal(loop.$('status-why').hidden, false);
+  const over = at([{ kind: 'session_end' }]);
+  assert.equal(over.$('status').textContent, 'Done'); assert.match(over.$('crew-btn').textContent, /Claude done/); assert.equal(over.$('status-why').hidden, true);
+  assert.match(at([]).$('crew-btn').textContent, /Claude working/); assert.match(at([{ kind: 'waiting', text: 'Claude needs your permission to use Bash' }]).$('crew-btn').textContent, /Claude needs you/);
+});
+
+test('a stuck row says stuck once; its story keeps the whole sentence', () => {
+  const t = Date.now(), base = [{ kind: 'prompt', text: 'Go' }, { kind: 'task_create', id: '1', subject: 'Build it' }, { kind: 'task_update', id: '1', status: 'in_progress' }];
+  const at = (n, ev) => { const p = openPage({ events: base.concat(Array(n).fill(ev)).map((e, i) => ({ t: t - 9000 + i, ...e })), path: '/s/abc' }); p.stream.init(); p.tick(); return p; };
+  const p = at(5, { kind: 'tool', name: 'Bash', summary: 'npm test', fp: 'x', ok: false });
+  assert.match(head(p, 1).textContent, /Stuck\. ‘npm test’ failed 5 times in a row/); assert.doesNotMatch(head(p, 1).textContent, /is stuck/);
+  assert.match(row(p, 1).textContent, /Claude is stuck: ‘npm test’ failed 5 times in a row/);
+  assert.match(head(at(6, { kind: 'tool', name: 'Edit', file: 'a.js' }), 1).textContent, /Stuck\. Edited a\.js 6 times/);
 });

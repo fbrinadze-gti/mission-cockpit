@@ -400,9 +400,9 @@ test('only the notification for an open card is dropped: every other prompt show
   assert.equal(await waiting(), 'Claude asked you a question', 'the same prompt');
   await notice(MCP, 'a1');
   assert.equal(await waiting(), MCP, 'another agent, with the card open');
-  await event({ sid, kind: 'tool', name: 'Read', agent: 'a1' }); // clears that notice, and with it the only entry
+  await event({ sid, kind: 'tool', name: 'Read', agent: 'a1' }); // clears that notice: the question under it shows again
   await notice('Claude needs your permission to use AskUserQuestion');
-  assert.match(await waiting(), /AskUserQuestion/, 'the card is open but nothing says so any more');
+  assert.equal(await waiting(), 'Claude asked you a question', 'the question under it is back, and this is its own notification');
   q.a.drop();
   await until(async () => !(await list()).cards.some(c => c.sid === sid));
   await event({ sid, kind: 'tool', name: 'Read' });
@@ -424,6 +424,18 @@ test('only the notification for an open card is dropped: every other prompt show
   const v2 = await ask('ExitPlanMode', PLAN);
   assert.ok(await since() > first);
   v2.a.drop();
+});
+
+test('a card is open but no wait is recorded: its notification still shows', async () => {
+  const sid = 'unrecorded', waiting = async () => (await req('GET', '/api/v1/s/' + sid + '/state', null, P)).body.waiting;
+  await event({ sid, kind: 'session_start' });
+  const a = req('POST', '/api/ask', { sid, tool: 'AskUserQuestion', input: QUESTION }, T);
+  await cardOf(sid); await until(waiting);
+  await event({ sid, kind: 'tool', name: 'Read' }); // a call of Claude's own that was reported late
+  assert.equal(await waiting(), null); assert.ok((await list()).cards.some(c => c.sid === sid), 'the card is still open');
+  await event({ sid, kind: 'waiting', text: 'Claude needs your permission to use AskUserQuestion' });
+  assert.match((await waiting()).text, /AskUserQuestion/);
+  a.drop();
 });
 
 test('a question whose notification came first is one entry', async () => {
@@ -480,4 +492,24 @@ test('a request target that is no URL is answered 400', async () => {
     c.setTimeout(3000, () => c.destroy(new Error('no response')));
   });
   assert.match(text, /^HTTP\/1\.1 400 /);
+});
+
+test("13: main's stop or interrupt leaves a sub-agent's card open", () => {
+  const R = require('../mission-cockpit/scripts/replies.js').create();
+  const input = { questions: [{ question: 'q?', options: [{ label: 'y' }] }] };
+  R.ask({ sid: 's', agent: 'bg1', tool: 'AskUserQuestion', input });
+  R.ask({ sid: 's', tool: 'AskUserQuestion', input });
+  for (const kind of ['stop', 'interrupt']) R.settle({ sid: 's', kind, t: Date.now() + 10 });
+  assert.deepEqual(R.pending().map(c => c.agent), ['bg1']);
+  R.settle({ sid: 's', kind: 'session_end' });
+  assert.deepEqual(R.pending(), []);
+});
+
+test("A: a background agent's interrupt leaves Claude's own question open", () => {
+  const R = require('../mission-cockpit/scripts/replies.js').create();
+  R.ask({ sid: 's', tool: 'AskUserQuestion', input: { questions: [{ question: 'q?', options: [{ label: 'y' }] }] } });
+  R.settle({ sid: 's', kind: 'interrupt', agent: 'bg1', t: Date.now() + 10 });
+  assert.equal(R.pending().length, 1);
+  R.settle({ sid: 's', kind: 'interrupt', t: Date.now() + 10 });
+  assert.equal(R.pending().length, 0);
 });

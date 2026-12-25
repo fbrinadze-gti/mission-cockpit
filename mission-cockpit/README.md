@@ -4,13 +4,14 @@ See what your agents are doing, and answer them without leaving the page.
 
 A live local page for Claude Code and Codex. When your agent starts building something, your browser opens a cockpit for that session.
 
-- **Living timeline**: one row per task, with its state in words, its bar and plain sentences about what happened. Arrows show dependencies (Claude Code), with an expected finish. The full log is under Details.
+- **Your sessions**: a list with what needs you first, search, **Later**, keyboard shortcuts, and all recent sessions on one clock.
+- **Living timeline**: one row per task, with its state in words, its bar, an expected finish and plain sentences about what happened. The full log is under Details. A session without tasks shows what happened turn by turn.
 - **Answer from the page** (Claude Code): answer questions, approve a plan or send it back, after pairing the page with `/cockpit pair <code>`. Shell permissions stay in the terminal.
 - **Notes** (interactive Claude Code sessions): send a note to a session or a task. It shows Queued, Sent, then Picked up.
 - **Changes by task** (needs git): every changed file under its task, marked shared when several tasks edited it, or under "Not tied to a task". CI or linter findings land on the task that edited the file.
 - **Agents**: who is working, on which task, and what it costs. Switch the timeline to one lane per agent.
-- **Signals**: a banner when Claude needs you, desktop notifications (opt-in), and loop detection that also tells the looping agent.
-- **Also**: All sessions, Replay, Copy summary, a recap picture with no file names, prompts or cost, a light theme, and an opt-in team board.
+- **Signals**: what needs you at the top, desktop notifications (opt-in), and loop detection that also tells the looping agent.
+- **Also**: a picture of a finished mission to share, Replay, Copy summary, a recap picture with no file names, prompts or cost, a light theme, and an opt-in team board.
 
 ## Install
 

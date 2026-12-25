@@ -51,6 +51,8 @@ class El {
   constructor(tag, doc) {
     Object.assign(this, { tag, doc, attrs: {}, parentNode: null, style: {}, on: {}, value: '', scrollTop: 0, scrollHeight: 0, clientHeight: 0, clientWidth: 1200, offsetLeft: 0, offsetWidth: 0 });
     this._nodes = []; this.pending = this.drawn = null; this.writes = 0;
+    // With motion on: each animation is kept in doc.motion, and lasts until a test calls its onfinish.
+    if (doc.motion) this.animate = frames => { const a = { el: this, frames, cancel() {} }; doc.motion.push(a); return a; };
     const has = () => (this.attrs.class || '').split(/\s+/).filter(Boolean);
     const set = l => { this.attrs.class = l.join(' '); };
     this.classList = { contains: c => has().includes(c), add: c => { if (!has().includes(c)) set(has().concat(c)); }, remove: c => set(has().filter(x => x !== c)),
@@ -61,6 +63,7 @@ class El {
   get children() { return this.nodes.filter(n => n instanceof El); }
   get firstChild() { return this.nodes[0] || null; }
   get nextSibling() { const s = this.parentNode ? this.parentNode.nodes : []; return s[s.indexOf(this) + 1] || null; }
+  get isConnected() { let e = this; while (e.parentNode) e = e.parentNode; return e.tag === '#root'; }
   get ownerDocument() { return this.doc; }
   get id() { return this.attrs.id || ''; } set id(v) { this.attrs.id = String(v); }
   get className() { return this.attrs.class || ''; } set className(v) { this.attrs.class = String(v); }
@@ -80,7 +83,9 @@ class El {
   }
   appendChild(n) { return this.insertBefore(n, null); }
   removeChild(n) { n.remove(); return n; }
-  remove() { if (!this.parentNode) return; this.doc.lost(this, true); const s = this.parentNode.nodes; s.splice(s.indexOf(this), 1); this.parentNode = null; }
+  // Out of the page an element loses its scroll. What is not parsed yet never had one.
+  unscroll() { this.scrollTop = 0; if (this.pending == null) this._nodes.forEach(n => { if (n instanceof El) n.unscroll(); }); }
+  remove() { if (!this.parentNode) return; this.unscroll(); this.doc.lost(this, true); const s = this.parentNode.nodes; s.splice(s.indexOf(this), 1); this.parentNode = null; }
   *all() { for (const c of this.children) { yield c; yield* c.all(); } }
   querySelectorAll(sel) { return [...this.all()].filter(e => fits(e, sel)); }
   querySelector(sel) { for (const e of this.all()) if (fits(e, sel)) return e; return null; }
@@ -97,7 +102,9 @@ class El {
   }
   click() { this.emit('click'); }
   focus() { this.doc.activeElement = this; }
+  blur() { if (this.doc.activeElement === this) this.doc.activeElement = null; }
   select() {} scrollIntoView() {} setSelectionRange() {}
+  showModal() { this.attrs.open = ''; } close() { delete this.attrs.open; }
   // Every block stacks: an element is as tall as its children, a line of text 20 px. Enough to see a chart move.
   get offsetHeight() {
     if (this.hidden) return 0;
@@ -109,7 +116,7 @@ class El {
     const s = this.parentNode.children;
     return s.slice(0, s.indexOf(this)).reduce((n, c) => n + c.offsetHeight, 0) + this.parentNode.offsetTop;
   }
-  getBoundingClientRect() { return { left: 0, top: 0, bottom: 0, width: 0, height: 0 }; }
+  getBoundingClientRect() { return { left: 0, top: this.doc.motion ? this.offsetTop : 0, bottom: 0, width: 0, height: 0 }; }
 }
 
 // A thenable that runs its callbacks at once. It does not catch: a throw in the page fails the test.
@@ -126,9 +133,10 @@ const failed = { then: () => failed, catch: fn => now(fn(new Error('no server'))
 // health: false is a host with no cockpit behind it (GitHub Pages); up() brings one back.
 // key: the saved page key, or null for a browser that never got one.
 // store: what localStorage already holds. phone: a narrow screen. search: the page's location.search.
+// motion: true is a browser without Reduce Motion; what moved is in doc.motion.
 // api: (path, options) => [status, body], for every request but the health check and the session list.
-function openPage({ api = null, phone = false, search = '', events = [], path: pathname = '/', protocol = 'http:', hostname = '127.0.0.1', health = true, key = 'a'.repeat(64), store: saved = {} } = {}) {
-  const doc = { activeElement: null, hidden: false, title: '', on: {} };
+function openPage({ api = null, motion = false, phone = false, search = '', events = [], path: pathname = '/', protocol = 'http:', hostname = '127.0.0.1', health = true, key = 'a'.repeat(64), store: saved = {} } = {}) {
+  const doc = { activeElement: null, hidden: false, title: '', on: {}, motion: motion ? [] : null };
   doc.lost = (el, self) => { const a = doc.activeElement; if (a && (self || a !== el) && el.contains(a)) doc.activeElement = null; };
   const root = new El('#root', doc);
   parse(fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'), root);
@@ -136,7 +144,7 @@ function openPage({ api = null, phone = false, search = '', events = [], path: p
   const $ = id => { if (byId[id] && root.contains(byId[id])) return byId[id]; return (byId[id] = root.querySelector('#' + id)); };
   Object.assign(doc, {
     getElementById: $, createTextNode(s) { const e = new El('#text', doc); e.nodes.push(String(s)); return e; }, createElement: tag => new El(tag, doc), querySelector: s => root.querySelector(s), querySelectorAll: s => root.querySelectorAll(s),
-    addEventListener(type, fn) { (doc.on[type] = doc.on[type] || []).push(fn); }, hasFocus: () => true,
+    addEventListener(type, fn) { (doc.on[type] = doc.on[type] || []).push(fn); }, removeEventListener(type, fn) { doc.on[type] = (doc.on[type] || []).filter(f => f !== fn); }, hasFocus: () => true,
     body: root.querySelector('body'), documentElement: root.querySelector('html')
   });
   const store = Object.assign(key ? { 'cockpit-key': key } : {}, saved);
@@ -152,12 +160,23 @@ function openPage({ api = null, phone = false, search = '', events = [], path: p
     init(extra) { this.emit('init', Object.assign({ events, opts: {} }, extra)); }
     close() { this.readyState = 2; }
   }
+  // A browser's history: entries of {url, state}; go() moves at once, where a browser takes a moment.
+  const at = { pathname, search, hash: '' }, entries = [{ url: pathname + search, state: null }];
+  let entry = 0;
+  const address = url => { const m = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(url); Object.assign(ctx.location, { pathname: m[1], search: m[2] || '', hash: m[3] || '' }); };
+  const history = {
+    get state() { return entries[entry].state; }, get length() { return entries.length; },
+    replaceState(state, _, url) { entries[entry] = { url, state }; address(url); },
+    pushState(state, _, url) { entries.splice(++entry, Infinity, { url, state }); address(url); },
+    go(by) { if (!by || !entries[entry + by]) return; entry += by; address(entries[entry].url); (winOn.popstate || []).forEach(fn => fn({ state: entries[entry].state })); },
+    back() { this.go(-1); }, forward() { this.go(1); }
+  };
   const answers = { '/api/health': { app: 'mission-cockpit' }, '/api/sessions': [] };
   const ctx = {
     document: doc,
-    location: { protocol, hostname, pathname, search, hash: '' },
-    localStorage: storage, sessionStorage: storage, history: { replaceState() {} }, navigator: {},
-    matchMedia: q => ({ matches: /reduced-motion/.test(q) || (phone && /max-width:720px/.test(q)), addEventListener() {} }),
+    location: { protocol, hostname, ...at },
+    localStorage: storage, sessionStorage: storage, history, navigator: {},
+    matchMedia: q => ({ matches: (!motion && /reduced-motion/.test(q)) || (phone && /max-width:(720|1049)px/.test(q)), addEventListener() {} }),
     fetch: (url, o = {}) => {
       if (!health) return failed;
       const at = url.split('?')[0], known = at in answers;

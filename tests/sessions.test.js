@@ -44,6 +44,17 @@ test('question and plan text in a log saved by an older version is dropped on re
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a long log is thinned, but keeps every question and plan the user answered', () => {
+  const S = store();
+  S.handle({ sid: 'l', kind: 'tool', name: 'AskUserQuestion', t: B });
+  S.handle({ sid: 'l', kind: 'tool', name: 'ExitPlanMode', t: B + 1 });
+  const s = S.get('l');
+  for (let i = s.events.length; i < 20000; i++) s.events.push({ kind: 'tool', name: 'Bash', t: B + i });
+  S.handle({ sid: 'l', kind: 'tool', name: 'Bash', t: B + 20001 });
+  assert.equal(s.events.length, 15001);
+  assert.equal(Core.replay(s.events, {}).answers.length, 2);
+});
+
 test('which app a session runs in survives intake and the saved log', () => {
   const S = store();
   S.handle({ sid: 'c', kind: 'session_start', app: 'codex', t: B });
@@ -167,4 +178,16 @@ test('a failed rename keeps the old file and saves again on the next event', asy
   const R = Sessions.create({ cfg, Core, History });
   await new Promise(r => R.loadAll(r));
   assert.equal(R.size(), 1);
+});
+
+test('list() entries carry view, built with the open card', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-view-'));
+  const cfg = { sessionsDir: dir, sessionFile: id => path.join(dir, id + '.json'), coreOpts: {}, retentionDays: 14, history: false };
+  const S = Sessions.create({ cfg, Core, History, cardOf: sid => sid === 'a' ? { tool: 'ExitPlanMode', agent: null, t: B } : null });
+  S.handle({ sid: 'a', kind: 'prompt', text: 'Plan it', t: B });
+  S.handle({ sid: 'b', kind: 'prompt', text: 'Old', t: B });
+  const by = Object.fromEntries(S.list().map(e => [e.id, e.view]));
+  assert.equal(by.a.state, 'plan');
+  assert.equal(by.b.state, 'turn');
+  S.flush();
 });

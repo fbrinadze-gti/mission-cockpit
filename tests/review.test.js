@@ -152,10 +152,10 @@ const CORNER = 'Mission Cockpit \u00b7 github.com/fbrinadze-gti/mission-cockpit'
 test('the recap picture says the title, the numbers that are not null and the repo address, nothing else', () => {
   const said = [];
   const ctx = { measureText: s => ({ width: s.length * 30 }), fillRect() {}, strokeRect() {}, fillText: s => said.push(s) };
-  R.draw(ctx, { title: 'Mission 1', tasks: 7, agents: 1, minutes: 42, accuracy: null, cost: 9, project: 'secret' }, 'Passkeys' + RLO);
-  assert.deepEqual(said, ['PasskeysU+202E', '7', 'Tasks', '1', 'Agent', '42', 'Minutes', CORNER]);
+  R.draw(ctx, { title: 'Mission 1', tasks: 7, agents: 1, ms: 190 * 60e3, accuracy: null, cost: 9, project: 'secret' }, 'Passkeys' + RLO);
+  assert.deepEqual(said, ['PasskeysU+202E', '7', 'Tasks', '1', 'Agent', '3 h 10 min', 'Time taken', CORNER]);
   said.length = 0;
-  R.draw(ctx, { title: 'T', tasks: 0, agents: 0, minutes: 0, accuracy: 91 }, 'long word '.repeat(40));
+  R.draw(ctx, { title: 'T', tasks: 0, agents: 0, ms: 0, accuracy: 91 }, 'long word '.repeat(40));
   assert.equal(said.filter(s => /long|word/.test(s)).length, 2, 'two title lines');
   assert.match(said[1], /\u2026$/);
   assert.ok(said.includes('91%') && said.includes('Estimate accuracy'));
@@ -265,8 +265,8 @@ test('paths in the comment list are isolated, and the recap title box holds no h
 
 test('the recap uses the singular for 1 and leaves out agents when there are none', () => {
   const labels = d => R.recapParts(d).stats.map(s => s.label);
-  assert.deepEqual(labels({ tasks: 1, agents: 1, minutes: 1 }), ['Task', 'Agent', 'Minute']);
-  assert.deepEqual(labels({ tasks: 2, agents: 0, minutes: 0 }), ['Tasks', 'Minutes']);
+  assert.deepEqual(labels({ tasks: 1, agents: 1, ms: 60e3 }), ['Task', 'Agent', 'Time taken']);
+  assert.deepEqual(labels({ tasks: 2, agents: 0, ms: 0 }), ['Tasks', 'Time taken']);
 });
 
 test('the view tells the browser its theme, so scrollbars match', () => {

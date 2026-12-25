@@ -47,7 +47,21 @@ const SEND_ROUTE = /^\/api\/(reply|note|replies|s\/[^/]+\/(plans|changes))(\/|$)
 const WEB = path.join(__dirname, '..', 'web');
 fs.mkdirSync(cfg.sessionsDir, { recursive: true });
 
-const store = Sessions.create({ cfg, Core, History });
+// The open card a session's state is about: the one of whoever it is waiting on, else any.
+function cardOf(sid, st) {
+  const open = replies.pending().filter(c => c.sid === sid);
+  return open.find(c => st.waiting && c.agent === st.waiting.agent) || open[0] || null;
+}
+// A question closed in the terminal with Esc posts no event: only the hook beside it goes away, and its card with it. So
+// each card's own wait is over once the card is gone, unless the page handed the question to the terminal.
+// ponytail: only in memory. After a restart the log has the question open again until its asker does something or the turn
+// ends; the list stops counting it after 2 hours. An event of its own would survive a restart.
+const waits = new Map(); // open card -> the session's wait it announced
+function closeWaits() {
+  const open = new Set(replies.pending());
+  for (const [card, w] of waits) if (!open.has(card)) { waits.delete(card); Core.dropWait(getSession(card.sid).state, Date.now(), w); }
+}
+const store = Sessions.create({ cfg, Core, History, cardOf });
 const hangarClients = new Set();
 let lastActivity = Date.now();
 const findSession = store.find, getSession = store.get, sessionInfo = store.info, listSessions = store.list;
@@ -57,7 +71,7 @@ store.onChange((s, ev) => { for (const c of s.clients) send(c, 'ev', ev); });
 process.on('exit', () => store.flush());
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(0));
 // Pairing codes, open cards and notes. Pages are told only that something changed; they fetch /api/replies.
-const replies = Replies.create({ onChange: () => broadcast('replies', {}) });
+const replies = Replies.create({ onChange: () => { closeWaits(); broadcast('replies', {}); broadcastHangar(); } });
 
 function openBrowser(url) {
   if (cfg.noBrowser) return false;
@@ -106,11 +120,34 @@ function broadcast(type, data) {
 }
 const broadcastTeam = st => broadcast('team', st);
 
-function broadcastHangar() {
-  if (!hangarClients.size) return;
-  const list = listSessions();
-  for (const c of hangarClients) send(c, 'sessions', list);
+// c.list is the list a page was last sent, so an unchanged one isn't sent again.
+function sendList(c, data) {
+  c.list = data;
+  c.write(`event: sessions\ndata: ${data}\n\n`);
 }
+function broadcastHangar() {
+  streamList();
+  if (!hangarClients.size) return;
+  const data = JSON.stringify(listSessions());
+  for (const c of hangarClients) if (!c.writableNeedDrain) sendList(c, data);
+}
+// Session pages get the list too: only when it changed, and at most once a second. A page that is not reading gets
+// none until it does: the next one here is the whole list again.
+const LIST_MS = 1000;
+let listTimer = null, listAt = 0;
+function streamList() {
+  if (listTimer) return;
+  listTimer = setTimeout(() => {
+    listTimer = null;
+    const pages = [...hangarClients, ...[...store.values()].flatMap(s => [...s.clients])];
+    if (!pages.length) return;
+    listAt = Date.now();
+    const data = JSON.stringify(listSessions());
+    for (const c of pages) if (c.list !== data && !c.writableNeedDrain) sendList(c, data);
+  }, Math.max(0, listAt + LIST_MS - Date.now()));
+}
+// "Stuck" and "your turn" come from time passing, with no event to say so.
+setInterval(streamList, Math.max(100, Number(process.env.COCKPIT_CHECK_MS) || 30e3)).unref(); // the variable is for tests
 
 function handleEvent(raw) {
   const prev = raw && typeof raw.sid === 'string' && store.find(raw.sid);
@@ -164,14 +201,14 @@ function intake(raw) {
   // The notification for an open card that the session already shows as waiting. Anything else is recorded: a second entry is
   // harmless, a lost one is not.
   if (raw && raw.kind === 'waiting') {
-    const card = replies.pending().find(c => c.sid === raw.sid && names(raw.text, c.tool)), w = card && getSession(card.sid).state.waiting;
-    if (w && w.text === ASK_TEXT[card.tool]) return { ok: true };
+    const card = replies.pending().find(c => c.sid === raw.sid && names(raw.text, c.tool));
+    if (card && Core.openWaits(getSession(card.sid).state).some(w => w.text === ASK_TEXT[card.tool])) return { ok: true };
   }
   const hash = raw && raw.planHash;
   if (raw) delete raw.planHash; // not for the log
   const res = handleEvent(raw);
   // The turn is over: a plan nobody approved was turned down. An event from before it was shown says nothing about it.
-  if (res.ok && ['prompt', 'stop', 'session_end'].includes(raw.kind)) {
+  if (res.ok && ['prompt', 'stop', 'interrupt', 'session_end'].includes(raw.kind) && !(raw.kind === 'interrupt' && raw.agent)) {
     for (const [k, o] of openPlans) if (o.sid === raw.sid && !(raw.t < o.t)) openPlans.delete(k);
   }
   // ExitPlanMode succeeds only once the user approves. If the page did that, the plan is already decided. Any other
@@ -188,9 +225,12 @@ async function askRoute(req, res) {
   const b = JSON.parse(await readBody(req));
   const { id, card, done } = replies.ask(b);
   res.on('close', () => replies.reply(id, { kind: 'released' })); // the hook is gone; does nothing once answered
-  const agent = b.agent || null, w = getSession(b.sid).state.waiting;
+  const agent = b.agent || null;
   // Skipped only when this prompt's own notification got here a moment before.
-  if (id && !(w && (w.agent || null) === agent && names(w.text, b.tool) && Date.now() - w.t < 5000)) handleEvent({ kind: 'waiting', sid: b.sid, agent, text: ASK_TEXT[b.tool], t: Date.now() });
+  const early = id && Core.openWaits(getSession(b.sid).state).find(w => (w.agent || null) === agent && names(w.text, b.tool) && Date.now() - w.t < 5000);
+  if (id && !early) handleEvent({ kind: 'waiting', sid: b.sid, agent, text: ASK_TEXT[b.tool], t: Date.now() });
+  const wait = early || (id && getSession(b.sid).state.waiting);
+  if (wait) waits.set(card, wait);
   if (id && card.tool === 'ExitPlanMode') showPlan(card);
   return json(res, 200, await done);
 }
@@ -217,9 +257,13 @@ async function sendRoute(req, res, p) {
     // Whether a note can reach each open session: false until its first notes waiter (claude -p never has one).
     canNote: Object.fromEntries([...store.values()].filter(s => live(s.id)).map(s => [s.id, replies.canNote(s.id)])) });
   if (at === 'POST /api/reply') {
-    const b = JSON.parse(await readBody(req)), card = replies.pending().find(c => c.id === b.id), result = replies.reply(b.id, b.reply);
-    const decision = { approve: 'approved', sendback: 'sentback' }[b.reply && b.reply.kind];
+    const b = JSON.parse(await readBody(req)), card = replies.pending().find(c => c.id === b.id);
+    const decision = { approve: 'approved', sendback: 'sentback' }[b.reply && b.reply.kind], wait = waits.get(card);
+    // "Answer in the terminal": still open there. A plan sent back: its own event ends the wait, as a replay will.
+    if (decision === 'sentback' || (b.reply && b.reply.kind === 'released')) waits.delete(card);
+    const result = replies.reply(b.id, b.reply);
     if (result === 'ok' && decision) decidePlan(card.sid, card.agent, card.version, decision);
+    if (wait && decision === 'sentback') { waits.set(card, wait); closeWaits(); } // refused, or no event was recorded
     return json(res, REPLY_STATUS[result], { ok: result === 'ok', result });
   }
   if (at === 'POST /api/note') {
@@ -306,8 +350,8 @@ const PAGE_HEADERS = { 'content-security-policy': "default-src 'self'; script-sr
 const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port, cfg.remoteHost);
 // Scripts the page loads, served by basename from this fixed list so nothing else reaches the disk (v1.7.0).
 const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8'], ['plan.js', 'text/javascript; charset=utf-8'],
-  ['reply.js', 'text/javascript; charset=utf-8'], ['reply.css', 'text/css; charset=utf-8'],
-  ['demo.js', 'text/javascript; charset=utf-8'], ['review.js', 'text/javascript; charset=utf-8'], ['review.css', 'text/css; charset=utf-8']]);
+  ['sessions.js', 'text/javascript; charset=utf-8'], ['reply.js', 'text/javascript; charset=utf-8'], ['reply.css', 'text/css; charset=utf-8'],
+  ['demo.js', 'text/javascript; charset=utf-8'], ['motion.js', 'text/javascript; charset=utf-8'], ['review.js', 'text/javascript; charset=utf-8'], ['review.css', 'text/css; charset=utf-8'], ['share.js', 'text/javascript; charset=utf-8']]);
 
 const server = http.createServer(async (req, res) => {
   // DNS rebinding guard: a hostile site whose domain now resolves to 127.0.0.1 is same-origin
@@ -366,7 +410,7 @@ const server = http.createServer(async (req, res) => {
       return view ? json(res, 200, Object.assign({ id: s.id }, view)) : json(res, 404, { ok: false });
     }
     if (p === '/api/stream') {
-      sse(res); hangarClients.add(res); send(res, 'sessions', listSessions()); send(res, 'team', teamStatus());
+      sse(res); hangarClients.add(res); sendList(res, JSON.stringify(listSessions())); send(res, 'team', teamStatus());
       res.on('close', () => hangarClients.delete(res));
       return;
     }
@@ -376,6 +420,7 @@ const server = http.createServer(async (req, res) => {
       sse(res);
       send(res, 'init', { id: s.id, events: s.events, summaryFooter: cfg.summaryFooter, open: cfg.open, opts: cfg.coreOpts, team: teamStatus() });
       s.clients.add(res);
+      sendList(res, JSON.stringify(listSessions()));
       lastActivity = Date.now();
       broadcastHangar();
       res.on('close', () => { s.clients.delete(res); store.dropEmpty(s); broadcastHangar(); });

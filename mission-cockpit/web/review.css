@@ -1,13 +1,13 @@
 /* Changes by task and the recap dialog (v1.13.0). Colours are the page's variables, so both themes work. */
-.rv{color:var(--ink);background:var(--bg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:0;padding:8px 24px 24px;min-width:0;color-scheme:dark}
+.rv{color:var(--ink);background:var(--bg);line-height:20px;padding:8px 24px 24px;min-width:0;color-scheme:dark}
 [data-theme=light] .rv{color-scheme:light}
 .rv *{box-sizing:border-box;min-width:0}
 .rv h3{margin:0;padding:14px 0 6px;font-size:16px;color:var(--hi);overflow-wrap:anywhere}
-.rv-task{border-top:1px solid var(--line2);padding-bottom:12px}
-.rv button{font:inherit;color:inherit;cursor:pointer;border-radius:6px}
-.rv :focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+.rv-task{padding-bottom:12px}
+.rv button{font:inherit;color:inherit;cursor:pointer;border-radius:10px}
+.rv :focus-visible{outline:3px solid var(--cyan);outline-offset:-3px}
 .rv-reason{margin:8px 0;color:var(--dim)}
-.rv-file{margin:4px 0;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.rv-file{margin:6px 0;border-radius:var(--r-group);overflow:hidden;background:var(--panel)}
 .rv .rv-head{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;width:100%;min-height:44px;padding:6px 12px;background:transparent;border:0;text-align:left}
 .rv-head:before{content:"";flex:none;width:7px;height:7px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(-45deg)}
 .rv-head[aria-expanded=true]:before{transform:rotate(45deg)}
@@ -30,23 +30,23 @@
 @media (pointer:coarse){.rv .rv-line{min-height:44px}}
 .rv-num{flex:none;width:5ch;text-align:right;color:var(--dim)} .rv-sign{flex:none;width:1ch;white-space:pre}
 .rv-code{white-space:pre;tab-size:4}
-.rv-hidden{user-select:all;border:1px solid var(--amber);color:var(--amber);border-radius:3px;padding:0 3px;font-size:11px}
+.rv-hidden{user-select:all;border:1px solid var(--amber);color:var(--amber);border-radius:3px;padding:0 3px;font-size:12px}
 /* findings and the editor stay in view while the code beside them scrolls */
-.rv-finding,.rv-editor{max-width:720px;margin:4px 12px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere;white-space:normal}
+.rv-finding,.rv-editor{max-width:720px;margin:4px 12px;font-family:var(--sans);overflow-wrap:anywhere;white-space:normal}
 .rv-diff .rv-finding,.rv-diff .rv-editor{position:sticky;left:12px;width:calc(100cqw - 24px)}
 .rv-finding{border:1px solid;border-left-width:4px;border-radius:4px;padding:4px 10px;background:var(--panel2);color:var(--ink)}
 .rv .rv-finding.bad,.rv .rv-finding.warn{color:var(--ink)} .rv-finding.bad strong{color:var(--red)} .rv-finding.warn strong{color:var(--amber)}
 .rv label{display:block;font-size:14px;color:var(--dim);overflow-wrap:anywhere}
-.rv textarea,.rv input{display:block;width:100%;margin-top:4px;padding:8px 10px;min-height:44px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line2);border-radius:6px}
+.rv textarea,.rv input{display:block;width:100%;margin-top:4px;padding:8px 10px;min-height:44px;font:inherit;color:var(--ink);background:var(--panel2);border:0;border-radius:10px}
 .rv-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
-.rv .rv-btn{min-height:44px;min-width:44px;padding:8px 16px;background:transparent;border:1px solid var(--line2)}
-.rv .rv-btn:hover{border-color:var(--ink)}
-.rv .rv-go{background:var(--cyan);border-color:var(--cyan);color:var(--onaccent);font-weight:600}
-.rv .rv-btn:disabled{opacity:.45;cursor:default}
+.rv .rv-btn{min-height:44px;min-width:44px;padding:0 14px;background:transparent;border:0;color:var(--cyan)}
+@media (hover:hover){.rv .rv-btn:not(.rv-go):hover{background:var(--hover)}}
+.rv .rv-go{padding:0 20px;background:var(--act);color:var(--onact);font-weight:600}
+.rv .rv-btn:disabled{background:var(--fill);color:var(--dim);cursor:default}
 .rv-left{font-size:14px;color:var(--dim)}
 .rv-note ul{list-style:none;margin:8px 0 0;padding:0}
 .rv-note li{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:4px 0}
 .rv-note li span{white-space:pre-wrap;overflow-wrap:anywhere}
-.rv.rv-dialog{width:min(480px,calc(100vw - 24px));padding:20px;background:var(--panel);border:1px solid var(--line2);border-radius:8px}
+.rv.rv-dialog{width:min(480px,calc(100vw - 24px));padding:20px;background:var(--panel);border:0;border-radius:24px;box-shadow:var(--float)}
 .rv-dialog::backdrop{background:var(--shadow)}
 @media (max-width:600px){.rv{padding:8px 10px 16px}}

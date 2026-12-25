@@ -13,41 +13,11 @@
   var MAX_REPLY = 4000, MAX_NOTE = 2000, MAX_QUOTE = 300; // the first two are the server's limits (replies.js)
 
   // ---- pure ----
-  // How many unfinished tasks wait, directly or not, on this one.
-  function heldUp(st, key) {
-    var seen = Object.create(null), n = 0, todo = [key], tk;
-    seen[key] = 1;
-    while ((tk = st && st.tasks && st.tasks[todo.pop()])) {
-      (tk.blocks || []).forEach(function (k) {
-        var b = st.tasks[k];
-        if (seen[k] || !b || b.deleted || b.status === 'completed') return;
-        seen[k] = 1; n++; todo.push(k);
-      });
-    }
-    return n;
-  }
-  // The task the asking agent is on: its newest one in progress, or an agent's only task. null when unknown.
-  function taskOf(card, st) {
-    if (!card || !st || !st.tasks) return null;
-    var who = card.agent ? st.realIds[card.agent] : 'main', ag = st.agents[who], best = null;
-    if (!who) return null;
-    st.order.forEach(function (k) {
-      var tk = st.tasks[k], on = st.agents[tk.agentKey];
-      if (tk.deleted || tk.status !== 'in_progress' || (on && on.status === 'running' ? on.key : 'main') !== who) return;
-      if (!best || tk.started >= best.started) best = tk;
-    });
-    return best ? best.key : ag && ag.tasks.length === 1 ? ag.tasks[0] : null;
-  }
+  var heldUp = Core.heldUp, taskOf = Core.taskOf, asks = Core.asks;
   // The card holding up most tasks first, then the oldest.
   function rank(cards, states) {
     return cards.map(function (c) { var st = (states || {})[c.sid]; return { c: c, n: heldUp(st, taskOf(c, st)) }; })
       .sort(function (a, b) { return b.n - a.n || a.c.t - b.c.t; }).map(function (x) { return x.c; });
-  }
-  // What a state's "waiting on you" is about, when it is something this page could answer. A permission never is.
-  function asks(st) {
-    var text = st && st.waiting && st.waiting.text || '';
-    if (text === 'Claude asked you a question' || /permission to use AskUserQuestion\b/.test(text)) return 'question';
-    return text === 'Claude wants you to review a plan' || /permission to use ExitPlanMode\b/.test(text) ? 'plan' : null;
   }
   // sel: one {options: [index], other: bool, text} per question. Text counts only while "Something else" is picked.
   function toPicks(sel) {
@@ -110,13 +80,15 @@
   var NOTE_WORD = { queued: 'Queued', sent: 'Sent', picked: 'Picked up' };
   var SEND_KEY = 'cockpit-send', CODE_MS = 2 * 60e3, SAY_MS = 10e3, RETRY_MS = 5e3;
   var ARM_MS = 1000; // longer than any double click or double tap
+  var askedFor = null; // the session showFor() brought forward: in its sheet another one is named
   var O = null, box, where, holder, nav, count, status, pairUi;
   var paired = null;          // null until the first /api/replies answer
   var live = { cards: [], notes: {} };
   var views = Object.create(null), settled = Object.create(null); // by card id; settled: answered here
   var noteViews = Object.create(null);
   var cur = null, place = null, asking = null, waitingN = 0; // the shown card, the task the box sits under, the locked prompt it is for, how many cards wait
-  var armAt = 0;              // clicks before this were aimed at something that is gone
+  var seenAt = '', armAt = 0;              // clicks before this were aimed at something that is gone
+  var pressed = Infinity, pressTimer = 0, away = false; // when the press now under way began; the window has lost the focus
   var pair = null, demoOn = false, seq = 0, lostNote = false, retryAt = 0, sayUntil = 0, uid = 0, memKey = null;
 
   function h(tag, cls, kids) {
@@ -129,15 +101,50 @@
     else (kids || []).forEach(function (k) { if (k) el.appendChild(k); });
     return el;
   }
-  // A click acts only on what the user was looking at: not in the first second after the controls under the
-  // pointer changed, nor as the second half of a double click. free: harmless, so it always acts.
+  // A button acts only on what the user was looking at: not in the first second after the controls under the pointer
+  // changed, when it looks and says so, nor as the second half of a double click. free: harmless, so it always acts;
+  // 'once' is harmless too, but for a double click.
   function now() { return performance.now(); } // not the clock on the wall: that one can be set back
-  function arm() { armAt = now() + ARM_MS; }
+  function arm() { armAt = now() + ARM_MS; showArmed(true); setTimeout(function () { if (now() >= armAt) showArmed(false); }, ARM_MS + 20); }
+  // The one place that knows of every way the card on screen can come under a pointer: it asks where its buttons are,
+  // on every frame and before every click. Another place than before, or in sight again, and they wait. By offsets, so
+  // scrolling and movement do not count; what the user types or picks here may move them (see init).
+  function spot() {
+    var v = views[cur], el = v && (v.closed ? v.after : v.main), x = 0, y = 0;
+    if (!el || el.offsetParent === null) return '';
+    for (; el; el = el.offsetParent) { x += el.offsetLeft || 0; y += el.offsetTop || 0; }
+    return x + ' ' + y;
+  }
+  function watch() { var at = spot(); if (at !== seenAt) { seenAt = at; if (at) arm(); } }
+  // What counts is when the finger or key went down, not when it came up. A click without a press, from a screen reader
+  // or a script, counts from the click itself, so a press must not be remembered once it is over.
+  function press() { clearTimeout(pressTimer); pressed = now(); }
+  function released(ms) { clearTimeout(pressTimer); pressTimer = setTimeout(function () { pressed = Infinity; }, ms); }
+  function watchPresses() {
+    function on(type, fn) { document.addEventListener(type, fn, true); }
+    function clicks(e) { return e.key === 'Enter' || e.key === ' '; }
+    on('pointerdown', function (e) { if (!e.button && e.isPrimary !== false) press(); });
+    on('pointerup', function () { released(500); }); // on a touch screen the click comes a moment later
+    on('pointercancel', function () { released(0); });
+    // Held down: Space clicks when let go, so its first press stands; Enter clicks each time, and those are nobody's.
+    on('keydown', function (e) { if (clicks(e)) { if (!e.repeat) press(); else if (pressed === Infinity) pressed = 0; } });
+    on('keyup', function (e) { if (clicks(e)) released(0); });
+    // A click elsewhere may take away what lay over the card. Notes are cards too.
+    on('click', function (e) { released(0); if (!(e.target.closest && e.target.closest('.rp'))) arm(); });
+    window.addEventListener('blur', function () { away = true; released(0); });
+    window.addEventListener('focus', function () { if (away) arm(); away = false; }); // the click that brings it to the front
+    away = !document.hasFocus();
+  }
+  function showArmed(on) {
+    box.className = on ? 'rp rp-wait' : 'rp';
+    each(views, function (v) { if (on) v.main.setAttribute('aria-disabled', 'true'); else v.main.removeAttribute('aria-disabled'); });
+  }
   function button(text, cls, fn, free) {
     var b = h('button', 'rp-btn' + (cls ? ' ' + cls : ''), text);
     b.type = 'button';
     b.addEventListener('click', function (e) {
-      if (!free && (e.detail > 1 || now() < armAt)) return;
+      if (free !== true && e.detail > 1) return;
+      if (!free) { watch(); if (Math.min(now(), pressed) < armAt) return; }
       if (sayUntil === Infinity) status.textContent = ''; // "Not sent" lasts until the next action
       fn();
     });
@@ -197,17 +204,19 @@
   function each(map, fn) { Object.keys(map).forEach(function (k) { fn(map[k]); }); }
   function ordered() {
     var cards = [], states = {};
-    each(views, function (v) { cards.push(v.card); states[v.card.sid] = stateFor(v.card.sid); });
+    each(views, function (v) { if (!here(v)) return; cards.push(v.card); states[v.card.sid] = stateFor(v.card.sid); });
     return rank(cards, states).map(function (c) { return c.id; });
   }
   function askKey(c) { return JSON.stringify([c.sid, c.agent, c.tool, c.questions, c.plan]); }
+  // Whether a card belongs on the page now: its session is open, or all are. Others wait, with what was typed in them.
+  function here(v) { var sid = O.sid(); return v.demo ? demoOn : !demoOn && (sid == null || v.card.sid === sid); }
   function drop(v) { v.root.remove(); delete views[v.card.id]; }
   // Over: sent, or nobody can answer it any more. It stays, without its actions, until the user moves on.
   // v.done: nothing typed in it is left to lose.
   function setClosed(v, text) {
     var had = focusIn(v.actions);
     setText(v.more, '');
-    v.closed = !!text; v.closedAt = now();
+    v.fail = ''; v.closed = !!text; v.closedAt = now();
     setText(v.badge, text || '');
     setHidden(v.badge, !text); setHidden(v.actions, !!text); setHidden(v.after, !text);
     v.inputs.forEach(function (i) { if (i.type === 'radio' || i.type === 'checkbox') i.disabled = !!text; else i.readOnly = !!text; });
@@ -216,18 +225,20 @@
     say(text || 'Claude is asking this again', true);
   }
   function keeps(v) { return v.dirty() && !v.done; }
+  // Not to be dropped while its session is away: something typed, on its way, or a failure nobody has read yet.
+  function waits(v) { return keeps(v) || v.busy || !!v.fail; }
   function waitingAfter(v) { return ordered().filter(function (id) { return id !== v.card.id && !views[id].closed; })[0]; }
 
   // Bring the page in line with what the server last said. Cheap when nothing changed: it runs every second.
   function sync() {
     var sid = O.sid(), open = Object.create(null);
-    if (paired) live.cards.forEach(function (c) {
+    if (paired) live.cards.forEach(function (c) { if (!settled[c.id]) open[c.id] = 1; });
+    if (paired && !demoOn) live.cards.forEach(function (c) {
       if ((sid && c.sid !== sid) || settled[c.id]) return;
-      open[c.id] = 1;
       if (views[c.id]) return;
       // After a server restart the same question comes back under a new id: carry the draft over.
       var old = null;
-      each(views, function (v) { if (v.closed && !v.done && askKey(v.card) === askKey(c)) old = v; });
+      each(views, function (v) { if ((v.closed || !open[v.card.id]) && !v.busy && !v.done && askKey(v.card) === askKey(c)) old = v; });
       if (!old) { views[c.id] = card(c); return; }
       delete views[old.card.id];
       if (cur === old.card.id) cur = c.id;
@@ -235,7 +246,7 @@
       setClosed(old, '');
     });
     if (paired !== null) each(views, function (v) {
-      if (v.demo || v.closed || v.busy || open[v.card.id]) return;
+      if (v.demo || v.closed || v.busy || open[v.card.id] || !here(v)) return;
       if (!paired) { if (!v.dirty() && !focusIn(v.root)) drop(v); } // a kept one waits, with its text, for a new key
       else if (v.card.id === cur || v.dirty()) setClosed(v, v.tried ? MAYBE : GONE);
       else drop(v);
@@ -244,8 +255,10 @@
     each(noteViews, noteStates);
   }
 
-  function show() {
+  function show() { draw(); watch(); }
+  function draw() { // the card on screen and what stands around it
     var v = views[cur];
+    if (v && !here(v)) v = null;
     // Over, left alone and nothing waiting: clear it. With another card waiting it stays, or that one would take its place unasked.
     if (v && v.closed && !keeps(v) && !focusIn(v.root) && !waitingAfter(v) && now() > v.closedAt + SAY_MS) { drop(v); v = null; }
     each(views, function (x) { if (x !== v && x.closed && !keeps(x)) drop(x); });
@@ -253,9 +266,15 @@
     // Otherwise the shown card changes only when the user moves on, whatever arrives.
     if (!v) { cur = ids[0] || null; v = views[cur]; if (v) arm(); }
     each(views, function (x) {
+      if (!here(x)) {
+        if (x.root.parentNode && x.scroll) x.top = x.scroll.scrollTop || x.top;
+        return x.root.remove();
+      }
       if (!x.root.parentNode) holder.appendChild(x.root);
       setHidden(x.root, x !== v);
     });
+    if (v && v.top) { v.scroll.scrollTop = v.top; if (v.scroll.scrollTop) v.top = 0; } // back where the reader left it, once it is drawn
+    if (v) headline(v);
     setHidden(nav, ids.length < 2);
     setText(count, (ids.indexOf(cur) + 1) + ' of ' + ids.length);
     if (ids.length > waitingN && ids.length > 1 && !v.closed && sayUntil !== Infinity) say(ids.length + ' waiting for you', true);
@@ -273,7 +292,8 @@
     if (status.textContent && now() > sayUntil && (!focusIn(status) || (!v && O.moveOn && O.moveOn()))) status.textContent = '';
     var ask = pairing(ids.length), rows = O.sid() != null || demoOn, sid = v ? v.card.sid : ask && ask.sid; // ALL SESSIONS has no task rows
     setText(where, sid != null && !rows ? 'Session: ' + sessionName(sid) : '');
-    if (!v && !ask) asking = null;
+    if (!v && !ask) { asking = null; if (O.empty) O.empty(); }
+    where.className = 'rp-where' + (v && askedFor != null && sid !== askedFor ? ' rp-other' : '');
     if (!v && !ask && box.parentNode) return;
     // It takes its row when it appears and stays there, even if Claude moves to another task.
     var about = v || ask && (asking = asking && asking.sid === ask.sid ? asking : ask), st = about && stateFor(sid);
@@ -284,15 +304,38 @@
     place = about && about.place || null;
     var slot = O.slotFor(place);
     if (!slot || box.parentNode === slot) return;
-    var top = v && v.scroll ? v.scroll.scrollTop : 0;
-    slot.appendChild(box);
-    if (top) v.scroll.scrollTop = top; // moving a node resets its scroll
+    carry(function () { slot.appendChild(box); });
+  }
+  // Moving a node resets its scroll: the card on screen gets its own back, now or when it is drawn again.
+  function carry(move) {
+    var v = views[cur], top = v && v.scroll ? v.scroll.scrollTop || v.top : 0;
+    move(); arm(); seenAt = spot();
+    if (!top) return;
+    v.scroll.scrollTop = top; v.top = v.scroll.scrollTop ? 0 : top;
+  }
+  // How long a card has waited, and how many tasks its answer lets go on.
+  function headline(v) {
+    var m = Math.floor((Date.now() - v.card.t) / 60e3), st = stateFor(v.card.sid), n = !st || v.closed ? 0 : st.view ? st.view.holds : heldUp(st, taskOf(v.card, st));
+    setText(v.kicker, (v.card.tool === 'ExitPlanMode' ? 'Plan' : 'Question') + (m < 1 ? '' : ', waiting ' + (m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + m % 60 + ' min')));
+    // One that scrolls (All sessions) takes the keyboard.
+    v.titles.forEach(function (t) { var on = t.scrollHeight > t.clientHeight + 1 && t.clientHeight > 0; if (on !== (t.tabIndex === 0)) t.tabIndex = on ? 0 : -1; });
+    setText(v.frees, n > 0 ? 'Your answer frees ' + n + (n === 1 ? ' task.' : ' tasks.') : '');
   }
   // A session's state, or its entry in the session list. The id tells two missions of one project apart.
   function sessionName(sid) {
     var st = stateFor(sid) || {}, m = st.meta || {}, mission = (st.missions || []).slice(-1)[0];
     var project = st.project || m.project || String(m.cwd || '').split(/[\\/]/).filter(Boolean).pop(), label = st.label || mission && mission.label || m.label;
     return [project, label && Core.trunc(label, 80)].filter(Boolean).join(', ') + ' (' + sid.slice(0, 8) + ')';
+  }
+  // page.js has opened another session, or all of them. What was typed and not sent waits for its own session to be back.
+  function moved() {
+    demoOn = false; cur = null; asking = null; waitingN = 0; lostNote = false; sayUntil = 0; status.textContent = '';
+    each(views, function (v) {
+      if (v.demo || (!here(v) && !waits(v) && !v.top && !(v.scroll && v.scroll.scrollTop))) return drop(v); // a plan half read keeps its place
+      v.placed = false; v.place = null;
+    });
+    arm(); sync();
+    each(views, function (v) { if (v.fail && here(v)) sayFailed(v.fail); });
   }
   function goTo(id) { cur = id; arm(); show(); }
   function step(by) {
@@ -303,36 +346,41 @@
   // ---- cards ----
   function submit(v, reply, done) {
     if (v.busy || v.closed) return;
-    if (v.demo) { drop(v); say(done); status.focus(); show(); v.demo(reply); return; }
+    if (v.demo) { drop(v); say(done); status.focus(); if (O.sent) O.sent(done); show(); v.demo(reply); return; }
     function busy(on) { v.busy = on; v.root.setAttribute('aria-busy', String(on)); }
-    busy(true); say('Sending');
+    function failed(text) { v.fail = text; if (here(v)) sayFailed(text); } // else said when its session is back
+    busy(true); v.fail = ''; say('Sending');
     sendCall('/api/reply', { id: v.card.id, reply: reply }).then(function (r) {
+      var up = cur === v.card.id; // still the card on screen: its sheet may close
       if (r.status === 200) {
         settled[v.card.id] = 1;
         v.done = reply.kind !== 'released';
-        if (keeps(v) || waitingAfter(v)) setClosed(v, done); // never another card's live buttons in its place
+        if (!here(v)) { if (!keeps(v)) drop(v); }
+        else if (keeps(v) || waitingAfter(v)) setClosed(v, done); // never another card's live buttons in its place
         else { var had = focusIn(v.root); drop(v); say(done); if (had) status.focus(); }
       } else if (r.status === 410) {
         settled[v.card.id] = 1;
-        setClosed(v, v.tried ? MAYBE : GONE);
+        if (here(v)) setClosed(v, v.tried ? MAYBE : GONE);
       } else if (r.status === 403) {
         unpair();
-        sayFailed('Not sent. Turn on answering again, then send. Your answer is still here.');
-      } else if (r.status === 400) sayFailed('Claude Code can\'t take this answer. Answer it in the terminal.');
-      else { v.tried = true; sayFailed('Not sent: the cockpit didn\'t answer. Your answer is still here. Try again.'); }
+        failed('Not sent. Turn on answering again, then send. Your answer is still here.');
+      } else if (r.status === 400) failed('Claude Code can\'t take this answer. Answer it in the terminal.');
+      else { v.tried = true; failed('Not sent: the cockpit didn\'t answer. Your answer is still here. Try again.'); }
+      if (r.status === 200 && up && O.sent) O.sent(done);
       sync(); // still busy, so a card that failed to send is kept
       busy(false);
       if (r.status === 200) refresh();
     });
   }
   function card(c, demo) {
-    var v = { card: c, demo: demo || null, busy: false, closed: false, tried: false, done: false, closedAt: 0, placed: false, place: null, inputs: [], dirty: null, scroll: null };
+    var v = { card: c, demo: demo || null, busy: false, closed: false, tried: false, fail: '', done: false, closedAt: 0, placed: false, place: null, inputs: [], titles: [], dirty: null, scroll: null, top: 0 };
     v.badge = h('p', 'rp-badge'); v.badge.hidden = true; v.badge.tabIndex = -1;
     v.dismiss = button('Dismiss', '', function () { drop(v); show(); });
     v.next = button('Next question', 'rp-main', function () { var id = waitingAfter(v); if (!keeps(v)) drop(v); goTo(id); });
     v.more = h('p');
     v.after = h('div', 'rp-actions', [v.next, v.more, v.dismiss]); v.after.hidden = true;
     v.actions = h('div', 'rp-actions');
+    v.kicker = h('p', 'rp-kicker'); v.frees = h('p', 'rp-frees');
     v.root = h('section', 'rp-card');
     (c.tool === 'ExitPlanMode' ? planCard : questionCard)(v);
     v.root.appendChild(v.actions);
@@ -343,6 +391,11 @@
     return button('Answer in the terminal', '', function () { submit(v, { kind: 'released' }, 'Answer this in the terminal'); });
   }
 
+  // Sets the session aside in the list; the card stays, and Claude hears nothing.
+  function later(v) {
+    return O.later && !v.demo ? button('Later', '', function () { O.later(v.card); say('Set aside until Claude asks something new'); }) : null;
+  }
+
   function questionCard(v) {
     var sel = v.card.questions.map(function () { return { options: [], other: false, text: '' }; });
     var hint = h('p', 'rp-hint'), send = button('Send answer', 'rp-main', function () {
@@ -350,14 +403,13 @@
     });
     function changed() { var p = problem(sel); send.disabled = !!p; setText(hint, p); }
     v.root.setAttribute('aria-label', 'Claude has a question');
-    v.root.appendChild(h('p', 'rp-kicker', 'Claude has a question'));
+    v.root.appendChild(v.kicker);
     v.root.appendChild(v.badge);
     v.card.questions.forEach(function (q, qi) {
-      var s = sel[qi], name = 'rp-' + ++uid, picks = [], opts = h('div', 'rp-opts');
+      var title = h('span', 'rp-title', q.question), s = sel[qi], name = 'rp-' + ++uid, picks = [], opts = h('div', 'rp-opts' + (q.options.length < 4 ? ' rp-side' : ''));
       function option(label, description, i) { // i: the option's index, or -1 for "Something else"
         var input = h('input'), id = 'rp-' + ++uid;
         input.type = q.multiSelect ? 'checkbox' : 'radio'; input.name = name; input.id = id;
-        input.addEventListener('click', function (e) { if (now() < armAt) e.preventDefault(); }); // as in button()
         input.addEventListener('change', read);
         picks.push({ input: input, i: i }); v.inputs.push(input);
         var l = h('label', 'rp-opt', [input, h('span', '', [h('span', 'rp-opt-label', label), description ? h('span', 'rp-opt-note', description) : null])]);
@@ -374,20 +426,21 @@
         if (o.preview) one = h('div', 'rp-optbox', [one, h('details', 'rp-more', [h('summary', '', 'Preview of ' + o.label), h('pre', '', o.preview)])]);
         opts.appendChild(one);
       });
-      opts.appendChild(option('Something else', 'Type your own answer below.', -1));
+      var own = option('Something else', '', -1);
       var f = field('Your own answer', true), other = picks[picks.length - 1].input;
-      f.input.placeholder = 'Your own answer';
+      f.input.placeholder = 'Type your own answer'; f.input.rows = 1;
       f.input.addEventListener('input', function () {
         s.text = f.input.value;
-        if (s.text.trim() && !other.checked) { other.checked = true; read(); } else changed();
+        if (!!s.text.trim() !== other.checked) { other.checked = !other.checked; read(); } else changed(); // emptied: no longer picked
       });
-      v.inputs.push(f.input);
+      v.inputs.push(f.input); v.titles.push(title);
       v.root.appendChild(h('fieldset', 'rp-q', [
-        h('legend', '', [q.header ? h('span', 'rp-head', q.header) : null, h('span', 'rp-title', q.question)]),
-        q.multiSelect ? h('p', 'rp-hint', 'Pick one or more.') : null, opts, f.label, f.input]));
+        h('legend', '', [q.header ? h('span', 'rp-head', q.header) : null, title]),
+        q.multiSelect ? h('p', 'rp-hint', 'Pick one or more.') : null, opts, h('div', 'rp-own', [own, f.label, f.input])]));
     });
-    v.dirty = function () { return sel.some(function (s) { return s.options.length || s.other || s.text; }); };
-    [send, inTerminal(v), hint].forEach(function (x) { v.actions.appendChild(x); });
+    v.dirty = function () { return sel.some(function (s) { return s.options.length || s.text.trim(); }); };
+    v.main = send;
+    [send, later(v), inTerminal(v), hint, v.frees].forEach(function (x) { if (x) v.actions.appendChild(x); });
     changed();
   }
 
@@ -455,11 +508,12 @@
     v.onSelect = function (s) {
       if (s.anchorNode && s.focusNode && [plan, changes].some(function (el) { return el.contains(s.anchorNode) && el.contains(s.focusNode); })) select(s.isCollapsed ? '' : quoteOf(selected(s)));
     };
+    v.main = approve;
     v.dirty = function () { return comments.length > 0; };
     v.root.className += ' rp-plancard';
     v.root.setAttribute('aria-label', 'Plan to review');
-    [h('div', 'rp-planhead', [title, toggle]), v.badge, v.scroll].forEach(function (x) { v.root.appendChild(x); });
-    [warn, approve, back, add, inTerminal(v), hint].forEach(function (x) { v.actions.appendChild(x); });
+    [v.kicker, h('div', 'rp-planhead', [title, toggle]), v.badge, v.scroll].forEach(function (x) { v.root.appendChild(x); });
+    [warn, approve, back, add, later(v), inTerminal(v), hint, v.frees].forEach(function (x) { if (x) v.actions.appendChild(x); });
     changed();
 
     // The card names its saved version; without that the newest one is this plan. Both
@@ -608,7 +662,7 @@
   // The same element comes back every time, so a draft survives a rebuilt row.
   function noteButton(taskKey) {
     var st = O && O.state(), sid = O && O.sid(), id = sid + '|' + taskKey, v = noteViews[id];
-    if (v && (v.busy || v.input.value.trim())) return v.root;
+    if (v && unsentNote(v)) return v.root;
     if (!paired || demoOn || !sid || !st || st.meta.status === 'ended') return null;
     var tk = taskKey == null ? null : st.tasks[taskKey];
     if (taskKey != null && !tk) return null;
@@ -642,7 +696,7 @@
         v.busy = false;
         if (r.status === 200) {
           v.unsure = null;
-          changed(); say('Note queued for Claude', true);
+          changed(); if (sid === O.sid()) say('Note queued for Claude', true);
           return refresh();
         }
         if (r.status === 0 && !v.unsure) v.unsure = v.trying;
@@ -653,7 +707,7 @@
           : r.status ? 'Not sent: ' + (r.body && r.body.error || 'the cockpit refused it') + '. Your note is still here.'
           : 'The cockpit didn\'t answer, so your note may have gone through. Send checks that before it tries again.';
         if (r.status === 403) { unpair(); lostNote = true; show(); } // offers pairing with no question open
-        setText(hint, why); sayFailed(why, true);
+        setText(hint, why); if (sid === O.sid()) sayFailed(why, true);
       });
     });
     f.input.addEventListener('input', changed);
@@ -665,7 +719,7 @@
       var state = O.state(), t = tk && state && state.tasks[taskKey];
       if (!f.input.value && t) { f.input.value = Core.recoveryPrompt(state, t, Date.now()) || ''; changed(); }
       f.input.focus();
-    });
+    }, 'once');
     open.setAttribute('aria-expanded', 'false');
     v = noteViews[id] = { root: h('div', 'rp rp-note', [open, form, list]), input: f.input, list: list, sid: sid, task: tk ? String(tk.id) : null, sig: '[]', off: false, changed: changed, busy: false, unsure: null, trying: null };
     changed(); noteStates(v);
@@ -686,7 +740,7 @@
     v.sig = sig; v.off = off; v.list.textContent = '';
     mine.forEach(function (n) {
       v.list.appendChild(h('li', '', [h('b', 'rp-' + n.state, NOTE_WORD[n.state]), off && n.state === 'queued' ? h('div', '', [h('span', '', n.text), h('p', 'rp-hint', NO_NOTES)]) : h('span', '', n.text)]));
-      if (n.state === 'picked' && before.some(function (o) { return o.id === n.id && o.state !== 'picked'; })) say('Claude picked up your note', true);
+      if (n.state === 'picked' && v.sid === O.sid() && before.some(function (o) { return o.id === n.id && o.state !== 'picked'; })) say('Claude picked up your note', true);
     });
   }
 
@@ -704,37 +758,66 @@
     where = h('p', 'rp-where'); holder = h('div');
     // Whatever comes and goes sits under the card, so nothing pushes its buttons from under the pointer.
     box = h('div', 'rp', [where, holder, status, nav, buildPair()]);
+    ['input', 'change'].forEach(function (type) { box.addEventListener(type, function () { seenAt = spot(); }); });
     document.addEventListener('selectionchange', function () {
       var v = views[cur];
       if (v && v.onSelect && !v.closed) v.onSelect(window.getSelection());
     });
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { arm(); tick(); } });
+    watchPresses();
     window.addEventListener('storage', function (e) { if (e.key === SEND_KEY) refresh(); }); // paired in another tab
     setInterval(tick, 1000);
     sync();
   }
   // Would leaving this page lose something the user picked or typed? page.js asks before it navigates by itself.
-  function hasDraft() {
+  // all: also what waits in sessions that are not open now. but: not what belongs to this one.
+  function hasDraft(all, but) {
     var any = false;
-    each(views, function (v) { any = any || keeps(v); });
-    each(noteViews, function (v) { any = any || v.busy || !!v.input.value.trim(); });
+    each(views, function (v) { any = any || (all || here(v)) && (but == null || v.card.sid !== but) && keeps(v); });
+    each(noteViews, function (v) { any = any || (all || v.sid === O.sid()) && unsentNote(v); });
     return any;
+  }
+  function unsentNote(v) { return v.busy || !!v.input.value.trim(); }
+  // Whether a task's note (null: the session's) has something in it that was not sent.
+  function noteDraft(taskKey) { var v = noteViews[O.sid() + '|' + taskKey]; return !!v && unsentNote(v); }
+  // The words of the questions that are open, by session, for the session list; '' for a plan. Only a paired page has them.
+  function questions() {
+    var out = Object.create(null);
+    if (paired) live.cards.forEach(function (c) { var q = c.questions && c.questions[0]; if (!settled[c.id] && !out[c.sid]) out[c.sid] = q ? q.question : ''; });
+    return out;
   }
   // The card on screen that can still be answered: who asks, with what, and its element. null when there is none.
   function showing() {
     var v = views[cur];
     return v && !v.closed ? { sid: v.card.sid, agent: v.card.agent, tool: v.card.tool, t: v.card.t, el: v.root } : null;
   }
+  // For a page that has the card out of sight: an answer that did not go out, or text left on a question that is over.
+  // { sid, text } or null.
+  function failed() {
+    var f = null;
+    each(views, function (v) {
+      var text = v.fail || (v.closed && keeps(v) ? v.badge.textContent.replace(/\.$/, '') + '. What you typed is still here.' : '');
+      if (!f && text && here(v)) f = { sid: v.card.sid, text: text };
+    });
+    return f;
+  }
+  // Brings a session's card forward, on All sessions. False when it has none here.
+  function showFor(sid) {
+    var ids = ordered().filter(function (i) { return views[i].card.sid === sid && (!views[i].closed || keeps(views[i])); });
+    var id = ids.filter(function (i) { return !views[i].closed; })[0] || ids[0]; // else one that is over, with text in it
+    if (id) { askedFor = sid; goTo(id); } else show();
+    return !!id;
+  }
   // Demo: a card that sends nothing; onAnswer(reply) gets the pick. A new one replaces the last, null removes it.
   // From then on this page neither asks the server for cards nor offers pairing. A plan card may carry `versions`.
   function demo(c, onAnswer) {
     demoOn = true; pair = null;
-    each(views, drop);
+    each(views, function (v) { if (v.demo || !waits(v)) drop(v); }); // what is not sent waits for the live page
     if (c) views[c.id] = card(c, onAnswer || function () {});
     show();
   }
 
-  return { init: init, refresh: refresh, noteButton: noteButton, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing,
+  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing, failed: failed, showFor: showFor, carry: carry, watch: watch,
     paired: function () { return paired; }, // true, false, or null until the server has said
     heldUp: heldUp, taskOf: taskOf, rank: rank, asks: asks, toPicks: toPicks, problem: problem,
     joinComments: joinComments, quoteOf: quoteOf, original: original, hunks: hunks, commands: commands, countdown: countdown };

@@ -7,363 +7,465 @@
 <link rel="icon" id="favicon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c1117'/%3E%3Crect x='4' y='7' width='12' height='5' rx='1.5' fill='%233ee08f'/%3E%3Cpath d='M16 9.5h2.5V17' stroke='%233ee08f' stroke-width='1.6' fill='none'/%3E%3Crect x='16' y='15' width='12' height='5' rx='1.5' fill='%23ffb347'/%3E%3Cpath d='M22.5 3v26' stroke='%234fd1ff' stroke-width='1.6' stroke-dasharray='2.2 1.6'/%3E%3Crect x='4' y='23' width='5' height='4' rx='1' fill='%234fd1ff'/%3E%3C/svg%3E">
 <meta name="claude:search" content="A dark mission-control dashboard for Claude Code sessions. It shows a live Gantt chart of tasks with dependency arrows, the sub-agents working on each task, KPI counters and a scrolling activity log. Opened without a local server it plays a simulated build session. Also known as a command-and-control screen, task timeline or agent monitor.">
 <style>
+/* The Desk (v1.14.0): the session list on the left, the open session on the right; below 1050 px one page at a time.
+   Colours: text is ink, dim, hi, tx, green, amber, red, cyan (links); need, work, stuck, good and quiet are for dots
+   and bars only, one per state. Amber means "needs you" and red means "stuck", and nothing else on this page. */
 :root{
-  --bg:#07090c; --panel:#0c1117; --panel2:#0f151d; --line:#1b2530; --line2:#26323f;
-  --ink:#d7e0ea; --dim:#7b8a99; --faint:#46525e;
-  --green:#3ee08f; --amber:#ffb347; --red:#ff5d5d; --cyan:#4fd1ff; --violet:#a78bfa;
-  --hi:#fff; --hdr1:#0d131a; --hdr2:#090d12; --onaccent:#03121a; --warnbg:#2a1d05; --tabon:#1a1408; --cyanbg:#071a22;
-  --okline:#2c6e4f; --amberline:#5a3e12; --tx:#b9c4cf; --dep:#d9a85b; --tipbg:#0b1016f2; --shadow:#000a;
-  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-  --mono:"JetBrains Mono","SF Mono","Cascadia Code","Fira Code",Consolas,ui-monospace,monospace;
+  --bg:#000000; --panel:#1c1c1e; --panel2:#2f2f33; --line:#38383a; --line2:#48484a;
+  --ink:#ffffff; --dim:#a1a1a8; --faint:#8e8e93;
+  --green:#4cd964; --amber:#ffb340; --red:#ff7369; --cyan:#5cabff; --violet:#a78bfa;
+  --hi:#ffffff; --warnbg:#2a1d05; --tx:#d1d1d6; --shadow:#000a;
+  --fill:#2f2f33; --hover:#7676803d; --sel:#12305a; --act:#0972dc; --onact:#ffffff; --thumb:#636366; --glass:#1c1c1ed9;
+  --need:#ff9f0a; --work:#0a84ff; --stuck:#ff453a; --good:#30d158; --quiet:#8e8e93; --edge:#8e8e93;
+  --float:0 8px 30px #000a;
+  --move:cubic-bezier(.32,.72,0,1); --pop:cubic-bezier(.34,1.45,.64,1);
+  --side:36px; --r-group:14px; --r-card:18px; --ctl:38px;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace;
 }
 [data-theme=light]{
-  --bg:#f6f8fa; --panel:#ffffff; --panel2:#f0f3f6; --line:#d8dee4; --line2:#c4cdd5;
-  --ink:#1f2933; --dim:#57606a; --faint:#8c959f;
-  --green:#1a7f37; --amber:#a35a00; --red:#cf222e; --cyan:#0969da; --violet:#8250df;
-  --hi:#0d1117; --hdr1:#ffffff; --hdr2:#f0f3f6; --onaccent:#ffffff; --warnbg:#fff4e0; --tabon:#fff4e0; --cyanbg:#e7f1fd;
-  --okline:#8fd3a8; --amberline:#f0c27a; --tx:#3d4751; --dep:#8a5a00; --tipbg:#fffffff5; --shadow:#0003;
+  --bg:#f2f2f7; --panel:#ffffff; --panel2:#f2f2f7; --line:#d1d1d6; --line2:#c7c7cc;
+  --ink:#000000; --dim:#5f5f66; --faint:#8e8e93;
+  --green:#1d7534; --amber:#a35a00; --red:#c4001a; --cyan:#0055d4; --violet:#8250df;
+  --hi:#000000; --warnbg:#fff4e0; --tx:#3c3c43; --shadow:#0003;
+  --fill:#e4e4e9; --hover:#7676801f; --sel:#d8e6fb; --act:#0969db; --onact:#ffffff; --thumb:#ffffff; --glass:#f8f8fbd9;
+  --need:#ff9500; --work:#0a7aff; --stuck:#ff3b30; --good:#34c759; --quiet:#8e8e93; --edge:#7f7f85;
+  --float:0 8px 30px #0000001f;
 }
-*{box-sizing:border-box}
-html{height:100%;background:var(--bg);scroll-padding-top:140px}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{height:100%;background:var(--bg);color-scheme:dark;scroll-padding-top:70px;-webkit-text-size-adjust:100%}
+[data-theme=light]{color-scheme:light}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:15px/20px var(--sans);-webkit-font-smoothing:antialiased}
 *{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
 ::-webkit-scrollbar{width:8px;height:8px}
 ::-webkit-scrollbar-thumb{background:var(--line2);border-radius:4px}
 ::-webkit-scrollbar-thumb:hover{background:var(--faint)}
 ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
-body{display:flex;flex-direction:column;min-height:100vh}
-button,select{font:inherit;color:inherit}
+button,select,input,textarea{font:inherit;color:inherit}
+h1,h2,h3,p{margin:0}
 [hidden]{display:none!important}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.lbl{font-size:13px;color:var(--dim)}
-.btn,select{min-height:44px;border:1px solid var(--line2);border-radius:6px;background:transparent;color:var(--ink);font-size:14px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:44px;padding:6px 14px;cursor:pointer;text-decoration:none;white-space:nowrap;transition:background .15s,border-color .15s}
-.btn:hover{border-color:var(--ink);color:var(--hi)}
-.btn[aria-pressed=true],.btn[aria-expanded=true]{background:var(--panel2);border-color:var(--dim);color:var(--hi)}
-select{padding:6px 8px;background:var(--panel)}
-.seg{display:inline-flex}
-.seg .btn{border-radius:0;color:var(--dim)} .seg .btn+.btn{margin-left:-1px}
-.seg .btn:first-child{border-radius:6px 0 0 6px} .seg .btn:last-child{border-radius:0 6px 6px 0}
-.seg .btn[aria-pressed=true]{color:var(--hi);position:relative}
+.ic{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
-/* top bar: the cockpit's own controls. It wraps when it runs out of room, at any width. */
-#top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 24px;border-bottom:1px solid var(--line);background:linear-gradient(var(--hdr1),var(--hdr2))}
-.brand{display:flex;align-items:center;gap:10px;margin-right:8px;font:700 13px var(--mono);letter-spacing:.16em;white-space:nowrap}
-.brand b{color:var(--dim)}
-.lamp{flex:none;width:9px;height:9px;border-radius:50%;background:var(--faint)}
-.lamp.ok{background:var(--green)}
-.lamp.warn{background:var(--amber)}
-.lamp.demo{background:var(--cyan)}
-.pulse{animation:pulse 1.6s ease-in-out infinite}
-@keyframes pulse{50%{opacity:.35}}
-#top #picker-cell{display:flex;align-items:center;gap:8px;min-width:0;margin-left:auto}
-#picker{min-width:80px;max-width:260px;flex:0 1 auto}
-#menu-btn,#menu-tools{display:none}
+/* buttons: plain text by default; a segmented control for two or three views of the same thing */
+.btn,select{min-height:var(--ctl);border:0;border-radius:10px;background:none;color:var(--cyan)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:var(--ctl);padding:0 12px;cursor:pointer;text-decoration:none;white-space:nowrap;transition:background .25s,transform .25s var(--move)}
+.btn:active{transform:scale(.97)}
+.btn[aria-expanded=true]{background:var(--fill);color:var(--ink)}
+@media (hover:hover){.btn:hover{background:var(--hover)}}
+.seg{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:2px;border-radius:10px;background:var(--fill)}
+.seg .btn{min-width:0;padding:0 14px;border-radius:8px;color:var(--ink);font-size:13px;font-weight:600}
+.seg .btn[aria-pressed=true]{background:var(--thumb);box-shadow:0 2px 6px #0002}
+#range-seg{position:relative;width:240px}
+#range-seg:before{content:"";position:absolute;top:2px;bottom:2px;left:2px;width:calc(50% - 2px);border-radius:8px;background:var(--thumb);box-shadow:0 2px 6px #0002;transition:transform .42s var(--move)}
+#range-seg.all:before{transform:translateX(100%)}
+#range-seg .btn{position:relative;background:none;box-shadow:none}
+.lamp{flex:none;display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--quiet)}
+.lamp.ok{background:var(--good)} .lamp.demo{background:var(--work)}
+.pulse{animation:pulse 2.2s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(.72);opacity:.55}}
 
-/* the mission: what it is, how far along, when it ends, what it cost */
-#stick{position:sticky;top:0;z-index:20;background:var(--panel);border-bottom:1px solid var(--line)}
-#mission{display:flex;flex-wrap:wrap;gap:12px 36px;align-items:center;padding:12px 24px}
-.title{flex:1 1 360px;min-width:0}
-#mission-name{margin:0;font-size:22px;line-height:1.25;font-weight:600;color:var(--hi);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.pb{color:var(--dim);overflow-wrap:anywhere}
-.stat .num{width:fit-content;font-size:18px;font-weight:600;color:var(--hi);font-variant-numeric:tabular-nums;white-space:nowrap}
-.stat .num.waiting{color:var(--onaccent);background:var(--amber);padding:0 8px;border-radius:4px}
-.stat .num.active{color:var(--green)}
-#status.waiting{animation:blink 1.2s steps(2) 3}
-@keyframes blink{50%{opacity:.45}}
-body.hangar #mission .stat:not(.s-status),body.hangar .pb{display:none}
-#progress{position:relative;overflow:hidden;height:4px;display:flex;background:var(--line)}
-#progress i{display:block;height:100%;transition:width .4s}
-#waiting{display:none;align-items:center;gap:4px 14px;padding:6px 24px;background:var(--warnbg);border-top:1px solid var(--amber);color:var(--ink)}
+/* ---- the two panes ---- */
+#page{position:relative;min-width:0;min-height:100vh;display:flex;flex-direction:column;padding:0 max(var(--side),calc((100% - 1180px)/2));background:var(--bg);overflow-x:clip}
+#sessions{display:flex;flex-direction:column;background:var(--bg)}
+@media (min-width:1050px){
+  .listed #desk{display:grid;grid-template-columns:320px minmax(0,1fr)}
+  #sessions{position:sticky;top:0;height:100vh;padding:20px 12px 24px;overflow-y:auto;border-right:1px solid var(--line)}
+  #tabs,#back-btn,#menu-btn,.ses-ask,.ses-go{display:none!important}
+}
+
+/* the session list */
+.list-title{padding-left:8px;font-size:22px;line-height:26px;font-weight:700;letter-spacing:-.02em}
+#session-list{display:contents} #session-list>*,#keys-btn{flex:none} .list-title,.ses-find{order:-2} #side{order:-1}
+.ses-find{display:block;width:100%;height:var(--ctl);margin:10px 0 10px;padding:0 38px 0 36px;border:0;border-radius:10px;color:var(--ink);-webkit-appearance:none;appearance:none;
+  background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='6.5' cy='6.5' r='5'/%3E%3Cpath d='M10.5 10.5L15 15'/%3E%3C/svg%3E") 12px 50%/16px no-repeat}
+.ses-find::placeholder{color:var(--dim);opacity:1}
+#side .btn{justify-content:flex-start;gap:16px;width:100%;padding:0 12px;color:var(--ink);font-weight:600} #side .ic{color:var(--cyan)}
+#side .btn[aria-current]{background:var(--sel)}
+.ses-group h2{display:flex;justify-content:space-between;margin:18px 12px 6px;font-size:13px;line-height:18px;font-weight:600;color:var(--dim)}
+.ses{position:relative;border-radius:10px}
+.ses-face{position:relative;display:flex;align-items:center;gap:10px;min-height:50px;padding:0 12px 0 0;border-radius:10px;transition:background .25s}
+.ses a{flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center;padding:6px 0 6px 31px;color:inherit;text-decoration:none;border-radius:10px}
+.ses a:before{content:"";position:absolute;left:12px;top:50%;width:9px;height:9px;margin-top:-4.5px;border-radius:50%;background:var(--quiet)}
+.is-question a:before,.is-plan a:before,.is-permission a:before{background:var(--need)}
+.is-working a:before{background:var(--work);animation:pulse 2.2s ease-in-out infinite} .is-stuck a:before{background:var(--stuck)} .is-done a:before{background:var(--good)}
+@media (hover:hover){.ses:hover .ses-face{background:var(--fill)}}
+.ses-name,.ses-line{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ses-name{font-weight:600} .ses-line,.ses-time,.ses-none{font-size:13px;line-height:18px;color:var(--dim)}
+.ses-time{flex:none;font-variant-numeric:tabular-nums} .ses-none{padding:24px 12px;text-align:center}
+.ses-go{flex:none;width:9px;height:9px;margin:0 2px 0 -4px;border:solid var(--quiet);border-width:2px 2px 0 0;transform:rotate(45deg)}
+#session-list>.btn{margin:6px 0 0}
+#keys-btn{margin:14px 0 0;color:var(--dim)}
+@media (min-width:1050px){
+  .ses:has([aria-current]) .ses-face,.ses:hover:has([aria-current]) .ses-face{background:var(--sel)}
+  .ses-find{padding-right:44px}
+  #sessions:before{content:"/";position:absolute;right:20px;top:calc(56px + (var(--ctl) - 22px)/2);width:24px;border-radius:6px;background:var(--panel);color:var(--dim);font-size:12px;line-height:22px;text-align:center;pointer-events:none}
+  .ses .ses-later{position:absolute;right:4px;top:50%;margin-top:calc(var(--ctl)/-2);padding:0 8px;font-size:13px;font-weight:600;opacity:0}
+  .ses-later:hover,.ses-later:focus-visible{background:none}
+  .ses-later:focus-visible,.ses:hover .ses-later{opacity:1}
+  .ses:has(.ses-later:not([hidden])):hover .ses-time,.ses:has(.ses-later:focus-visible) .ses-time{visibility:hidden}
+}
+@media (min-width:1050px) and (hover:none){.ses .ses-later{position:static;margin:0;opacity:1}.ses:has(.ses-later:not([hidden])){display:flex}.ses:has(.ses-later:not([hidden])) .ses-face{flex:1;min-width:0}}
+
+/* ---- the open session ---- */
+#bar{position:sticky;top:0;z-index:20;height:0;pointer-events:none}
+#bar:before,#bar b{opacity:0;transition:opacity .25s,transform .25s}
+#bar:before{content:"";position:absolute;top:0;height:52px;left:-100vw;right:-100vw;background:var(--glass);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line)}
+#bar b{position:absolute;top:0;left:88px;right:88px;line-height:52px;font-weight:600;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transform:translateY(6px)}
+.scrolled #bar:before,.scrolled #bar b{opacity:1;transform:none}
+#mission{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:flex-start;padding:28px 0 16px}
+.title{flex:1 1 340px;min-width:0}
+#mission-name{font-size:28px;line-height:32px;font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-bottom:-6px;padding-bottom:6px} /* room for the tails of g and p */
+.facts{margin-top:4px;color:var(--dim);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.facts .stat:after,.facts .pb:after{content:"."}
+#status{font-weight:600;color:var(--dim)}
+#status.needs{color:var(--amber)} #status.stuck{color:var(--red)} #status.working{color:var(--cyan)} #status.done{color:var(--green)}
+#top{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;margin-right:-12px;font-size:15px}
+#top #picker-cell{display:flex;align-items:center;min-width:0;margin-left:auto}
+#menu-tools{display:none}
+#waiting{display:none;align-items:center;gap:4px 14px;margin:0 0 18px;padding:10px 10px 10px 18px;border-radius:var(--r-group);background:var(--panel)}
+#waiting:before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--need)}
 #waiting b{color:var(--amber);margin-right:8px}
-#waiting-text{overflow-wrap:anywhere;margin-right:8px}
+#waiting-text{overflow-wrap:anywhere;margin-right:4px}
 #waiting-age{color:var(--dim)}
 #waiting>div{flex:1 1 0;min-width:0} #waiting>.btn{flex:none}
-#waiting .btn{border-color:var(--amber);margin-left:auto}
-
-/* where Claude's questions go when no row fits them; the element moves into its row otherwise */
+#waiting.said{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%)} #waiting.said .btn{display:none} /* its card is on the page and says it; the alert is still read out */
+/* where Claude's questions go: always above the timeline (reply.css has the card) */
 #reply-slot{overflow-wrap:anywhere}
-#reply-slot:empty{display:none}
-/* Padding only while there is something in it to see: the reply card's own wrapper stays when it is done. */
-#slot-home #reply-slot:has(.rp-card:not([hidden]),.rp-status:not(:empty):not(.rp-sr)){padding:16px 24px;border-bottom:1px solid var(--line)}
-.task #reply-slot{position:relative;padding:0 16px 0 35px;pointer-events:auto}
-.task #reply-slot:has(.rp-card:not([hidden]),.rp-status:not(:empty):not(.rp-sr)){padding-top:4px;padding-bottom:20px}
+#slot-home #reply-slot:has(.rp-card:not([hidden]),.rp-status:not(:empty):not(.rp-sr)){margin-bottom:18px}
 
-/* mission tabs */
-#missions{display:flex;gap:6px;padding:8px 24px;border-bottom:1px solid var(--line);overflow-x:auto;align-items:center}
+/* missions, the since strip, tools */
+#missions{display:flex;gap:6px;margin:0 0 14px;overflow-x:auto;align-items:center}
 #missions:empty{display:none}
-.tab{flex:none;min-height:44px;border:1px solid var(--line2);background:var(--panel);padding:4px 12px;cursor:pointer;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis;border-radius:6px;color:var(--dim);font-size:14px}
-.tab.live{border-color:var(--cyan);color:var(--hi)}
-.tab.on{border-color:var(--ink);color:var(--hi);background:var(--panel2)}
-.tab .n{color:var(--ink);margin-right:6px}
-.tab.done .n{color:var(--green)}
-.tab.follow{border-style:dashed}
-.shelf{flex:none;color:var(--dim);max-width:320px;cursor:pointer}
-.shelf.on{border-color:var(--ink);color:var(--hi)}
-.tab.follow.on{border-color:var(--cyan);background:var(--cyanbg);color:var(--cyan)}
-#since{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:4px 24px;border-bottom:1px solid var(--line);background:var(--panel2)}
-
-/* tools above the timeline, and what they open */
-main{flex:1;padding:4px 24px 24px;min-width:0}
-#tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 0}
-.legend{display:flex;flex-wrap:wrap;gap:2px 14px;margin-left:auto;color:var(--dim);font-size:13px}
+.tab,.shelf{flex:none;max-width:320px;min-height:var(--ctl);padding:0 14px;border:0;border-radius:99px;background:var(--panel);color:var(--dim);font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.tab.on,.shelf.on{background:var(--sel);color:var(--ink)}
+@media (hover:hover){.tab:not(.on):hover,.shelf:not(.on):hover{background:var(--fill)}}
+#since{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:0 0 14px;padding:4px 4px 4px 18px;border-radius:var(--r-group);background:var(--panel)}
+main{flex:1;min-width:0;padding-bottom:24px}
+#tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-height:var(--ctl)}
+#tools .vsw{margin-left:auto}
+@media (min-width:1050px) and (max-width:1219px){#tools{gap:8px} #range-seg{width:190px} #tools .btn{padding:0 8px;font-size:13px}} /* one line beside the list */
+.legend{display:flex;flex-wrap:wrap;gap:2px 16px;padding:10px 16px 0;color:var(--dim);font-size:13px;line-height:18px}
 .legend>span{white-space:nowrap}
-.legend i{display:inline-block;width:12px;height:9px;margin-right:6px;border-radius:2px}
-#kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;margin-bottom:10px;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--panel)}
-.kpi{padding:8px 14px;box-shadow:1px 1px 0 var(--line)}
-.kpi .num{font-size:20px;font-weight:600;line-height:1.3;color:var(--hi);font-variant-numeric:tabular-nums;white-space:nowrap}
+.legend i{display:inline-block;width:12px;height:9px;margin-right:6px;border-radius:3px}
+#kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:14px 8px;margin:12px 0;padding:14px 18px;border-radius:var(--r-group);background:var(--panel)}
+.lbl{font-size:13px;line-height:18px;color:var(--dim)}
+.kpi .num{font-size:19px;font-weight:700;line-height:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .kpi .num .sub{font-size:13px;font-weight:400;color:var(--dim);margin-left:6px}
-.kpi.g .num{color:var(--green)} .kpi.a .num{color:var(--amber)} .kpi.r .num{color:var(--red)} .kpi.c .num{color:var(--cyan)}
-.kpi.zero .num{color:var(--dim)} /* colour only once there is something to count (D8) */
+.kpi.zero .num{color:var(--dim)}
 
 /* agents: one line, and a card each when it is open */
-#crew-btn{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:2px 18px;width:100%;white-space:normal;text-align:left;border-color:var(--line);background:var(--panel)}
-#crew-btn:hover{border-color:var(--dim)}
-#crew-btn .who{color:var(--dim);white-space:nowrap} #crew-btn .who b{color:var(--c);font-weight:600}
+#crew{margin-top:14px}
+#crew-btn{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:2px 20px;width:100%;padding:9px 16px;border-radius:var(--r-group);background:var(--panel);color:var(--ink);white-space:normal;text-align:left}
+@media (hover:hover){#crew-btn:hover{background:var(--fill)}}
+#crew-btn>span:first-child{font-weight:600}
+#crew-btn .who{color:var(--dim);white-space:nowrap} #crew-btn .who b{color:var(--ink);font-weight:600}
 #crew-btn .who.stuck{color:var(--red)}
-#crew-btn .lamp{display:inline-block;margin-right:7px;background:var(--c)}
-#agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:8px;padding-top:8px;max-height:min(420px,60vh);overflow:auto;font:12px/1.45 var(--mono)}
-.agent{min-width:0;border:1px solid var(--line2);border-radius:6px;background:var(--panel);padding:9px 12px}
-.agent:hover{border-color:var(--c)}
+#crew-btn .lamp{margin-right:7px;background:var(--c)}
+#agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:8px;padding-top:8px;max-height:min(420px,60vh);overflow:auto;font-size:13px;line-height:18px}
+.agent{min-width:0;border-radius:var(--r-group);background:var(--panel);padding:12px 16px}
 .agent .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.agent .hd .lamp{background:var(--c)} .agent.done .hd .lamp{background:var(--faint)}
-.agent .ty{color:var(--c);font-weight:700;letter-spacing:.08em;white-space:nowrap}
-.agent .st{margin-left:auto;font-size:11px;letter-spacing:.08em;color:var(--dim)}
-.agent .st.run{color:var(--green)} .agent .st.fail{color:var(--red)}
-.agent .ds{margin-top:4px;color:var(--hi);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.agent .ln{margin-top:4px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.loopbadge{background:var(--amber);color:var(--onaccent);font-size:11px;font-weight:700;letter-spacing:.14em;padding:0 5px}
-.agent .ln.loop{color:var(--amber)}
-.chip{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;border:1px solid var(--line2);border-radius:3px;padding:0 5px;margin:4px 4px 0 0;font-size:11px;color:var(--ink)}
-.chip.done{color:var(--green);border-color:var(--okline)}
-.chip.run{color:var(--cyan)}
-
+.agent .hd .lamp{background:var(--c)} .agent.done .hd .lamp{background:var(--quiet)}
+.agent .ty{font-size:15px;font-weight:600;white-space:nowrap}
+.agent .st{margin-left:auto;color:var(--dim)} .agent .st.run{color:var(--cyan)} .agent .st.fail{color:var(--ink);font-weight:600}
+.agent .ds,.agent .ln{margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .agent .ln{color:var(--dim)}
+.loopbadge,.agent .ln.loop{color:var(--red)} .loopbadge{font-weight:600}
+.chip{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:top;border-radius:6px;padding:1px 7px;margin:6px 4px 0 0;background:var(--panel2);font-size:12px}
 .act .rp-note{flex:1 1 300px;max-width:640px}
-/* the files the session changed (Changes) */
+
+/* the files the session changed (Changes), and the raw log (Details) */
 #changes-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:12px 0;color:var(--dim)}
 #changes-say{flex:1 1 300px;margin:0;max-width:110ch}
 #changes .rv{padding:0}
-
-/* the raw log (Details) */
-#log-panel{margin-top:10px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
-#log{max-height:min(340px,45vh);overflow:auto;padding:6px 0}
-.l{display:grid;grid-template-columns:70px 130px minmax(0,1fr);gap:10px;padding:1px 14px;font:12px/1.6 var(--mono);white-space:nowrap}
-.l:hover{background:rgba(127,150,170,.07)}
+#log-panel{margin-top:12px;border-radius:var(--r-group);background:var(--panel)}
+#log{max-height:min(340px,45vh);overflow:auto;padding:8px 0}
+.l{display:grid;grid-template-columns:70px 130px minmax(0,1fr);gap:10px;padding:1px 16px;font:12px/1.6 var(--mono);white-space:nowrap}
 .l .tm{color:var(--dim)}
 .l .who{overflow:hidden;text-overflow:ellipsis;font-weight:700}
 .l .tx{overflow:hidden;text-overflow:ellipsis;color:var(--tx)}
-.l.k-task .tx{color:var(--amber)} .l.k-mission .tx{color:var(--hi);font-weight:700} .l.k-prompt .tx{color:var(--hi)}
-.l.k-agent .tx{color:var(--cyan)} .l.k-dep .tx{color:var(--dep)} .l.k-sys .tx{color:var(--dim)} .l.k-err .tx{color:var(--red)}
-.l.k-warn .tx{color:var(--amber);font-weight:700}
+.l.k-mission .tx,.l.k-prompt .tx,.l.k-err .tx{color:var(--hi);font-weight:700} .l.k-sys .tx{color:var(--dim)} .l.k-warn .tx{color:var(--red);font-weight:700}
 
-/* the timeline: rows of text, with one chart behind them. Text cells are opaque, so the chart's lines pass
-   behind them; the empty bar cells let the pointer through to the bars. */
-#gantt-panel{position:relative;margin-top:10px}
+/* the timeline: rows of text over one chart. The empty bar cells let the pointer through to the bars. The card behind
+   both starts under the axis. */
+#gantt-panel{position:relative;margin-top:8px}
 #gantt-wrap{position:relative}
+#gantt-wrap:before{content:"";position:absolute;inset:26px 0 0;border-radius:var(--r-group);background:var(--panel)}
+#gantt-wrap.none:before,#gantt-wrap.lanes:before{top:0}
 #gantt{display:block;position:absolute;left:0;top:0}
-#gantt-wrap.lanes{overflow-x:auto} #gantt-wrap.lanes #gantt{position:static}
-#rows{position:relative;z-index:1;padding-top:30px;pointer-events:none}
+#gantt-wrap.lanes{overflow-x:auto} #gantt-wrap.lanes #gantt{position:relative}
+#rows{position:relative;z-index:1;padding-top:26px;pointer-events:none}
 #gantt-wrap.none #rows{padding-top:0}
-.task{border-top:1px solid var(--line)}
-.task:last-child{border-bottom:1px solid var(--line)}
-.th{display:grid;grid-template-columns:minmax(320px,42%) minmax(0,1fr);gap:0 20px}
-.bar-slot{min-height:64px}
-.txt{pointer-events:auto;display:block;width:100%;min-height:64px;padding:9px 12px 10px;border:0;border-left:3px solid var(--s,transparent);background:var(--bg);text-align:left;cursor:pointer;transition:background .15s}
-.txt:hover{background:var(--panel2)}
-.txt:focus-visible{outline-offset:-2px}
-.txt .t1{display:flex;gap:4px 12px;align-items:baseline;justify-content:space-between}
-.txt .nm{position:relative;padding-left:20px;font-weight:600;font-size:16px;line-height:1.35;color:var(--hi);overflow-wrap:anywhere} .txt .nm i{font-style:normal;font-weight:400;color:var(--dim);margin-right:6px}
-.txt .nm:before{content:"";position:absolute;left:1px;top:6px;width:7px;height:7px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}
-.txt[aria-expanded=true] .nm:before{transform:rotate(45deg) translate(-1px,-1px)}
-.txt .wd{flex:none;color:var(--s,var(--dim));font-weight:600}
-.txt .sn{margin-left:20px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--tx);overflow-wrap:anywhere}
-.txt[aria-expanded=true] .sn{display:block}
+.task{transition:background-color .25s} /* not positioned: rowLayout in page.js measures from #rows */
+.task+.task{background:linear-gradient(var(--line),var(--line)) 16px 0/100% 1px no-repeat}
+.task:first-child{border-radius:var(--r-group) var(--r-group) 0 0} .task:last-child{border-radius:0 0 var(--r-group) var(--r-group)} .task:only-child{border-radius:var(--r-group)}
+@media (hover:hover){.task:has(.txt:hover){background-color:var(--hover)}} .task.hl{background-color:var(--hover)}
+.th{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:0 24px}
+.bar-slot{min-height:54px}
+.txt{pointer-events:auto;display:block;width:100%;min-height:54px;padding:8px 0 8px 16px;border:0;border-radius:inherit;background:none;text-align:left;cursor:pointer}
+.task:first-child .txt{border-radius:var(--r-group) 0 0 0}
+.txt:focus-visible{outline-offset:-3px}
+.txt .nm{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.txt .nm i{font-style:normal;font-weight:400;color:var(--dim);margin-right:6px}
+.txt .sn{display:block;font-size:13px;line-height:18px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.txt .wd{font-weight:600;color:var(--s,var(--dim))}
+.txt[aria-expanded=true] .nm,.txt[aria-expanded=true] .sn{white-space:normal;overflow-wrap:anywhere}
 .s-done{--s:var(--green)} .s-work{--s:var(--cyan)} .s-needs{--s:var(--amber)} .s-stuck{--s:var(--red)}
-.s-done .txt,.s-wait .txt,.s-ready .txt,.s-paused .txt,.s-none .txt{border-left-color:transparent}
-.s-wait .nm,.s-ready .nm{color:var(--ink)}
-.s-needs .txt,.s-needs .tb,.s-needs #reply-slot{background:var(--warnbg)}
-.tb{pointer-events:auto;position:relative;padding:4px 16px 16px 35px;background:var(--bg)}
+.tb{pointer-events:auto;position:relative;padding:4px 16px 14px;font-size:13px;line-height:18px}
 .tb .ds{overflow-wrap:anywhere;margin:0 0 8px;max-width:80ch;color:var(--dim)}
 .story{list-style:none;margin:0;padding:0;max-width:110ch}
-.story li{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;padding:3px 0;overflow-wrap:anywhere}
+.story li{display:grid;grid-template-columns:66px minmax(0,1fr);gap:12px;padding:3px 0;overflow-wrap:anywhere}
 .story time{color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
-.story .bad{color:var(--red)} .story .ask{color:var(--amber)} .story .good{color:var(--green)}
+.story .fail{font-weight:600} .story .bad{color:var(--red)} .story .ask{color:var(--amber)} .story .good{color:var(--green)}
 .tb .l{padding:1px 0}
-.act{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;pointer-events:auto;position:relative;padding:0 16px 16px 35px;background:var(--bg)}
-.empty{padding:40px 20px;color:var(--dim);text-align:center}
-.empty b{display:block;font:700 13px var(--mono);letter-spacing:.14em;margin-bottom:6px}
+.act{display:flex;flex-wrap:wrap;gap:0 10px;align-items:flex-start;pointer-events:auto;position:relative;padding:0 16px 14px 4px}
+.empty{position:relative;padding:48px 24px;color:var(--dim);text-align:center}
+.empty b{display:block;font-size:19px;line-height:23px;color:var(--ink);margin-bottom:6px}
 .empty p{margin:4px 0}
-.empty .try{margin-top:12px;color:var(--ink)}
+.empty .try{margin-top:12px}
+
+/* a session without tasks: what happened, turn by turn */
+#turns-note .rp-note{max-width:640px;margin:0 0 12px -12px}
+#turns-list{border-radius:var(--r-group);background:var(--panel)}
+#turns-list section{position:relative;padding:12px 16px}
+#turns-list section+section:before{content:"";position:absolute;top:0;left:16px;right:0;border-top:1px solid var(--line)}
+#turns-list h2{margin:0 0 4px;font-size:15px;line-height:20px;font-weight:600;overflow-wrap:anywhere}
+#turns-list .story{color:var(--tx)}
 
 /* gantt svg */
+#gantt text{font-family:var(--sans)}
+.axis text{text-anchor:middle;font-size:13px;fill:var(--dim)} .axis .now{fill:var(--ink);font-weight:600}
+.trk{fill:var(--hover)} .bar{pointer-events:auto}
+.next{opacity:.4} .ghost{stroke:var(--dim);stroke-opacity:.7;stroke-dasharray:3 3}
+.nowm{fill:var(--ink);opacity:.55}
 .row-bg{fill:transparent}
-.row:hover .row-bg{fill:rgba(127,150,170,.07)}
+.row.lane:hover .row-bg{fill:var(--hover)}
 .dim{opacity:.18;transition:opacity .15s}
-.hl .row-bg{fill:rgba(127,150,170,.07)}
-.dep{fill:none;stroke-width:1.3}
-.dep.ok{stroke:var(--okline)} .dep.wait{stroke:var(--amber);stroke-dasharray:4 3}
-.dep.hot{stroke-width:2.2;opacity:1}
-.dep.crit{stroke:var(--cyan);stroke-width:2;stroke-dasharray:none}
-.crit-bar{fill:var(--cyan)}
-.dep{opacity:.28} .dep.hot{opacity:1} /* lines stay quiet until their row is hovered or focused (D12) */
+.dep{fill:none;stroke:var(--dim);stroke-width:2;opacity:0;pointer-events:none;transition:opacity .25s} .dep.hot{opacity:1} /* lines show only for the row under the pointer or in focus (D12) */
+#arr path{fill:var(--dim)}
 .mark .mline{visibility:hidden} .mark:hover .mline,.mark:focus .mline{visibility:visible} /* (D11) */
-.mark,.row{outline:none} .row:focus-visible .row-bg{fill:rgba(79,209,255,.08);stroke:var(--cyan);stroke-width:2}
-.mark:focus-visible{outline:2px solid var(--cyan)}
-text{font-family:var(--mono)}
+.mark,.row{outline:none} .row:focus-visible .row-bg{fill:var(--hover);stroke:var(--cyan);stroke-width:3}
+.mark:focus-visible{outline:3px solid var(--cyan)}
 
-/* tooltip */
-#tip{position:fixed;pointer-events:none;z-index:60;background:var(--tipbg);border:1px solid var(--line2);border-radius:6px;padding:10px 12px;max-width:min(360px,calc(100vw - 16px));display:none;box-shadow:0 8px 30px var(--shadow);font:12px/1.45 var(--mono)}
-#tip .t1{color:var(--hi);font-weight:700;margin-bottom:4px;overflow-wrap:anywhere}
+/* what floats: the tooltip, the notice, the message, the sheet, the keys */
+#tip{position:fixed;pointer-events:none;z-index:60;background:var(--panel);border-radius:var(--r-group);padding:12px 16px;max-width:min(360px,calc(100vw - 16px));display:none;box-shadow:var(--float),0 0 0 1px var(--line);font-size:13px;line-height:18px}
+#tip .t1{font-size:15px;line-height:20px;font-weight:600;margin-bottom:4px;overflow-wrap:anywhere}
 #tip .t2{color:var(--dim);margin-bottom:6px;overflow-wrap:anywhere}
 #tip table{border-collapse:collapse}
-#tip td{padding:1px 10px 1px 0;vertical-align:top}
-#tip.pinned{pointer-events:auto;border-color:var(--cyan);max-height:70vh;overflow:auto}
-#tip .files{margin-top:8px;border-top:1px solid var(--line2);padding-top:6px}
+#tip td{padding:1px 14px 1px 0;vertical-align:top}
+#tip.pinned{pointer-events:auto;max-height:70vh;overflow:auto}
+#tip .files{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
 #tip .files div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#tip .files .ed{color:var(--amber)}
-#tip td:first-child{color:var(--dim);letter-spacing:.08em;font-size:11px}
+#tip .files .ed{font-weight:600}
+#tip td:first-child{color:var(--dim)}
+#notice{position:fixed;right:16px;bottom:16px;z-index:70;max-width:calc(100vw - 32px);padding:8px 8px 8px 18px;border-radius:var(--r-group);background:var(--panel);box-shadow:var(--float),0 0 0 1px var(--line);display:none;flex-wrap:wrap;gap:4px 10px;align-items:center}
+#toast{position:fixed;z-index:80;top:12px;left:50%;padding:11px 20px;border-radius:99px;background:#000;color:#fff;font-weight:600;white-space:nowrap;box-shadow:0 0 0 1px #fff3;visibility:hidden;transform:translate(-50%,-90px) scale(.6);transition:transform .55s var(--pop),visibility 0s .55s}
+#toast.show{visibility:visible;transform:translate(-50%,0);transition:transform .55s var(--pop)}
+.sheet-scrim{position:fixed;inset:0;z-index:40;background:#0006}
+.sheet{position:fixed;z-index:41;left:0;right:0;bottom:0;max-height:92%;overflow:auto;overscroll-behavior:contain;padding:0 20px calc(20px + env(safe-area-inset-bottom));border-radius:32px 32px 0 0;background:var(--bg);box-shadow:var(--float);outline:0}
+.sheet-grab{position:sticky;top:0;z-index:1;height:44px;margin:0 -20px;background:var(--bg);cursor:grab}
+.sheet-grab:before{content:"";position:absolute;left:50%;top:10px;width:38px;height:5px;margin-left:-19px;border-radius:9px;background:var(--quiet);opacity:.6}
+@media (min-width:1050px){.sheet{left:50%;right:auto;top:50%;bottom:auto;width:min(480px,calc(100vw - 32px));padding:20px;border-radius:32px;transform:translate(-50%,-50%)}.sheet-grab{display:none}}
+/* shared clock:start (sessions.js): All sessions, one lane each, drawn like the timeline's rows */
+body:not(.hangar) #shared-clock{display:none}
+#shared-clock{flex:1}
+#shared-clock h2{margin:24px 16px 6px;font-size:13px;line-height:18px;font-weight:600;color:var(--dim)} #shared-clock h2 span{font-weight:400}
+#shared-clock .btn{margin-top:10px}
+.clk-axis{display:grid;height:26px;margin:0 16px 0 calc(16px + (100% - 56px)/2.7 + 24px);font-size:12px;line-height:20px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.clk-axis div{height:20px;overflow:hidden;white-space:normal} .clk-axis div:last-child{text-align:right} .clk-axis div:nth-child(2){font-weight:600;color:var(--ink)}
+.clk-axis div:before{content:"";display:inline-block;height:20px;vertical-align:top} .clk-axis span{display:inline-block;vertical-align:top;white-space:nowrap;padding:0 4px} .clk-axis div:first-child span{padding-left:0} .clk-axis div:last-child span{padding-right:0}
+.clk-lanes,.clk-rows{overflow:hidden;border-radius:var(--r-group);background:var(--panel)}
+.clk{--c:var(--quiet);--t:var(--dim);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:24px;align-items:center;min-height:54px;padding:8px 16px;color:var(--ink);text-decoration:none;transition:background-color .25s}
+.clk+.clk{background:linear-gradient(var(--line),var(--line)) 16px 0/100% 1px no-repeat}
+@media (hover:hover){.clk:hover{background-color:var(--hover)}} .clk:active{background-color:var(--hover)}
+.clk:focus-visible{outline-offset:-3px;border-radius:var(--r-group)}
+.clk.is-question,.clk.is-plan,.clk.is-permission{--c:var(--need);--t:var(--amber)}
+.clk.is-working{--c:var(--work);--t:var(--cyan)}
+.clk.is-stuck{--c:var(--stuck);--t:var(--red)}
+.clk.is-done{--c:var(--good);--t:var(--green)}
+.clk-text{min-width:0}
+.clk-name,.clk-line{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:20px}
+.clk-name{font-weight:600} .clk-line,.clk-time{font-size:13px;line-height:18px;color:var(--dim)} .clk-word{color:var(--t);font-weight:600} .clk-time{text-align:right}
+.clk-track{position:relative;display:block;height:16px;border-radius:8px;background:var(--hover)}
+.clk-track i,.clk-track u,.clk-track em{position:absolute;top:0;bottom:0;border-radius:8px;transition:left .55s var(--move),width .55s var(--move)}
+.clk-track i{min-width:6px;background:var(--c)} .cut .clk-track,.cut .clk-track i{border-top-left-radius:0;border-bottom-left-radius:0}
+.clk-track u{background:var(--c);opacity:.45;border-radius:0 8px 8px 0} .past .clk-track,.past .clk-track u{border-top-right-radius:0;border-bottom-right-radius:0}
+.clk-track i:has(+u:not([hidden])){border-top-right-radius:0;border-bottom-right-radius:0}
+.clk-track em{top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:1px;background:var(--ink);opacity:.55}
+.clk-none{padding:24px 16px;border-radius:var(--r-group);background:var(--panel);color:var(--dim)}
+@media (max-width:1049px){
+  .clk{grid-template-columns:minmax(0,1fr);gap:10px;min-height:66px;padding:11px 16px 14px} .clk-rows .clk{grid-template-columns:minmax(0,1fr) auto;padding:11px 16px}
+  .clk-name{line-height:23px} .clk-line,.clk-time,#shared-clock h2{font-size:15px;line-height:20px} .clk-track{height:12px}
+  .clk-axis{margin:0 16px;font-size:13px}
+}
+/* shared clock:end */
 
-/* hangar */
-#hangar{display:none;padding:24px;flex:1;font:12px/1.45 var(--mono)}
-.lane{margin-bottom:22px}.lane h3{font-size:11px;letter-spacing:.16em;color:var(--dim);margin:0 0 10px;font-weight:600}.lane.needs h3{color:var(--amber)}
-.lane .cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))}.lane .none{color:var(--dim);font-size:12px}.card .wt{color:var(--amber);margin:8px 0;font-size:12px}
-.card{overflow-wrap:anywhere;border:1px solid var(--line2);background:var(--panel);padding:14px;text-decoration:none;color:inherit;display:block}
-.card:hover{border-color:var(--ink)}
-.card .p{display:flex;justify-content:space-between;color:var(--dim);font-size:11px;letter-spacing:.1em}
-.card .lb{color:var(--hi);font-size:13px;margin:8px 0 10px;min-height:38px}
-.bar{height:4px;background:var(--line);display:flex;margin-bottom:8px}
-.bar i{display:block;height:100%}
+/* the finish moment and the picture to share (share.js) */
+.share-moment{position:fixed;right:20px;bottom:20px;z-index:50;width:min(420px,calc(100vw - 32px));padding:12px;border-radius:var(--r-card);background:var(--panel);box-shadow:var(--float),0 0 0 1px var(--line)}
+dialog.share{width:min(760px,calc(100vw - 24px));padding:20px;border:0;border-radius:24px;background:var(--panel);color:var(--ink);box-shadow:var(--float)}
+dialog.share::backdrop{background:#0006}
+.share-pic svg{display:block;width:100%;height:auto;border-radius:10px} .share-pic text{font-family:inherit} /* as in the saved image */
+.share label{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px;cursor:pointer} .share label [type=checkbox]{width:20px;height:20px;accent-color:var(--act)}
+.share label [type=text]{flex:1;min-width:0;min-height:44px;padding:8px 12px;border:0;border-radius:10px;background:var(--fill);color:var(--ink);font-size:16px}
+.share-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn.share-go{padding:0 20px;background:var(--act);color:var(--onact);font-weight:600}
+.share-said{margin:8px 0 0;min-height:1.5em;color:var(--dim)} .share-said:empty{min-height:0;margin:0}
+dialog#keys{width:min(340px,calc(100vw - 32px));padding:20px 24px;border:0;border-radius:20px;background:var(--panel);color:var(--ink);box-shadow:var(--float)}
+#keys::backdrop{background:#0006}
+#keys h2{margin:0 0 8px;font-size:19px;line-height:23px} #keys dl{display:grid;grid-template-columns:auto 1fr;gap:12px 14px;align-items:center;margin:14px 0 10px}
+#keys dt{min-width:24px;padding:0 7px;border-radius:6px;background:var(--fill);color:var(--dim);font-size:12px;line-height:22px;text-align:center} #keys dd{margin:0}
+#mission-name:focus{outline:none} /* focused by the page so a reader hears it; nothing to press */
+#keys form{margin-left:-12px}
 
-#demo{display:none;margin-left:auto;gap:10px;align-items:center;color:var(--cyan)}
-#notice{position:fixed;right:14px;bottom:14px;z-index:70;max-width:calc(100vw - 28px);background:var(--cyanbg);border:1px solid var(--cyan);border-radius:6px;color:var(--cyan);padding:8px 12px;display:none;gap:10px;align-items:center;font-size:13px}
-#demo .btn,#notice .btn{border-color:var(--cyan);color:var(--cyan)}
-#foot{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;padding:4px 24px;border-top:1px solid var(--line);color:var(--dim);font-size:13px}
-#foot a:not(.btn){display:inline-block;padding:12px 2px;color:var(--cyan);text-decoration:none} #foot a:hover{color:var(--hi)}
+body.hangar .stat:not(.s-status),body.hangar .pb{display:none}
 
-/* launch board (1.3.0): boot checklist and mission liftoff */
-#launch{font:12px/1.45 var(--mono);position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .5s cubic-bezier(.7,0,.3,1)}
-#launch.away{transform:translateY(-100%)}
-#launch .board{border:1px solid var(--line2);background:var(--panel);padding:22px 28px;min-width:340px;box-shadow:0 0 40px var(--shadow)}
-#launch h1{margin:0 0 4px;font-size:13px;letter-spacing:.3em;color:var(--hi)}
-#launch h1 b{color:var(--amber)}
-#launch .sub{color:var(--dim);font-size:11px;letter-spacing:.2em;margin-bottom:14px}
-#launch .row{display:flex;align-items:center;gap:12px;padding:6px 0;border-top:1px dashed var(--line);letter-spacing:.16em}
-#launch .row span{flex:1}
-#launch .row em{font-style:normal;font-weight:700;color:var(--amber)}
-#launch .row .lamp{background:var(--amber);box-shadow:0 0 8px var(--amber)}
-#launch .row.go em{color:var(--green)}
-#launch .row.go .lamp{background:var(--green);box-shadow:0 0 10px var(--green)}
-#launch .all{margin-top:14px;text-align:center;font-weight:700;letter-spacing:.4em;color:var(--green);opacity:0;transition:opacity .2s}
-#launch .all.on{opacity:1;text-shadow:0 0 12px var(--green)}
-#launch .skip{margin-top:10px;text-align:center;color:var(--dim);font-size:11px;letter-spacing:.18em}
-body.powerup #top,body.powerup #stick,body.powerup main,body.powerup #hangar{animation:powerup .5s ease-out both}
-body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s}
-@keyframes powerup{0%{opacity:0;filter:brightness(2.2) saturate(0)}40%{opacity:.7}55%{opacity:.3}100%{opacity:1;filter:none}}
-#liftoff{font-family:var(--mono);position:absolute;left:50%;top:40px;z-index:5;pointer-events:none;white-space:nowrap;border:1px solid var(--cyan);background:var(--cyanbg);color:var(--cyan);padding:8px 18px;font-weight:700;letter-spacing:.3em;font-size:13px;box-shadow:0 0 24px var(--cyan);animation:liftoff 2s ease-out forwards}
-#liftoff.go{color:var(--hi);border-color:var(--green);box-shadow:0 0 28px var(--green)}
-@keyframes liftoff{0%{opacity:0;transform:translate(-50%,8px)}8%,82%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-24px)}}
-#progress.ignite:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,var(--cyan),transparent);animation:ignite .9s ease-out forwards}
-@keyframes ignite{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+#demo{display:none;margin-left:auto;gap:4px;align-items:center}
+#foot{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;min-height:46px;padding:4px 0;color:var(--dim);font-size:13px}
+#foot a:not(.btn){display:inline-block;padding:12px 2px;color:var(--cyan);text-decoration:none} #foot a:hover{text-decoration:underline}
+#link{margin-right:4px}
+
+body.blank:not(.hangar) :is(#status,#crew){visibility:hidden} /* its events have not come yet: say nothing of its state */
 @media (prefers-reduced-motion:reduce){
-  #launch,#liftoff,#progress.ignite:after{display:none!important}
-  body.powerup #top,body.powerup #stick,body.powerup main,body.powerup #hangar{animation:none!important}
-  .pulse,#status.waiting{animation:none!important}
-  *{transition:none!important}
+  .pulse,.ses a:before{animation:none!important}
+  *,*:before,*:after{transition:none!important}
 }
-:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+.row:focus-visible{outline:none} /* its background has the ring */
+.ses a:focus-visible,#side .btn:focus-visible,#crew-btn:focus-visible{outline-offset:-3px}
+@media (pointer:coarse){:root{--ctl:44px}}
 
-@media (max-width:1050px){
-  #top #picker-cell{flex:1 1 100%;flex-wrap:wrap;justify-content:flex-end}
-  .th{grid-template-columns:minmax(0,46%) minmax(0,1fr)}
-  .legend{flex-basis:100%;margin-left:0}
+/* One page at a time: the list lies under the session, which slides in over it from the right. */
+@media (max-width:1049px){
+  :root{--ctl:44px;--side:16px;--r-group:20px;--r-card:24px}
+  body{font-size:17px;line-height:23px}
+  .list-title,#mission-name{font-size:34px;line-height:39px}
+  .list-title{padding:58px 0 0}
+  .facts,.ses-line,.ses-time,.ses-none,.ses-group h2,.btn,.txt .sn,.tb,.act,.lbl,.legend,#agents,#turns-list .story,#since{font-size:15px;line-height:20px}
+  .axis text{font-size:13px}
+  #sessions{position:fixed;inset:0;z-index:1;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--side) calc(110px + env(safe-area-inset-bottom))}
+  #page{z-index:2;padding-bottom:calc(20px + env(safe-area-inset-bottom));transition:transform .5s var(--move);touch-action:pan-y}
+  body.hangar #page{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+  .listed:not(.hangar) #page{box-shadow:-10px 0 30px #0002}
+  .listed.hangar:not(.clock) #page,.listed.hangar.clock #sessions{display:none}
+  .listed.hangar #slot-home{display:none} /* the clock is alone: a question opens in a sheet over the list */
+  #page.off{transform:translateX(100%)}
+  .ses-find{height:44px;margin:12px 0 4px;border-radius:12px} #side,#keys-btn{display:none}
+  .ses-group h2{margin:24px 16px 8px}
+  .ses-group>div{border-radius:var(--r-group);overflow:hidden;background:var(--panel)}
+  .ses{overflow:hidden;border-radius:0}
+  .ses-face{z-index:1;gap:8px;min-height:66px;padding-right:16px;border-radius:0;background:var(--panel);touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  .ses a{padding:9px 0 9px 40px;border-radius:0} .ses a:before{left:16px;width:11px;height:11px;margin-top:-5.5px}
+  .ses-face:active{background:color-mix(in srgb,var(--panel),var(--ink) 9%)}
+  .ses+.ses .ses-face:before{content:"";position:absolute;top:0;left:40px;right:0;border-top:1px solid var(--line)}
+  .ses-later:focus-visible{z-index:2;outline-offset:-4px}
+  .ses-later{position:absolute;right:0;top:0;bottom:0;width:88px;border-radius:0;background:var(--need)!important;color:#3a1c00;font-weight:600;opacity:0;transition:opacity 0s .5s} /* no amber edge at a row's round corner */
+  .ses-later:focus-visible,.ses-face[style*=translateX]+.ses-later{opacity:1;transition:none}
+  .ses-ask{position:relative;flex:none;min-height:34px;padding:0 15px;border-radius:99px;background:var(--act)!important;color:var(--onact);font-size:15px;font-weight:600}
+  .ses-ask:after{content:"";position:absolute;inset:-6px}
+  .ses:has(.ses-ask:not([hidden])) .ses-time,.ses:has(.ses-ask:not([hidden])) .ses-go{display:none}
+  #bar{height:52px;margin:0 -8px;pointer-events:auto}
+  #back-btn{position:absolute;left:0;top:4px;gap:4px;padding:0 8px;font-size:17px} #back-btn svg{width:12px;height:20px}
+  #menu-btn{display:none;position:absolute;right:0;top:4px;font-size:17px}
+  .hangar #back-btn,body:not(.listed) #back-btn{display:none}
+  #mission{padding:6px 0 18px}
+  .title{flex-basis:100%}
+  #tabs{position:fixed;z-index:30;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));display:none;grid-template-columns:repeat(2,92px);gap:2px;padding:5px;border-radius:99px;background:var(--glass);-webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);box-shadow:var(--float),inset 0 0 0 1px var(--line);transform:translateX(-50%)}
+  .listed.hangar #tabs{display:grid}
+  #tabs:before{content:"";position:absolute;left:5px;top:5px;bottom:5px;width:92px;border-radius:99px;background:var(--hover);transition:transform .45s var(--move)}
+  .clock #tabs:before{transform:translateX(94px)}
+  #tabs button{position:relative;min-height:50px;padding:0;border:0;background:none;font-size:12px;line-height:16px;font-weight:500;text-align:center;cursor:pointer} #tabs .ic{display:block;width:24px;height:24px;margin:0 auto 1px}
+  #tabs [aria-current=true]{color:var(--cyan)}
+  .listed.hangar #notice{bottom:calc(100px + env(safe-area-inset-bottom))}
+  .listed.hangar:has(#notice:not(:empty)) :is(#page,#sessions){padding-bottom:calc(280px + env(safe-area-inset-bottom))} /* the last control scrolls clear of both */
 }
-/* Phone: the text comes first and the bar sits under it, full width. The header's controls fold behind Menu. */
+/* Phone: the text comes first and the bar sits under it, full width. The session's tools fold behind Menu. */
 @media (max-width:720px){
-  html{scroll-padding-top:70px}
-  #top,#mission,#missions,#since,#waiting,#foot,main{padding-left:14px;padding-right:14px}
-  #slot-home #reply-slot:has(.rp-card:not([hidden]),.rp-status:not(:empty):not(.rp-sr)){padding:14px}
-  .brand{margin-right:auto}
-  #menu-btn{display:inline-flex}
-  #top #picker-cell{display:none;justify-content:flex-start} #top.menu #picker-cell{display:flex}
-  #top.menu #menu-tools{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%}
+  #menu-btn{display:inline-flex} .hangar #menu-btn{display:none}
+  #top{flex:1 1 100%;justify-content:flex-start;margin:0 -12px}
+  #top #picker-cell{display:none;flex-wrap:wrap;margin-left:0} #top.menu #picker-cell{display:flex}
+  #top.menu #menu-tools{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%;padding:4px 12px}
+  body:not(.hangar) #top:not(.menu){display:none}
+  .hangar #mission{position:relative} .hangar #top{position:absolute;right:0;top:4px;margin:0} /* one button: beside the title */
+  #waiting{flex-wrap:wrap} #waiting>div{flex-basis:calc(100% - 23px)} #waiting>.btn{margin-left:11px} /* the button under the text, in line with it */
+  #tools{gap:8px} #range-seg{flex:1;width:auto} #tools .vsw{margin-left:0} #tools .btn{padding:0 10px}
   .legend{display:none}
-  #picker{flex:1 1 100%;max-width:100%}
-  #stick{display:contents} /* only the waiting line stays in view, so the page keeps its height */
-  #mission,#progress{background-color:var(--panel)}
-  #mission{gap:10px 20px} .title{flex-basis:100%} #mission-name{font-size:19px;-webkit-line-clamp:3}
-  .stat{flex:1 1 40%} .stat .num{font-size:16px}
-  #waiting{position:sticky;top:0;z-index:20;border-bottom:1px solid var(--amber)}
   .th{display:block}
-  .txt{min-height:44px;padding:10px 4px 4px 10px}
-  .bar-slot{min-height:44px}
-  .dep{display:none} /* the sentence says what a task waits for */
-  .tb,.act,.task #reply-slot{padding-left:13px;padding-right:4px}
-  [data-key=mission] .bar-slot{display:none}
-  .story li{grid-template-columns:66px minmax(0,1fr);gap:8px}
-  .l{grid-template-columns:64px minmax(0,1fr);gap:0 8px;padding:4px 10px;white-space:normal;overflow-wrap:anywhere} .l .tx{grid-column:1/3}
+  .bar-slot{min-height:36px} [data-key=mission] .bar-slot{display:none}
+  .txt{min-height:54px;padding:11px 16px 4px}
+  .task:first-child .txt{border-radius:var(--r-group) var(--r-group) 0 0}
+  [data-key=mission] .txt{padding-bottom:11px}
+  .l{grid-template-columns:64px minmax(0,1fr);gap:0 8px;padding:4px 16px;white-space:normal;overflow-wrap:anywhere} .l .tx{grid-column:1/3}
   .tb .l{padding:4px 0}
-  #hangar{padding:14px}
-  #foot{padding-bottom:72px} /* clear of the notice */
 }
 </style>
 <link rel="stylesheet" href="review.css">
 <link rel="stylesheet" href="reply.css">
 </head>
 <body>
-<header id="top">
-  <div class="brand"><span id="link" class="lamp"></span>CC<b>//</b>COCKPIT</div>
-  <button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button>
-  <button class="btn" id="notify-btn" aria-label="Turn desktop notifications on" hidden></button>
-  <button class="btn" id="menu-btn" aria-expanded="false" aria-controls="picker-cell menu-tools">Menu</button>
-  <div id="picker-cell"><select id="picker" title="Switch session" aria-label="Switch session"></select><a class="btn" id="hangar-btn" href="/">All sessions</a><button class="btn" id="replay-btn" title="Play this session back from the start">Replay</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">Copy summary</button><button class="btn" id="recap-btn" title="Save a picture of this mission's numbers" hidden>Save recap</button></div>
-  <div id="menu-tools"></div>
-</header>
-<div id="stick">
-  <section id="mission" aria-label="Mission">
-    <div class="title"><h1 id="mission-name">Awaiting flight plan…</h1><div class="pb"><span id="project" title="Project">—</span><span class="at">, branch </span><span id="branch" title="Branch">—</span></div></div>
-    <div class="stat s-status"><div class="lbl">Status</div><div class="num" id="status">—</div></div>
-    <div class="stat"><div class="lbl">Done</div><div class="num" id="done-of">—</div></div>
-    <div class="stat" title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><div class="lbl" id="eta-lbl">Expected finish</div><div class="num" id="eta">—</div></div>
-    <div class="stat"><div class="lbl">Cost so far</div><div class="num" id="cost">—</div></div>
-  </section>
-  <div id="progress"></div>
-  <div id="waiting"><div><span id="waiting-text" role="alert"></span> <span id="waiting-age"></span></div><button class="btn" id="waiting-go">Show the task</button></div>
-</div>
+<div id="desk">
+<aside id="sessions" aria-label="Sessions" hidden>
+  <h2 class="list-title">Sessions</h2>
+  <nav id="side" aria-label="Pages"><a class="btn" id="hangar-btn" href="/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h9M8 12h12M5 18h8"/></svg>All sessions</a></nav>
+  <div id="session-list"></div>
+  <button class="btn" id="keys-btn">Keyboard</button>
+</aside>
+<div id="page">
+<div id="bar"><button class="btn" id="back-btn"><svg class="ic" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2L2 10l8 8"/></svg>Sessions</button><b id="bar-name" aria-hidden="true"></b><button class="btn" id="menu-btn" aria-expanded="false" aria-controls="top">Menu</button></div>
+<section id="mission" aria-label="Mission">
+  <div class="title"><h1 id="mission-name" tabindex="-1">Untitled session</h1>
+    <p class="facts"><span class="pb"><span id="project" title="Project">—</span><span class="at" id="branch-at">, branch </span><span id="branch" title="Branch">—</span></span>
+    <span class="stat s-status" id="status">—</span>
+    <span class="stat" id="status-why" hidden></span>
+    <span class="stat" hidden><span id="done-of">—</span> tasks done</span>
+    <span class="stat" hidden title="Estimated finish: when the last task on the critical path should end, using the median time of finished tasks"><span id="eta-lbl">Finish</span> <span id="eta">—</span></span>
+    <span class="stat" hidden>Cost <span id="cost">—</span></span></p></div>
+  <div id="top">
+    <div id="picker-cell"><button class="btn" id="replay-btn" title="Play this session back from the start">Replay</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">Copy summary</button><button class="btn" id="recap-btn" title="Save a picture of this mission's numbers" hidden>Save recap</button><button class="btn" id="share-btn" title="A picture of this finished mission to share" hidden>Share</button></div>
+    <button class="btn" id="notify-btn" aria-label="Turn desktop notifications on" hidden></button>
+    <button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button>
+    <div id="menu-tools"></div>
+  </div>
+</section>
+<div id="waiting"><div><span id="waiting-text" role="alert"></span> <span id="waiting-age"></span></div><button class="btn" id="waiting-go">Show the task</button></div>
 <div id="slot-home"><div id="reply-slot"></div></div>
-<div id="live" class="sr" role="status"></div>
 <nav id="missions" aria-label="Missions"></nav>
 <div id="since" role="status" hidden><span id="since-text"></span><button class="btn" id="since-x" aria-label="Dismiss">✕</button></div>
 <main id="cockpit">
   <div id="tools">
+    <span class="seg" id="range-seg" role="group" aria-label="Timeline range" hidden><button class="btn" data-range="now">Now</button><button class="btn" data-range="all">Whole mission</button></span>
     <span class="seg vsw" role="group" aria-label="Timeline by"><button class="btn" data-view="tasks">Tasks</button><button class="btn" data-view="agents">Agents</button></span>
     <span class="seg" id="feed-seg" role="group" aria-label="What happened, as"><button class="btn" data-feed="story" title="What happened, in plain sentences">Story</button><button class="btn" data-feed="details" title="The full activity log">Details</button><button class="btn" data-feed="changes" title="The files this session changed, by task">Changes</button></span>
     <button class="btn" id="nums-btn" aria-expanded="false" aria-controls="kpis">More numbers</button>
-    <span class="legend" id="legend"></span>
   </div>
   <section id="kpis" aria-label="More numbers" hidden>
     <div class="kpi"><div class="lbl">Tasks</div><div class="num" id="k-total">0</div></div>
-    <div class="kpi g"><div class="lbl">Complete</div><div class="num" id="k-done">0</div></div>
-    <div class="kpi c"><div class="lbl">In progress</div><div class="num" id="k-run">0</div></div>
+    <div class="kpi"><div class="lbl">Complete</div><div class="num" id="k-done">0</div></div>
+    <div class="kpi"><div class="lbl">In progress</div><div class="num" id="k-run">0</div></div>
     <div class="kpi"><div class="lbl">Ready</div><div class="num" id="k-queued">0</div></div>
     <div class="kpi" title="Waiting for another task to finish"><div class="lbl">Blocked</div><div class="num" id="k-blocked">0</div></div>
-    <div class="kpi r" title="In progress with no activity for 5 minutes"><div class="lbl">Stalled</div><div class="num" id="k-stalled">0</div></div>
-    <div class="kpi c" title="Sub-agents running now"><div class="lbl">Agents</div><div class="num" id="k-agents">0</div></div>
+    <div class="kpi" title="In progress, and nothing has happened for 5 minutes"><div class="lbl">Quiet</div><div class="num" id="k-stalled">0</div></div>
+    <div class="kpi" title="Sub-agents running now"><div class="lbl">Agents</div><div class="num" id="k-agents">0</div></div>
     <div class="kpi"><div class="lbl">Tool calls</div><div class="num" id="k-tools">0</div></div>
     <div class="kpi" title="Files changed"><div class="lbl">Files</div><div class="num" id="k-files">0</div></div>
     <div class="kpi" id="k-usage-cell" title="Cost at API list prices, and tokens this mission (input + output + cache). Updated each time Claude stops."><div class="lbl">Cost and tokens</div><div class="num" id="k-usage">—</div></div>
-    <div class="kpi"><div class="lbl">Mission clock</div><div class="num" id="clock">T+00:00</div></div>
+    <div class="kpi"><div class="lbl">Time taken</div><div class="num" id="clock">—</div></div>
   </section>
-  <section id="crew" aria-label="Agents"><button class="btn" id="crew-btn" aria-expanded="false" aria-controls="agents"></button><div id="agents" hidden></div></section>
-  <section id="log-panel" aria-label="Activity log" hidden><div id="log" tabindex="0"></div></section>
   <section id="changes-panel" aria-label="Changes" hidden>
     <div id="changes-bar"><p id="changes-say"></p><button class="btn" id="changes-go"></button></div>
     <div id="changes"></div>
   </section>
-  <section id="gantt-panel" aria-label="Timeline"><div id="gantt-wrap"><div id="rows"></div><svg id="gantt"></svg></div></section>
+  <section id="gantt-panel" aria-label="Timeline"><div id="turns" hidden><div id="turns-note"></div><div id="turns-list"></div></div><div id="gantt-wrap"><div id="rows"></div><svg id="gantt"></svg></div><div class="legend" id="legend"></div></section>
+  <section id="crew" aria-label="Agents"><button class="btn" id="crew-btn" aria-expanded="false" aria-controls="agents"></button><div id="agents" hidden></div></section>
+  <section id="log-panel" aria-label="Activity log" hidden><div id="log" tabindex="0"></div></section>
 </main>
-<section id="hangar"></section>
-<footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><span id="ver"></span><span id="team"></span><div id="demo">Demo, a simulated session <button class="btn" id="replay">Replay</button></div></footer>
+<section id="shared-clock" aria-label="All sessions on one clock"></section>
+<footer id="foot"><span id="link" class="lamp"></span><span>Mission Cockpit</span> · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><span id="ver"></span><span id="team"></span><div id="demo">Demo, a simulated session <button class="btn" id="replay">Replay</button></div></footer>
+</div>
+</div>
+<nav id="tabs" aria-label="Pages"><button data-tab="sessions" aria-current="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Sessions</button><button data-tab="clock"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h9M8 12h12M5 18h8"/></svg>Clock</button></nav>
+<div id="live" class="sr" role="status"></div>
+<div id="toast" aria-hidden="true"></div>
 <div id="tip"></div>
+<dialog id="keys" aria-labelledby="keys-title"><h2 id="keys-title">Keyboard</h2><dl><dt>J</dt><dd>Next session</dd><dt>K</dt><dd>Previous session</dd><dt>N</dt><dd>Next session that needs you</dd><dt>A</dt><dd>All sessions</dd><dt>/</dt><dd>Find a session</dd><dt>?</dt><dd>Show these keys</dd></dl><form method="dialog"><button class="btn">Close</button></form></dialog>
 <div id="notice" role="status"></div>
 
 <script src="core.js"></script>
@@ -371,7 +473,10 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
 <script src="plan.js"></script>
 <script src="review.js"></script>
 <script src="reply.js"></script>
+<script src="sessions.js"></script>
+<script src="motion.js"></script>
 <script src="demo.js"></script>
+<script src="share.js"></script>
 <script src="page.js"></script>
 </body>
 </html>

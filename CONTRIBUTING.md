@@ -34,10 +34,13 @@ See [How it works](README.md#how-it-works) for how the parts talk. Under `missio
 | `scripts/gitremote.js`, `scripts/team.js`, `scripts/board.js` | Project id; opt-in publisher; board server |
 | `web/core.js` | The reducer and story, shared by server and page |
 | `web/index.html`, `web/page.js` | The cockpit page (vanilla JS and SVG) |
+| `web/motion.js` | Page changes, gliding rows, the sheet and the phone swipes |
 | `web/gantt.js` | The timeline chart, shared with the board |
 | `web/reply.js`, `web/reply.css` | Pairing, answer cards, plan review and notes |
+| `web/sessions.js` | The session list (groups, search, Later and keys) and the shared clock on All sessions |
 | `web/plan.js` | Plan display, diff and matching |
 | `web/review.js`, `web/review.css` | Changes by task and the recap picture |
+| `web/share.js` | The finish moment and the picture to share |
 | `web/board.html`, `web/board.css`, `web/board-page.js` | The team board page |
 
 A new file in `web/` also needs adding to the server's static list and to `.github/workflows/pages.yml`. `scripts/spike-dialog.md` is the live check for answering.

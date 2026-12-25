@@ -6,7 +6,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { TOOLS } = require('./replies');
 
-function create({ cfg, Core, History }) {
+// cardOf(sid, state): the session's open question or plan card, or null; the server has them.
+function create({ cfg, Core, History, cardOf = () => null }) {
   const sessions = new Map(); // id -> {id, events, state, clients:Set, openedAt}
   const listeners = [];
 
@@ -23,13 +24,17 @@ function create({ cfg, Core, History }) {
   // A page can open a session before its first event, or one that never existed: don't keep those once nobody watches.
   function dropEmpty(s) { if (!s.events.length && !s.clients.size && sessions.get(s.id) === s) sessions.delete(s.id); }
 
+  // The session's one state.
+  function view(s, now = Date.now()) {
+    return Core.sessionView(s.state, now, cardOf(s.id, s.state));
+  }
   function info(s) {
     const st = s.state;
     const sum = Core.summary(st);
     const mission = st.missions[st.missions.length - 1];
-    const ln = Core.lane(st, Date.now());
+    const now = Date.now(), ln = Core.lane(st, now);
     return { id: s.id, label: (mission && mission.label) || st.meta.label, project: st.meta.project, branch: st.meta.branch,
-      started: st.meta.started, last: st.meta.last, status: Core.statusAt(st, Date.now()), mission: st.mission, watching: s.clients.size, lane: ln.lane, laneSince: ln.since, waiting: st.waiting || null, ...sum };
+      started: st.meta.started, last: st.meta.last, status: Core.statusAt(st, Date.now()), mission: st.mission, watching: s.clients.size, lane: ln.lane, laneSince: ln.since, waiting: st.waiting || null, view: view(s, now), ...sum };
   }
 
   function list() {
@@ -139,9 +144,9 @@ function create({ cfg, Core, History }) {
     s.events.push(ev);
     Core.apply(s.state, ev);
     if (s.events.length > 20000) {
-      // Keep every task/agent event; thin out the oldest tool events.
+      // Keep every task/agent event, and every answer from the user; thin out the oldest tool events.
       let drop = 5000;
-      s.events = s.events.filter(e => !((e.kind === 'tool' || e.kind === 'tool_start') && drop-- > 0));
+      s.events = s.events.filter(e => !(((e.kind === 'tool' && !TOOLS.has(e.name)) || e.kind === 'tool_start') && drop-- > 0));
     }
     for (const fn of listeners) fn(s, ev);
     save(s);
@@ -188,7 +193,7 @@ function create({ cfg, Core, History }) {
     return { s, before, planned };
   }
 
-  return { get, find, dropEmpty, info, list, all, record, handle, loadAll, flush, size: () => sessions.size, values: () => sessions.values(),
+  return { get, find, dropEmpty, info, view, list, all, record, handle, loadAll, flush, size: () => sessions.size, values: () => sessions.values(),
     onChange: fn => { listeners.push(fn); } };
 }
 

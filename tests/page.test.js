@@ -46,6 +46,19 @@ test('text tokens reach 4.5:1 in both themes', () => {
   }
   assert.deepEqual(bad, []);
 });
+test('text on a row or lane that is pointed at reaches 4.5:1 in both themes', () => {
+  for (const th of [dark, light]) {
+    const [f, p] = [th.hover, th.panel].map(h => h.slice(1).match(/../g).map(x => parseInt(x, 16)));
+    const back = '#' + p.map((v, i) => Math.round(v + (f[i] - v) * f[3] / 255).toString(16).padStart(2, '0')).join('');
+    for (const t of ['ink', 'dim', 'amber', 'red', 'cyan', 'green']) assert.ok(ratio(th[t], back) >= 4.5, `--${t} on ${back}: ${ratio(th[t], back).toFixed(2)}`);
+  }
+  assert.match(html, /\.clk:hover\{background-color:var\(--hover\)\}/);
+});
+test('the edge of a choice and of a text field reaches 3:1 in both themes', () => {
+  for (const th of [dark, light]) for (const b of ['panel', 'panel2', 'fill', 'sel']) assert.ok(ratio(th.edge, th[b]) >= 3, `--edge on --${b}: ${ratio(th.edge, th[b]).toFixed(2)}`);
+  const reply = fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'reply.css'), 'utf8');
+  assert.match(reply, /border:2px solid var\(--edge\)/); assert.match(reply, /\.rp-text\{[^}]*box-shadow:inset 0 0 0 1px var\(--edge\)/);
+});
 test('text on the needs-you row reaches 4.5:1 in both themes', () => {
   for (const th of [dark, light]) for (const t of ['ink', 'dim', 'hi', 'tx', 'amber', 'red', 'green']) assert.ok(ratio(th[t], th.warnbg) >= 4.5, `--${t}: ${ratio(th[t], th.warnbg).toFixed(2)}`);
 });
@@ -64,11 +77,14 @@ test('no text in --faint', () => {
 test('reduced motion stops the WAITING blink and the lamp pulse', () => {
   const rm = /@media \(prefers-reduced-motion:reduce\)\{([\s\S]*?)\n\}/.exec(css)[1];
   assert.match(rm, /\.pulse/);
-  assert.match(rm, /#status\.waiting/);
   assert.match(rm, /animation:none/);
 });
 test('focus-visible ring', () => {
-  assert.match(css, /:focus-visible\{outline:2px solid var\(--cyan\);outline-offset:2px\}/);
+  assert.match(css, /:focus-visible\{outline:3px solid var\(--cyan\);outline-offset:2px\}/);
+});
+test('a focused chart row has one ring, and what nothing uses is gone', () => {
+  assert.match(css, /\.row:focus-visible\{outline:none\}/);
+  assert.doesNotMatch(html, /--onaccent|#status\.waiting|class="kpi [gc]"/);
 });
 test('no sun or moon characters; the theme button carries an svg and a label', () => {
   assert.equal(/[\u2600\u263e]/.test(html), false);
@@ -88,13 +104,39 @@ test('gantt.js builds no href, on* or style from data', () => {
 // window and COPY SUMMARY overflowed. The header now wraps whenever it runs out of room, at any width.
 test('the header wraps instead of overflowing at any width', () => {
   assert.match(css, /#top\{[^}]*flex-wrap:wrap/, 'the base #top rule wraps');
-  assert.match(css, /#picker\{[^}]*max-width:\d+px/, 'a long session name cannot widen the picker without limit');
+  assert.match(css, /\.ses-name,\.ses-line\{[^}]*text-overflow:ellipsis/, 'a long session name cannot widen the list');
   assert.match(css, /#top #picker-cell\{[^}]*margin-left:auto/, 'a wrapped picker row sits on the right');
 });
 test('on a phone the picker row wraps its buttons instead of running off the screen', () => {
-  const narrow = /@media \(max-width:1050px\)\{([\s\S]*?)\n\}/.exec(css)[1];
+  const narrow = /@media \(max-width:720px\)\{([\s\S]*?)\n\}/.exec(css)[1];
   assert.match(narrow, /#top #picker-cell\{[^}]*flex-wrap:wrap/);
   assert.doesNotMatch(narrow, /#top #picker-cell\{[^}]*flex:none/);
+});
+
+/* ---------- the Desk (v1.14.0) ---------- */
+const at = (q, sel) => { const m = [...css.matchAll(new RegExp('@media \\(' + q + '\\)\\{([\\s\\S]*?)\\n\\}', 'g'))].map(x => x[1]).join('\n'); return sel ? (m.match(new RegExp('(?:^|[\\s}])' + sel.replace(/[.#]/g, '\\$&') + '\\{([^}]*)\\}')) || [])[1] || '' : m; };
+test('from 1050 px the session list stands left at 320 px, the session beside it', () => {
+  assert.match(at('min-width:1050px', '.listed #desk'), /grid-template-columns:320px minmax\(0,1fr\)/);
+  assert.match(at('min-width:1050px'), /#tabs[^{]*\{display:none/);
+});
+test('below 1050 px one page shows at a time, with the tab bar: Sessions and Clock', () => {
+  assert.match(at('max-width:1049px', '#sessions'), /position:fixed;inset:0/);
+  assert.match(at('max-width:1049px'), /\.listed\.hangar #tabs\{display:grid\}/);
+  assert.match(at('max-width:1049px'), /:root\{--ctl:44px/, 'controls are 44 px');
+  assert.deepEqual([...html.matchAll(/data-tab="(\w+)"/g)].map(m => m[1]), ['sessions', 'clock']);
+});
+test('three choices sit side by side and four stack', () => {
+  const reply = fs.readFileSync(path.join(WEB, 'reply.css'), 'utf8');
+  assert.match(reply, /@media \(min-width:721px\)\{\.rp-side\{grid-auto-flow:column/);
+  assert.match(fs.readFileSync(path.join(WEB, 'reply.js'), 'utf8'), /q\.options\.length < 4 \? ' rp-side'/);
+});
+test('Launch is gone', () => { assert.doesNotMatch(html, /Launch\b|liftoff|powerup|#launch/); });
+test('what a finger drags sideways leaves up and down to the browser', () => {
+  assert.match(at('max-width:1049px', '#page'), /touch-action:pan-y/); assert.match(at('max-width:1049px', '.ses-face'), /touch-action:pan-y/);
+});
+test('motion.js loads before the page; Reduce Motion stops every transition', () => {
+  assert.ok(html.indexOf('src="motion.js"') > 0 && html.indexOf('src="motion.js"') < html.indexOf('src="page.js"'));
+  assert.match(css, /prefers-reduced-motion:reduce\)\{[\s\S]*?transition:none!important/);
 });
 
 test('cockpit and board style their scrollbars with the theme variables (#43)', () => {
@@ -164,9 +206,9 @@ test('the usage KPI names unpriced models through the title property, not innerH
 });
 
 test('an empty Flight Plan explains what will appear, outside demo and replay (#71)', () => {
-  assert.ok(html.includes('NO FLIGHT PLAN FILED'));
+  assert.ok(html.includes('No tasks yet'));
   for (const p of ['Tasks appear here as Claude files them', 'The story, agents and numbers fill in as it works', 'opens by itself when the first task is filed', 'Try /cockpit demo to see a full mission.']) assert.ok(html.includes(p), p);
-  assert.match(html, /demo \? '<div class="empty"><b>NO FLIGHT PLAN FILED<\/b>Waiting for Claude/);
+  assert.match(html, /demo \? '<div class="empty"><b>No tasks yet<\/b>Waiting for Claude/);
 });
 
 test('desktop notifications are opt-in, guarded and ask only from the bell (#60)', () => {
@@ -206,37 +248,17 @@ test('since-you-left strip: visibilitychange, 60 s threshold, textContent, not i
   assert.match(fn[0], /demo/);
 });
 
-test('the pinned task card offers COPY RECOVERY PROMPT, only when there is a prompt, via copyText', () => {
+test('the pinned task card offers Copy recovery prompt, only when there is a prompt, via copyText', () => {
   const tip = html.slice(html.indexOf('function taskTip('), html.indexOf('var pinned = null;'));
   assert.match(tip, /Core\.recoveryPrompt\(st, tk, now\(\)\)/);
   assert.match(tip, /full && /);
-  assert.ok(tip.includes('COPY RECOVERY PROMPT'));
+  assert.ok(tip.includes('Copy recovery prompt'));
   assert.match(html, /Core\.recoveryPrompt\(st, tk, now\(\)\);\s*if \(p\) copyText\(p,/);
-});
-
-test('ALL SESSIONS groups sessions into NEEDS YOU, WORKING, IDLE and DONE lanes (#74, #75)', () => {
-  const fn = html.slice(html.indexOf('function hangarCard('), html.indexOf('function hangar('));
-  assert.ok(fn.length > 0 && /function renderHangar\(/.test(fn), 'hangarCard and renderHangar exist before hangar()');
-  const lanes = /var LANES = (\[.*\]);/.exec(html);
-  assert.ok(lanes, 'LANES list exists');
-  const order = ['NEEDS YOU', 'WORKING', 'IDLE', 'DONE'].map(h => lanes[1].indexOf("'" + h + "'"));
-  assert.ok(order.every(i => i > 0) && order.every((i, n) => !n || i > order[n - 1]), 'lane headings in order');
-  assert.match(fn, /s\.lane/);
-  assert.match(fn, /Nothing needs you/);
-  assert.match(fn, /esc\(Core\.trunc\(s\.waiting\.text/, 'the waiting text is escaped');
-  assert.match(fn, /'waiting ' \+/, 'a needs-you card shows how long it has waited');
-  assert.doesNotMatch(fn, /\+ s\.(label|project|branch|id) \+/, 'no unescaped session fields');
 });
 
 test('ALL SESSIONS counts sessions that need you in the tab title and refreshes the ages (#74)', () => {
   assert.match(html, /'\(' \+ need \+ '\) Needs you · Mission Cockpit'/);
   assert.match(html, /setInterval\(function \(\) \{ if \(hangarMode\) renderHangar\(\); \}, 1000\)/);
-});
-
-test('a hangar card labels itself by its lane, so a done mission never reads ACTIVE (#75)', () => {
-  const card = html.slice(html.indexOf('function hangarCard('), html.indexOf('function renderHangar('));
-  assert.match(card, /LANE_TAG\[s\.lane\]/);
-  assert.match(html, /var LANE_TAG = \{ needs: \['WAITING ON YOU'[^}]*done: \['DONE'/);
 });
 
 test('review: the since strip shows the true loop and mission counts (#63)', () => {

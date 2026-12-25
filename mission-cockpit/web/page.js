@@ -11,20 +11,19 @@ function setTheme(t) { theme = t; document.documentElement.setAttribute('data-th
 var st = Core.createState();
 var sel = null;              // selected mission, null = follow latest
 var hover = null;            // {type:'task'|'agent', key}
-var demo = false, sessionId = null, es = null;
+var demo = false, sessionId = null, es = null; // es: the page's one open stream
 var dirty = true;
 var summaryFooter = true;    // server setting: end COPY SUMMARY with the "Tracked with" link
 var coreOpts = {};           // server settings: loop thresholds (from init)
 
 function now() { return Date.now(); }
-var pad = Core.pad, dur = Core.dur, compact = Core.compact, money = Core.fmtCost, esc = Core.label, clockStr = Core.clockStr, hhmmss = Core.hhmmss;
+var pad = Core.pad, dur = Core.dur, compact = Core.compact, money = Core.fmtCost, esc = Core.label, hhmmss = Core.hhmmss;
 // Rewrite an element only when its HTML changes, so a hover or a click on it isn't lost mid-render.
 function put(el, html) { if (el._html !== html) { el._html = html; el.innerHTML = html; } }
 var clockFmt = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
 function clockTime(t) { return clockFmt.format(t); } // "4:58 PM", as this browser writes it
 // A button that shows and hides another element.
 function setOpen(btn, el, open) { btn.setAttribute('aria-expanded', String(open)); el.hidden = !open; }
-function ago(t) { var s = (now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; }
 function usageTxt(u) { return u ? ' · ' + compact(u.tokens) + (u.cost != null ? ' · ' + money(u.cost) : '') : ''; }
 var shortType = Gantt.shortType, sdur = Gantt.sdur;
 function color(key) { return Gantt.color(st, key); }
@@ -33,7 +32,7 @@ function curMission() { return sel || st.mission; }
 function ownerOf(tk) { return Gantt.ownerOf(st, tk); }
 // LOOPING (#13): an amber badge on the crew card, with what it keeps doing underneath.
 function loopOf(key) { return key ? st.loops[key] : null; }
-function loopBadge(key) { var lp = loopOf(key); return lp ? '<span class="loopbadge" title="' + esc(lp.text) + '">LOOPING</span>' : ''; }
+function loopBadge(key) { var lp = loopOf(key); return lp ? '<span class="loopbadge" title="' + esc(lp.text) + '">Looping</span>' : ''; }
 function loopLine(key) { var lp = loopOf(key); return lp ? '<div class="ln loop" title="' + esc(lp.text) + '">⟲ ' + esc(lp.text) + '</div>' : ''; }
 
 var iconHref = $('favicon').getAttribute('href'), iconShown = null, ICON_DOT = { waiting: '#ffb347', done: '#3ee08f' };
@@ -52,31 +51,46 @@ function askerName(c) {
 }
 
 /* ---------- header, missions, kpis ---------- */
-var STATUS = { active: 'Active', idle: 'Idle', ended: 'Ended', waiting: 'Waiting on you' };
+// The words of the session list. "Your turn" is not "finished": Claude has only stopped talking.
+var STATE = { working: ['Working', 'working'], stuck: ['Stuck', 'stuck'], turn: ['Your turn', 'turn'], done: ['Done', 'done'] };
+// [word, class, line] of this session now, the same everywhere on the page as in the list.
+function stateNow() {
+  var v = Core.sessionView(st, now(), CockpitReply.showing());
+  return (STATE[v.state] || ['Needs you', 'needs']).concat(v.line);
+}
 function renderTop() {
+  document.body.classList.toggle('blank', !loaded && !demo);
   var m = st.missions[curMission() - 1];
-  $('mission-name').textContent = m ? Core.visible(m.label) : Core.visible(st.meta.label) || 'Awaiting flight plan…';
+  $('mission-name').textContent = m ? Core.visible(m.label) : Core.visible(st.meta.label) || (loaded || demo ? 'Untitled session' : listed());
   $('mission-name').title = m ? Core.visible(m.label) : '';
-  $('project').textContent = Core.visible(st.meta.project) || '—';
-  $('branch').textContent = Core.visible(st.meta.branch) || '—';
+  $('bar-name').textContent = $('mission-name').textContent;
+  var project = Core.visible(st.meta.project || ''), branch = Core.visible(st.meta.branch || '');
+  $('project').textContent = project; $('branch').textContent = branch;
+  $('branch-at').textContent = !branch ? '' : project ? ', branch ' : 'Branch ';
+  $('project').parentNode.hidden = !project && !branch;
   var status = shownStatus = Core.statusAt(st, now()), s = $('status');
-  s.className = 'num ' + status;
-  s.textContent = demo && status === 'active' ? (demo === 'replay' ? 'Replay' : 'Demo') : STATUS[status] || '—';
+  var said = stateNow();
+  $('status-why').hidden = said[1] !== 'stuck'; $('status-why').textContent = said[1] === 'stuck' ? said[2] : '';
+  s.className = 'stat s-status ' + said[1];
+  s.textContent = demo && status === 'active' ? (demo === 'replay' ? 'Replay' : 'Demo') : said[0];
   renderNotice();
+  $('waiting-go').textContent = hasTask() ? 'Show the task' : 'Show me';
   var w = $('waiting');
   // The text is an alert, so it is written once; its age ticks outside it.
-  var ask = CockpitReply.showing(), paired = CockpitReply.paired();
+  var ask = bannerAsk(), paired = CockpitReply.paired();
   if (st.waiting || ask) {
     w.style.display = 'flex';
-    put($('waiting-text'), '<b>Waiting on you</b>' + esc(ask ? askerName(ask) + (ask.tool === 'ExitPlanMode' ? ' wants you to review a plan' : ' has a question') : st.waiting.text));
+    put($('waiting-text'), '<b>Needs you</b>' + esc(ask ? askerName(ask) + (ask.tool === 'ExitPlanMode' ? ' wants you to review a plan' : ' has a question') : st.waiting.text));
     // Only a question or a plan can be answered here: a permission stays in the terminal.
     var left = demoUntil && demoLeft();
     var how = demoUntil ? CockpitReply.hasDraft() ? '. The demo waits for you to send it' : '. The demo carries on by itself in ' + dur(Math.max(0, left)) : ask ? '' : !paired ? '. Answer in Claude Code'
       : CockpitReply.asks(st) ? '' : '. This one is answered in the terminal';
+    w.classList.toggle('said', !demoUntil && !!(ask || (paired === false && CockpitReply.asks(st)))); // its card, just below, says it
     $('waiting-age').textContent = 'For ' + dur(now() - (ask || st.waiting).t) + how;
   }
   else { w.style.display = 'none'; put($('waiting-text'), ''); }
   $('recap-btn').hidden = !curMission() || Core.missionState(st, curMission()) !== 'done';
+  $('share-btn').hidden = $('recap-btn').hidden || Core.missionState(shareFrom(), curMission()) !== 'done';
   setFavicon(Core.iconState(st));
   renderNotify();
   document.title = (st.waiting ? '⚠ Waiting · ' : '') + 'Mission Cockpit';
@@ -84,7 +98,7 @@ function renderTop() {
 
   var tabs = '';
   if (st.missions.length > 1) {
-    tabs += '<button class="tab follow' + (sel ? '' : ' on') + '" data-m="0">● FOLLOW LIVE</button>';
+    tabs += '<button class="tab follow' + (sel ? '' : ' on') + '" data-m="0">Follow live</button>';
     var mt = Core.missionTabs(st), byN = {};
     st.missions.forEach(function (mm) { byN[mm.n] = mm; });
     if (mt.shelf.length) {
@@ -115,14 +129,26 @@ function renderTop() {
   ['k-total', 'k-done', 'k-run', 'k-queued', 'k-blocked', 'k-stalled', 'k-agents', 'k-tools', 'k-files'].forEach(function (id) {
     $(id).parentNode.classList.toggle('zero', $(id).textContent === '0');
   });
-  var T = Math.max(1, k.total);
-  put($('progress'), '<i style="width:' + (k.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (k.running / T * 100) + '%;background:var(--cyan)"></i>');
+}
+// The card the banner is about. null when a permission came after it: no card says that.
+function bannerAsk() {
+  var ask = CockpitReply.showing();
+  return ask && st.waiting && st.waiting.t > ask.t && !CockpitReply.asks(st) ? null : ask;
+}
+// The shown mission's time. Once finished, a replay tells the recording's: its own times are squeezed.
+function tookNow() {
+  var m = curMission(), own = m ? Core.missionTime(st, m) : null;
+  return own && own.end && demo === 'replay' ? Core.missionTime(truth, m) : own;
+}
+// A session whose events have not come yet goes by its name in the list.
+function listed() {
+  var s = (hangarList || []).filter(function (x) { return x.id === sessionId; })[0];
+  return Core.visible(s && s.label) || 'Opening the session';
 }
 function renderClock() {
-  var m = st.missions[curMission() - 1];
-  var start = m ? m.started : st.meta.started;
-  var end = Core.statusAt(st, now()) === 'active' ? now() : (st.meta.last || now());
-  $('clock').textContent = start ? clockStr(end - start) : 'T+00:00';
+  var time = tookNow(), start = time ? time.start : st.meta.started;
+  var end = time && time.end || (Core.statusAt(st, now()) === 'active' ? now() : st.meta.last || now());
+  $('clock').textContent = start ? Core.took(Math.max(0, end - start)) : '—';
 }
 $('missions').addEventListener('click', function (e) {
   var b = e.target.closest('button.tab'); if (!b) return;
@@ -134,16 +160,16 @@ $('menu-btn').addEventListener('click', function () { this.setAttribute('aria-ex
 var phone = matchMedia('(max-width:720px)');
 function placeTools() {
   var to = $(phone.matches ? 'menu-tools' : 'tools');
-  if ($('nums-btn').parentNode !== to) [$('feed-seg'), $('nums-btn')].forEach(function (el) { to.insertBefore(el, phone.matches ? null : $('legend')); });
+  if ($('nums-btn').parentNode !== to) [$('feed-seg'), $('nums-btn')].forEach(function (el) { to.appendChild(el); });
 }
 phone.addEventListener('change', placeTools); placeTools();
 // To the card Claude is waiting on, else to the row; one that belongs to no task waits in the Mission row.
 $('waiting-go').addEventListener('click', function () {
   sel = null; if (view !== 'tasks' || feedView === 'changes') setView('tasks');
   renderAll();
-  var ask = CockpitReply.showing(), to = ask && ask.el.querySelector('input,.rp-scroll');
+  var ask = bannerAsk(), waits = rowEls[Core.taskOf(st.waiting, st) || 'mission'], to = ask && ask.el.querySelector('input,.rp-scroll');
   if (to) { ask.el.scrollIntoView({ block: 'center' }); to.focus({ preventScroll: true }); return; }
-  var b = $('rows').querySelector('.s-needs button'); if (!b) return;
+  var b = $('turns').hidden ? !ask && waits && waits.btn || $('rows').querySelector('.s-needs button') : waitingLine($('turns-list').querySelector('section')); if (!b) return;
   b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'center' });
 });
 $('missions').addEventListener('change', function (e) { sel = +e.target.value || null; dirty = true; });
@@ -152,11 +178,11 @@ $('missions').addEventListener('change', function (e) { sel = +e.target.value ||
 var lastSch = null;
 
 // Only the kinds the current view shows (D10).
-var LEGEND = [['done', 'background:var(--green)', 'done'], ['work', 'background:var(--cyan)', 'working'], ['inflight', 'background:var(--cyan)', 'working'],
-  ['needs', 'background:var(--amber)', 'needs you'], ['stuck', 'background:var(--red)', 'stuck'], ['forecast', 'background:transparent;border:1px dashed var(--dim)', 'forecast'],
-  ['ghost', 'background:transparent;border:1px dashed var(--ink)', 'planned'], ['critical', 'background:var(--cyan);height:2px;vertical-align:3px', 'critical path'],
+var LEGEND = [['done', 'background:var(--good)', 'done'], ['work', 'background:var(--work)', 'working'], ['inflight', 'background:var(--work)', 'working'],
+  ['needs', 'background:var(--need)', 'needs you'], ['stuck', 'background:var(--stuck)', 'stuck'], ['forecast', 'background:var(--quiet);opacity:.4', 'forecast'],
+  ['ghost', 'background:transparent;border:1px dashed var(--dim)', 'planned'],
   ['busy', 'background:var(--ink)', 'busy'], ['idle', 'background:repeating-linear-gradient(45deg,var(--line2) 0 2px,transparent 2px 4px)', 'idle'],
-  ['err', 'background:var(--red);width:9px;clip-path:polygon(0 0,100% 0,50% 100%)', 'failure'], ['loop', 'background:var(--amber);width:9px;border-radius:50%', 'looping'],
+  ['err', 'background:var(--dim);width:9px;clip-path:polygon(0 0,100% 0,50% 100%)', 'failure'], ['loop', 'background:var(--stuck);width:9px;border-radius:50%', 'looping'],
   ['compact', 'background:var(--violet);width:9px;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)', 'compacted']];
 function renderLegend(kinds) {
   put($('legend'), LEGEND.filter(function (x) { return kinds[x[0]]; }).map(function (x) { return '<span><i style="' + x[1] + '"></i>' + x[2] + '</span>'; }).join(''));
@@ -183,19 +209,32 @@ document.querySelectorAll('[data-view]').forEach(function (b) {
   b.addEventListener('click', function (e) { e.stopPropagation(); setView(b.getAttribute('data-view')); });
 });
 
+// Now, or the whole mission (gantt.js windowOf). A finished one always shows whole, so it has no switch.
+var range = 'now', slideBars = false, slidUntil = 0; // slidUntil: the bars are on their way, so the chart is left alone
+try { if (localStorage.getItem('cockpit-range') === 'all') range = 'all'; } catch (e) {}
+function showRange() { $('range-seg').classList.toggle('all', range === 'all'); document.querySelectorAll('[data-range]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-range') === range)); }); }
+document.querySelectorAll('[data-range]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    range = b.getAttribute('data-range'); try { localStorage.setItem('cockpit-range', range); } catch (e) {}
+    showRange(); slideBars = dirty = true;
+  });
+});
+showRange();
+// Silence alone is never "stuck": five quiet minutes with nothing running is your turn, as in the session list.
+function quiet(t) { return st.meta.status === 'active' && Core.sessionView(st, t, null).state === 'turn'; }
 function lanesOf(m, t) { return Gantt.lanesOf(st, m, t); }
 function laneTip(key, full) {
   var m = curMission(), t = now(), ln = lanesOf(m, t).filter(function (x) { return x.key === key; })[0];
   if (!ln) return '';
   var a = st.agents[key], b = Core.busyStats(st, key, ln.s, ln.e), idleMs = b.idle.reduce(function (n, g) { return n + g[1] - g[0]; }, 0);
   var u = key === 'main' ? st.mainUsage : a && a.usage, marks = st.marks.filter(function (mk) { return mk.agent === key && mk.t >= ln.s && mk.t <= ln.e; });
-  var rows = [['STATUS', key === 'main' ? String(shownStatus || st.meta.status).toUpperCase() : a.status.toUpperCase()], ['LAUNCHED', hhmmss(ln.s)],
+  var rows = [['STATUS', key === 'main' ? stateNow()[0] : a.status], ['LAUNCHED', hhmmss(ln.s)],
     ['BUSY', b.pct + '%  (' + dur(b.busyMs) + ' of ' + dur(ln.e - ln.s) + ')'], ['IDLE GAPS', b.idle.length ? b.idle.length + '  (' + dur(idleMs) + ')' : 'none'],
     ['TOOL CALLS', String(key === 'main' ? Core.summary(st, m).tools - st.agentOrder.reduce(function (n, k) { return n + st.agents[k].tools; }, 0) : a.tools)],
     ['LAST TOOL', (key === 'main' ? st.mainLast : a.lastTool) || '—'], ['TOKENS', u ? compact(u.tokens) : '—'], ['COST', u && u.cost != null ? money(u.cost) : '—'],
     ['MARKS', marks.length ? marks.map(function (mk) { return mk.kind; }).join(', ') : 'none']];
   return '<div class="t1">' + esc(whoName(key)) + '</div><div class="t2">' + esc(key === 'main' ? 'Orchestrator' : a.desc) + '</div>' +
-    '<table>' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
+    '<table>' + rows.map(function (r) { return '<tr><td>' + r[0].charAt(0) + r[0].slice(1).toLowerCase() + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
     (full ? '' : '<div style="color:var(--dim);margin-top:6px">click to pin</div>');
 }
 function tipFor(key, full) {
@@ -204,12 +243,12 @@ function tipFor(key, full) {
 }
 function renderLanes() {
   var wrap = $('gantt-wrap'), svg = $('gantt'), t = now();
-  wrap.className = 'lanes'; $('rows').hidden = true; placeSlot();
-  var r = Gantt.lanes(st, curMission(), { now: t, width: wrap.clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, running: TONES.work[1] });
+  wrap.className = 'lanes'; $('rows').hidden = true;
+  var r = Gantt.lanes(st, curMission(), { now: t, width: wrap.clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, running: TONES.work[1], clock: true });
   var em = wrap.querySelector('.empty');
   if (!r) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, ''); renderLegend({});
-    if (!em) wrap.insertAdjacentHTML('beforeend', '<div class="empty"><b>NO CREW YET</b>Lanes appear once Claude starts the mission…</div>');
+    if (!em) wrap.insertAdjacentHTML('beforeend', '<div class="empty"><b>No agents yet</b>Lanes appear once Claude starts the mission…</div>');
     return;
   }
   if (em) em.remove();
@@ -217,25 +256,26 @@ function renderLanes() {
   keepFocus(svg, r.svg);
   renderLegend(r.kinds);
   if (pinned) { var ph = tipFor(pinned, true); if (ph) put(tip, ph); }
-  renderEta(r.fc, r.pva, t);
+  renderEta(r.fc, t);
 }
-// The header's ETA, or once the mission is done its verdict against the ETA at start (P2); both views.
-function renderEta(fc, pva, t) {
-  if (pva) {
-    $('eta-lbl').textContent = 'Plan vs. actual';
-    put($('eta'), esc(dur(pva.actual)) + ' <span style="color:var(--dim)">vs ' + esc(dur(pva.planned)) + ' plan</span> <span style="color:var(--' + (pva.diff > 0 ? 'amber' : 'green') + ')">(' + (pva.pct > 0 ? '+' : pva.pct < 0 ? '−' : '') + Math.abs(pva.pct) + '%)</span>');
+// The header's ETA, or once the mission is done how long it took; both views.
+function renderEta(fc, t) {
+  var time = tookNow();
+  if (time && time.end) {
+    $('eta-lbl').textContent = 'Took';
+    put($('eta'), esc(Core.took(time.ms) + (time.planned != null ? ', planned ' + Core.took(time.planned) : ''))); $('eta').title = '';
   } else {
-    $('eta-lbl').textContent = 'Expected finish';
-    put($('eta'), fc.eta == null ? 'Done' : st.meta.status === 'ended' ? '—' : esc('About ' + clockTime(fc.eta)));
+    $('eta-lbl').textContent = 'Finish';
+    put($('eta'), fc.eta == null || st.meta.status === 'ended' ? '—' : esc('about ' + clockTime(fc.eta)));
     $('eta').title = fc.eta == null ? '' : 'In ' + dur(Math.max(0, fc.eta - t));
   }
 }
 
 /* ---------- the timeline's rows (v1.13.0): one per task, with its story ---------- */
 // Row state -> [word, colour of its bar]. Paused: under way, but the turn or the session is over.
-var TONES = { done: ['Done', '#3ee08f'], work: ['Working', '#4fd1ff'], needs: ['Needs you', '#ffb347'], stuck: ['Stuck', '#ff5d5d'],
-  paused: ['Paused', '#7b8a99'], wait: ['Waiting', '#7b8a99'], ready: ['Ready', '#7b8a99'], none: ['', '#7b8a99'] };
-var STORY_CLS = { failed: 'bad', stuck: 'bad', waiting: 'ask', done: 'good' };
+var TONES = { done: ['Done', 'var(--good)'], work: ['Working', 'var(--work)'], needs: ['Needs you', 'var(--need)'], stuck: ['Stuck', 'var(--stuck)'],
+  quiet: ['Your turn', 'var(--quiet)'], paused: ['Paused', 'var(--quiet)'], wait: ['Waiting', 'var(--quiet)'], ready: ['Ready', 'var(--quiet)'], none: ['', 'var(--quiet)'] };
+var STORY_CLS = { failed: 'fail', stuck: 'bad', waiting: 'ask', done: 'good' };
 var feedView = 'story';      // 'story' or 'details' in every open row, or 'changes' in place of the rows
 try { if (localStorage.getItem('cockpit-feed') === 'details') feedView = 'details'; } catch (e) {}
 var rowEls = {};             // task key (or 'mission') -> the row's elements, kept across redraws
@@ -247,7 +287,7 @@ function setFeed(v) {
   feedView = v;
   if (v === 'changes') loadChanges();
   else { lastFeed = v; try { localStorage.setItem('cockpit-feed', v); } catch (e) {} }
-  showFeed(); placeSlot(); logSig = ''; dirty = true;
+  showFeed(); logSig = ''; dirty = true;
 }
 function showFeed() {
   document.querySelectorAll('[data-feed]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-feed') === feedView)); });
@@ -266,11 +306,12 @@ function openItem(kind, key) {
 }
 function toneOf(tk, t) {
   if (tk.status === 'completed') return 'done';
+  if (tk.key === slotKey && CockpitReply.showing()) return 'needs'; // its question is on the page
   if (st.waiting && openItem('waiting', tk.key)) return 'needs';
   if (tk.status === 'pending') return Core.isBlocked(st, tk) ? 'wait' : 'ready';
   var ag = tk.agentKey && st.agents[tk.agentKey], status = Core.statusAt(st, t);
   if (status === 'ended' || (status === 'idle' && !(ag && ag.status === 'running'))) return 'paused';
-  return openItem('stuck', tk.key) || Core.isStalled(st, tk, t) ? 'stuck' : 'work';
+  return openItem('stuck', tk.key) ? 'stuck' : Core.isStalled(st, tk, t) && quiet(t) ? 'quiet' : 'work';
 }
 function andList(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
 // The row already names its task, so its sentences say "this task".
@@ -283,11 +324,13 @@ function lineOf(tk, tone, items, t) {
   if (tone === 'wait') return 'Waiting for ' + andList(tk.blockedBy.filter(function (k) { var b = st.tasks[k]; return b && !b.deleted && b.status !== 'completed'; }).map(function (k) { return '#' + st.tasks[k].id; }));
   if (tone === 'ready') return 'Ready to start';
   var it = tone === 'needs' ? openItem('waiting', tk.key) : tone === 'stuck' ? openItem('stuck', tk.key) : null;
-  if (tone === 'stuck' && !it) return 'No activity for ' + dur(t - Core.lastActivity(st, tk));
+  if (tone === 'quiet' || (tone === 'work' && Core.isStalled(st, tk, t))) return 'Nothing has happened for 5 minutes';
   if (tone === 'done') {
     it = items.filter(function (x) { return x.kind === 'done'; }).pop();
     if (!it) return 'Finished at ' + clockTime(tk.done) + (tk.started ? ', after ' + dur(tk.done - tk.started) : ''); // the story keeps only so much
   }
+  if (tone === 'needs' && it) return sentence(it, tk, t).replace(/ needs you: it /, ' ').replace(/ needs you: /, ' asks: '); // the row's word has said that
+  if (tone === 'stuck' && it) return sentence(it, tk, t).replace(/^.*? is stuck: (it )?(.)/, function (_, a, c) { return c.toUpperCase(); });
   it = it || items[items.length - 1];
   return it ? sentence(it, tk, t) : tk.activeForm || TONES[tone][0];
 }
@@ -319,22 +362,25 @@ function newRow(key) {
 function drawRow(key, tone, name, line, open, body) {
   var r = rowEls[key];
   if (r.tone !== tone) { r.tone = tone; r.el.className = 'task s-' + tone; }
-  put(r.btn, '<span class="t1"><span class="nm">' + name + '</span><span class="wd">' + TONES[tone][0] + '</span></span><span class="sn">' + esc(line) + '</span>');
+  put(r.btn, '<span class="nm">' + name + '</span><span class="sn">' + (TONES[tone][0] && line.indexOf(TONES[tone][0]) !== 0 ? '<span class="wd">' + TONES[tone][0] + '.</span> ' : '') + esc(line) + '</span>');
   if (r.open !== open) { r.open = open; setOpen(r.btn, r.body, open); }
-  // A stuck task's recovery prompt, and a note to Claude where this page can send one.
+  // The recovery prompt of a task that is stuck or has gone quiet, and a note to Claude where this page can send one.
   var note = open && key !== 'fold' && CockpitReply.noteButton(key === 'mission' ? null : key);
   if (note) { if (note.parentNode !== r.act) r.act.appendChild(note); } else if (open && r.note) r.note.remove();
   r.note = note || (open ? null : r.note);
-  r.copy.hidden = tone !== 'stuck';
-  r.act.hidden = !(open && (note || tone === 'stuck'));
+  var help = tone === 'stuck' || tone === 'quiet' || (tone === 'work' && Core.isStalled(st, st.tasks[key], now()));
+  r.copy.hidden = !help;
+  r.act.hidden = !(open && (note || help));
   if (open) put(r.body, body());
 }
 // Text (or a pick) somebody has put in the fields of el.
 function typedIn(el) {
   return !!el && [].some.call(el.querySelectorAll('input,textarea'), function (i) { return i.type === 'radio' || i.type === 'checkbox' ? i.checked : i.value.trim(); });
 }
+// A note on this row has not been sent, also one from before another session was open.
+function noted(k) { return CockpitReply.noteDraft(k === 'mission' ? null : k); }
 // Open or closed by hand, else by its state; a note being typed keeps its row open.
-function openRow(k, dflt) { return k in userOpen ? userOpen[k] : dflt || !!rowEls[k] && typedIn(rowEls[k].note); }
+function openRow(k, dflt) { return k in userOpen ? userOpen[k] : dflt || noted(k); }
 // The order of the rows: what needs you, what is stuck, the Mission row, then the plan. Once more than five tasks are
 // done and something is still open, all but the last finished one share one row. Nothing moves by itself while
 // somebody points at the list, touches it or is inside it.
@@ -351,8 +397,8 @@ function arrange(m, plan, hasMission, tones) {
     all.forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); });
   } else {
     var done = plan.filter(function (k) { return tones[k] === 'done'; }).sort(function (a, b) { return st.tasks[a].done - st.tasks[b].done; });
-    if (done.length > 5 && done.length < plan.length) done.slice(0, -1).forEach(function (k) { if (!(rowEls[k] && typedIn(rowEls[k].note))) folded[k] = 1; });
-    var rank = function (k) { return tones[k] === 'needs' ? 0 : tones[k] === 'stuck' ? 1 : k === 'mission' ? 2 : 3; };
+    if (done.length > 5 && done.length < plan.length) done.slice(0, -1).forEach(function (k) { if (!noted(k)) folded[k] = 1; });
+    var rank = function (k) { return tones[k] === 'needs' ? 0 : tones[k] === 'stuck' || tones[k] === 'quiet' ? 1 : k === 'mission' ? 2 : 3; };
     all.sort(function (a, b) { return rank(a) - rank(b); });
     var inFold = all.filter(function (k) { return folded[k]; });
     keys = all.filter(function (k) { return !folded[k]; });
@@ -373,16 +419,13 @@ function renderRows(m, t) {
   Object.keys(rowEls).forEach(function (k) {
     if (seen[k]) return;
     var el = rowEls[k].el; delete rowEls[k];
-    if (el.contains($('reply-slot'))) placeSlot();
     if (at === el) at = el.nextSibling;
     el.remove();
   });
   keys.forEach(function (k) {
     var el = (rowEls[k] || (rowEls[k] = newRow(k))).el;
     if (el === at) { at = el.nextSibling; return; }
-    var sc = el.contains(slotEl) && slotEl.querySelector('.rp-card:not([hidden]) .rp-scroll'), top = sc ? sc.scrollTop : 0;
     box.insertBefore(el, at);
-    if (top) sc.scrollTop = top; // moving an element resets its scroll
   });
   if (rowEls.fold) {
     drawRow('fold', 'none', inFold.length + ' done', inFold.map(function (k) { return '#' + st.tasks[k].id; }).join(', '), !!userOpen.fold, function () { return ''; });
@@ -399,7 +442,7 @@ function renderRows(m, t) {
     });
   }
   groups.forEach(function (g) {
-    var tk = st.tasks[g.task], tone = tones[g.task], dflt = tone === 'work' || tone === 'stuck' || tone === 'needs';
+    var tk = st.tasks[g.task], tone = tones[g.task], dflt = tone === 'stuck' || tone === 'quiet';
     words[g.task] = tone;
     if (saidWords && saidWords[g.task] && saidWords[g.task] !== tone) said.push('Task ' + tk.id + ' ' + Core.trunc(tk.subject, 60) + ': ' + TONES[tone][0]);
     if (rowEls[g.task]) drawRow(g.task, tone, '<i>#' + esc(tk.id) + '</i>' + esc(tk.subject), lineOf(tk, tone, g.items, t), openRow(g.task, dflt), function () {
@@ -408,7 +451,6 @@ function renderRows(m, t) {
   });
   if (said.length) $('live').textContent = Core.visible(said.join('. '));
   saidWords = words;
-  placeSlot();
   return plan;
 }
 // Read after every row is written, so the browser lays the page out once.
@@ -416,33 +458,22 @@ function rowLayout(keys, over) {
   var rows = {}, first = (rowEls[keys.filter(function (k) { return rowEls[k]; })[0]] || rowEls.fold).slot;
   keys.forEach(function (k) {
     var r = rowEls[k] || rowEls.fold, h = r.slot.offsetHeight, tone = rowEls[k] ? r.tone : 'done';
-    rows[k] = { y: r.el.offsetTop, h: r.th.offsetHeight, cy: r.slot.offsetTop + h / 2, tone: tone, folded: !rowEls[k], color: TONES[tone][1], fill: r.tone === 'needs' ? '#2a1d05' : null };
+    rows[k] = { y: r.el.offsetTop, h: r.th.offsetHeight, cy: r.slot.offsetTop + h / 2, tone: tone, folded: !rowEls[k], color: TONES[tone][1] };
   });
-  return { left: first.offsetLeft, over: over, names: first.offsetLeft > 100, height: $('rows').offsetHeight, rows: rows };
+  return { left: Math.max(16, first.offsetLeft), over: over, height: $('rows').offsetHeight, rows: rows };
 }
 // Something in a row changed height on its own (a reply being typed, a font): move the bars with it.
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(function () { dirty = true; }).observe($('rows'));
 
 /* ---------- the reply slot: where a question from Claude opens ---------- */
-// One element, outside everything drawn from a string. replySlot(key) puts it under that task's row and returns
-// it; null, or a task with no row on screen (another mission, AGENTS, ALL SESSIONS), puts it under the header.
+// One element, always above the timeline, outside everything drawn from a string. replySlot(key) remembers the task it
+// is about, whose row is marked "Needs you", and returns it.
 var slotKey = null, slotEl = $('reply-slot'), slotHome = $('slot-home');
-function replySlot(key) { slotKey = key; placeSlot(); return slotEl; }
-function placeSlot() {
-  var row = slotKey != null && view === 'tasks' && feedView !== 'changes' && !hangarMode && rowEls[slotKey], to = row ? row.el : slotHome;
-  if (slotEl.parentNode === to) return;
-  // Moving an element takes the focus out of it: put it back, with the cursor where it was.
-  var a = document.activeElement, had = a && slotEl.contains(a), from = null, upto = null;
-  if (had) try { from = a.selectionStart; upto = a.selectionEnd; } catch (e) {} // not every input has a cursor
-  to.insertBefore(slotEl, row ? row.body : null); // above the task's story, so a question is on the first screen
-  if (!had) return;
-  a.focus({ preventScroll: true });
-  if (from != null && a.setSelectionRange) a.setSelectionRange(from, upto);
-}
-// What was said under a row has been read: the focus goes from it to the row's own button. homed is a button the page
+function replySlot(key) { if (slotKey !== key) { slotKey = key; dirty = true; } return slotEl; }
+// What was said on the card has been read: the focus goes from it to its task's row. homed is a button the page
 // put the focus on by itself: until a key is pressed there, that does not hold the rows in place.
 function moveOn() {
-  var row = slotEl.parentNode !== slotHome && rowEls[slotKey];
+  var row = view === 'tasks' && feedView !== 'changes' && !hangarMode && (rowEls[slotKey] || order.folded[slotKey] && rowEls.fold);
   if (!row) return true;
   if (typedIn(row.note)) return false;
   homed = row.btn; homed.focus({ preventScroll: true }); dirty = true;
@@ -456,8 +487,10 @@ function loadChanges() {
   if (demo === true) { changesData = CockpitDemo.changes(st); return; }
   if (changesBusy || !CockpitReply.paired()) return;
   changesBusy = true;
+  var from = visits;
   // getChanges holds the key and takes only the session, so load's own path and headers are not used.
   CockpitReview.load(sessionId, '', function () { return CockpitReply.getChanges(sessionId); }).then(function (d) {
+    if (from !== visits) return; // another session is open now
     changesBusy = false; dirty = true;
     if (d.status !== 403) changesData = d; // 403: the lock shows; what was there, and its comments, stay
   });
@@ -479,14 +512,79 @@ $('changes-go').addEventListener('click', function () {
   loadChanges(); dirty = true;
 });
 // Something for Claude that has not been sent: this page then never leaves by itself.
-function unsent() { return CockpitReply.hasDraft() || CockpitReview.hasDraft($('changes')); }
+// all: also what waits in the sessions this page showed before.
+function unsent(all, but) { return CockpitReply.hasDraft(all, but) || CockpitReview.hasDraft($('changes'), all ? undefined : shownSid()); }
+
+// The Changes button says when this session has comments that were not sent.
+function markChanges() {
+  put(document.querySelector('[data-feed="changes"]'), 'Changes' + (CockpitReview.hasDraft($('changes'), shownSid()) ? '<span aria-hidden="true"> •</span><span class="sr">, unsent comments</span>' : ''));
+}
+
+function hasTask() { return st.order.some(function (k) { return !st.tasks[k].deleted; }); }
+// Where "Show me" leads on the turns: the newest turn's last line about waiting.
+function waitingLine(turn) {
+  var line = turn && [].slice.call(turn.querySelectorAll('.ask')).pop();
+  if (line) line.setAttribute('tabindex', '-1');
+  return line;
+}
+// One section per turn, kept across redraws like the rows, so the text stays put under whoever is reading it.
+// The turn with no prompt has a start that moves as a long session drops its oldest items, so it is not keyed by it.
+function drawTurns(turns, t) {
+  var list = $('turns-list'), old = {}, seen = {};
+  [].slice.call(list.children).forEach(function (el) { old[el.getAttribute('data-t')] = el; });
+  var keys = turns.slice().reverse().map(function (u) {
+    var k = u.asked == null ? 'earlier' : String(u.t);
+    while (seen[k]) k += '+'; // two prompts in the same millisecond
+    seen[k] = 1; return k;
+  }).reverse();
+  Object.keys(old).forEach(function (k) { if (!seen[k]) old[k].remove(); });
+  var at = list.firstChild;
+  turns.forEach(function (u, i) {
+    var el = old[keys[i]];
+    if (!el) { el = document.createElement('section'); el.setAttribute('data-t', keys[i]); }
+    var asked = u.asked == null ? 'Earlier work' : Core.storyText(st, { kind: 'prompt', who: 'main', text: u.asked }, t);
+    var a = document.activeElement, on = !!a && el.contains(a) && a.classList.contains('ask'); // "Show me" put the focus there
+    put(el, '<h2>' + esc(asked) + '</h2>' + (u.items.length ? storyHtml(u.items, null, t) : ''));
+    if (el === at) at = el.nextSibling; else list.insertBefore(el, at);
+    var line = on && waitingLine(el);
+    if (line && line !== document.activeElement) line.focus({ preventScroll: true });
+  });
+}
+// A session without tasks (v1.14.0): what happened, turn by turn, in place of the timeline. True when it drew them.
+// A session with nothing to tell yet keeps the timeline's first-run help.
+function renderTurns(m, t) {
+  var box = $('turns'), slot = $('turns-note');
+  var turns = view === 'tasks' && !hasTask() ? Core.turns(st) : [];
+  var on = turns.length > 0;
+  box.hidden = !on; $('gantt-wrap').hidden = on;
+  $('gantt-panel').setAttribute('aria-label', on ? 'What happened' : 'Timeline');
+  if (!on) {
+    // The first task: a note being written goes on in the Mission row, and so does the cursor.
+    var a = document.activeElement, typing = slot.contains(a);
+    if (view === 'tasks' && (typing || typedIn(slot))) {
+      userOpen.mission = true; $('rows').hidden = false; renderRows(m, t);
+      slot.textContent = ''; // carried once
+      if (typing) a.focus({ preventScroll: true });
+    }
+    return false;
+  }
+  var rows = rowEls; rowEls = {};
+  Object.keys(rows).forEach(function (k) { rows[k].el.remove(); });
+  var note = CockpitReply.noteButton(null);
+  if (slot.firstChild !== note) { slot.textContent = ''; if (note) slot.appendChild(note); }
+  drawTurns(turns, t);
+  put($('eta'), '—'); renderLegend({}); saidWords = null;
+  return true;
+}
 
 function renderGantt() {
+  if (feedView === 'changes' || view === 'agents') $('range-seg').hidden = true;
   if (feedView === 'changes') { // the chart is out of sight: only the header needs its forecast
-    if (Core.missionTasks(st, curMission()).length) renderEta(Core.forecast(st, curMission(), now()), pvaFor(curMission()), now());
+    if (Core.missionTasks(st, curMission()).length) renderEta(Core.forecast(st, curMission(), now()), now());
     saidWords = null;
     return renderChanges();
   }
+  if (renderTurns(curMission(), now())) return;
   if (view === 'agents') return renderLanes();
   var wrap = $('gantt-wrap'), svg = $('gantt'), t = now(), m = curMission();
   $('rows').hidden = false;
@@ -494,22 +592,27 @@ function renderGantt() {
   wrap.className = keys.length ? '' : 'none';
   // Once the work is over its chart ends there: a mission opened the next day keeps its bars.
   var done = Core.missionState(st, m) === 'done', over = done || st.meta.status === 'ended';
+  $('range-seg').hidden = !keys.length || over;
   var end = done ? Core.missionTasks(st, m).reduce(function (a, tk) { return Math.max(a, tk.done); }, 0) : over ? st.meta.last : t;
-  var r = keys.length ? Gantt.tasks(st, m, { now: end, width: $('rows').clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, layout: rowLayout(keys, over) }) : null;
+  var r = keys.length ? Gantt.tasks(st, m, { now: end, width: $('rows').clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, layout: rowLayout(keys, over), window: range === 'now' }) : null;
   if (!r) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, '');
     put($('eta'), '—');
     renderLegend({});
-    if (!wrap.querySelector('.empty')) wrap.insertAdjacentHTML('beforeend', (demo ? '<div class="empty"><b>NO FLIGHT PLAN FILED</b>Waiting for Claude to break the work into tasks…</div>' : '<div class="empty"><b>NO FLIGHT PLAN FILED</b><p>Tasks appear here as Claude files them.</p><p>The story, agents and numbers fill in as it works.</p><p>' + (openMode === 'session' ? 'This page opens by itself when a session starts.' : openMode === 'never' ? 'Open it any time with /cockpit.' : 'This page opens by itself when the first task is filed.') + '</p><p class="try">Try /cockpit demo to see a full mission.</p></div>'));
+    if (!wrap.querySelector('.empty') && (loaded || demo)) wrap.insertAdjacentHTML('beforeend', (demo ? '<div class="empty"><b>No tasks yet</b>Waiting for Claude to break the work into tasks…</div>' : '<div class="empty"><b>No tasks yet</b><p>Tasks appear here as Claude files them.</p><p>The story, agents and numbers fill in as it works.</p><p>' + (openMode === 'session' ? 'This page opens by itself when a session starts.' : openMode === 'never' ? 'Open it any time with /cockpit.' : 'This page opens by itself when the first task is filed.') + '</p><p class="try">Try /cockpit demo to see a full mission.</p></div>'));
     return;
   }
   var em = wrap.querySelector('.empty'); if (em) em.remove();
   svg.setAttribute('width', r.width); svg.setAttribute('height', r.height); svg.setAttribute('viewBox', '0 0 ' + r.width + ' ' + r.height);
-  keepFocus(svg, r.svg);
+  function draw() { keepFocus(svg, r.svg); }
+  if (slideBars) { // Now and Whole mission: the same bars, at other places
+    slideBars = false; CockpitMotion.slide(svg, draw);
+    if (!CockpitMotion.calm()) { slidUntil = performance.now() + 500; setTimeout(function () { dirty = true; }, 520); }
+  } else if (performance.now() >= slidUntil) draw();
   lastSch = r.sch;
   renderLegend(r.kinds);
   if (pinned && st.tasks[pinned]) put(tip, taskTip(st.tasks[pinned], true)); // live while open
-  renderEta(r.fc, r.pva, t);
+  renderEta(r.fc, t);
   applyHighlight();
 }
 
@@ -543,13 +646,13 @@ function showTip(e, html) { put(tip, html); tip.style.display = 'block'; var x =
 function hideTip() { tip.style.display = 'none'; }
 function filesHtml(tk) {
   var f = tk.touched || {}, list = Object.keys(f).sort(function (a, b) { return (f[b].edits > 0) - (f[a].edits > 0) || f[b].last - f[a].last; });
-  if (!list.length) return '<div class="files"><span class="lbl">FILES</span> <span style="color:var(--dim)">none recorded</span></div>';
-  return '<div class="files"><div class="lbl">FILES · ' + list.length + '</div>' + list.slice(0, 30).map(function (p) { var x = f[p]; return '<div class="' + (x.edits ? 'ed' : '') + '" title="' + esc(p) + '">' + (x.edits ? '✎' + x.edits + ' ' : '· ') + esc(p) + (x.reads && x.edits ? ' <span style="color:var(--dim)">+' + x.reads + ' reads</span>' : '') + '</div>'; }).join('') + (list.length > 30 ? '<div style="color:var(--dim)">+' + (list.length - 30) + ' more</div>' : '') + '</div>';
+  if (!list.length) return '<div class="files"><span class="lbl">Files</span> <span style="color:var(--dim)">none recorded</span></div>';
+  return '<div class="files"><div class="lbl">Files, ' + list.length + '</div>' + list.slice(0, 30).map(function (p) { var x = f[p]; return '<div class="' + (x.edits ? 'ed' : '') + '" title="' + esc(p) + '">' + (x.edits ? '✎' + x.edits + ' ' : '· ') + esc(p) + (x.reads && x.edits ? ' <span style="color:var(--dim)">+' + x.reads + ' reads</span>' : '') + '</div>'; }).join('') + (list.length > 30 ? '<div style="color:var(--dim)">+' + (list.length - 30) + ' more</div>' : '') + '</div>';
 }
 function taskTip(tk, full) {
   var s = lastSch && lastSch[tk.key];
   var own = ownerOf(tk), rp = full && Core.recoveryPrompt(st, tk, now());
-  var rows = [['STATUS', Core.isBlocked(st, tk) ? 'BLOCKED' : tk.status.replace('_', ' ').toUpperCase()], ['OWNER', !own ? 'unassigned' : own.key === 'main' ? 'Claude' : own.name], ['FILED', hhmmss(tk.created)]];
+  var rows = [['STATUS', Core.isBlocked(st, tk) ? 'waiting' : tk.status.replace('_', ' ')], ['OWNER', !own ? 'unassigned' : own.key === 'main' ? 'Claude' : own.name], ['FILED', hhmmss(tk.created)]];
   if (tk.started) rows.push(['STARTED', hhmmss(tk.started)]);
   if (tk.done) rows.push(['DONE', hhmmss(tk.done) + '  (' + dur(tk.done - tk.started) + ')']);
   else if (s && s.proj) rows.push(['FORECAST', 'done ≈ ' + hhmmss(s.e)]);
@@ -558,13 +661,13 @@ function taskTip(tk, full) {
   if (tk.blockedBy.length) rows.push(['WAITS ON', tk.blockedBy.map(function (k) { var b = st.tasks[k]; return '#' + (b ? b.id : k) + (b && b.status === 'completed' ? ' ✓' : ''); }).join('  ')]);
   if (tk.blocks.length) rows.push(['UNBLOCKS', tk.blocks.map(function (k) { return '#' + (st.tasks[k] ? st.tasks[k].id : k); }).join('  ')]);
   return '<div class="t1">#' + esc(tk.id) + ' ' + esc(tk.subject) + '</div>' + (tk.description ? '<div class="t2">' + esc(tk.description) + '</div>' : '') +
-    '<table>' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
-    (full ? filesHtml(tk) + (rp ? '<button class="btn" id="rp-btn" style="margin-top:8px" title="' + esc(rp) + '">COPY RECOVERY PROMPT</button>' : '') : '<div style="color:var(--dim);margin-top:6px">click for files</div>');
+    '<table>' + rows.map(function (r) { return '<tr><td>' + r[0].charAt(0) + r[0].slice(1).toLowerCase() + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
+    (full ? filesHtml(tk) + (rp ? '<button class="btn" id="rp-btn" style="margin-top:8px" title="' + esc(rp) + '">Copy recovery prompt</button>' : '') : '<div style="color:var(--dim);margin-top:6px">click for files</div>');
 }
 // The prompt is copied raw (never through innerHTML); the pinned card re-renders live, so look it up again on click.
 tip.addEventListener('click', function (e) {
   var b = e.target.closest('#rp-btn'), tk = b && pinned && st.tasks[pinned], p = tk && Core.recoveryPrompt(st, tk, now());
-  if (p) copyText(p, function (ok) { b.textContent = ok ? 'COPIED ✓' : 'COPY FAILED'; });
+  if (p) copyText(p, function (ok) { b.textContent = ok ? 'Copied' : 'Copy failed'; });
 });
 var pinned = null;
 function unpin() { pinned = null; tip.classList.remove('pinned'); hideTip(); }
@@ -631,22 +734,22 @@ $('gantt').addEventListener('keydown', function (e) {
 /* ---------- agents: a line saying who is on it, and a card each behind it ---------- */
 $('crew-btn').addEventListener('click', function () { setOpen(this, $('agents'), $('agents').hidden); dirty = true; });
 function renderCrew() {
-  var ms = Core.statusAt(st, now()), run = st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; });
+  var said = stateNow(), run = st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; });
   function who(key, name, live, what) {
     var lp = live && loopOf(key);
     return '<span class="who' + (lp ? ' stuck' : '') + '" style="--c:' + color(key) + '"><i class="lamp' + (live ? ' pulse' : '') + '"></i><b>' + esc(name) + '</b> ' + (lp ? 'stuck' : what) + '</span>';
   }
   var back = st.agentOrder.length - run.length;
-  put($('crew-btn'), th('<span>Agents</span>' + who('main', st.meta.app === 'codex' ? 'Codex' : 'Claude', ms === 'active', esc((STATUS[ms] || '').toLowerCase())) +
+  put($('crew-btn'), th('<span>Agents</span>' + who('main', st.meta.app === 'codex' ? 'Codex' : 'Claude', said[1] === 'working' || said[1] === 'stuck', esc((said[1] === 'stuck' ? 'Working' : said[0]).toLowerCase())) + // stuck itself comes from the loop: it may be another agent's
     run.slice(0, 6).map(function (k) { var a = st.agents[k]; return who(k, String(a.type || 'agent').split(':').pop(), true, 'working, ' + dur(now() - a.started)); }).join('') +
     (run.length > 6 ? '<span class="who">' + (run.length - 6) + ' more working</span>' : '') + (back ? '<span class="who">' + back + ' finished</span>' : '')));
 }
 function renderAgents() {
   renderCrew();
   if ($('agents').hidden) return;
-  var html = [], ms = Core.statusAt(st, now());
+  var html = [], said = stateNow(), busy = said[1] === 'working' || said[1] === 'stuck';
   var mainTasks = Core.missionTasks(st, curMission()).filter(function (t) { var o = ownerOf(t); return o && o.key === 'main' && t.status === 'in_progress'; });
-  html.push('<div class="agent" style="--c:#e6edf3" data-agent="main"><div class="hd"><span class="lamp ' + (ms === 'active' ? 'ok pulse' : ms === 'idle' ? 'warn' : '') + '"></span><span class="ty">MAIN</span>' + loopBadge('main') + '<span class="st ' + (ms === 'active' ? 'run' : '') + '">' + esc((ms || '').toUpperCase()) + '</span></div>' +
+  html.push('<div class="agent" style="--c:var(--ink)" data-agent="main"><div class="hd"><span class="lamp ' + (busy ? 'ok pulse' : said[1] === 'done' ? '' : 'warn') + '"></span><span class="ty">' + (st.meta.app === 'codex' ? 'Codex' : 'Claude') + '</span>' + loopBadge('main') + '<span class="st ' + (busy ? 'run' : '') + '">' + esc(said[1] === 'stuck' && !loopOf('main') ? 'Working' : said[0]) + '</span></div>' +
     '<div class="ds">Orchestrator · ' + st.tools + ' tool calls' + usageTxt(st.mainUsage) + '</div>' + loopLine('main') +
     (st.mainLast ? '<div class="ln">↳ ' + esc(st.mainLast) + '</div>' : '') +
     (mainTasks.length ? '<div>' + mainTasks.map(function (t) { return '<span class="chip run">#' + esc(t.id) + ' ' + esc(Core.trunc(t.subject, 26)) + '</span>'; }).join('') + '</div>' : '') + '</div>');
@@ -658,14 +761,14 @@ function renderAgents() {
   keys.forEach(function (k) {
     var a = st.agents[k], c = color(k), run = a.status === 'running';
     var el = (a.stopped || now()) - a.started;
-    html.push('<div class="agent' + (run ? '' : ' done') + '" style="--c:' + c + '" data-agent="' + Core.esc(k) + '"><div class="hd"><span class="lamp' + (run ? ' ok pulse' : '') + '" style="' + (run ? 'background:' + c + ';box-shadow:0 0 10px ' + c : '') + '"></span><span class="ty">' + esc(shortType(a.type)) + '</span>' + loopBadge(k) +
-      (a.bg ? '<span class="lbl">bg</span>' : '') + '<span class="st ' + (run ? 'run' : a.status === 'failed' ? 'fail' : '') + '">' + (run ? 'ON TASK · ' : a.status === 'failed' ? 'FAILED · ' : 'RETURNED · ') + dur(el) + '</span></div>' +
+    html.push('<div class="agent' + (run ? '' : ' done') + '" style="--c:' + c + '" data-agent="' + Core.esc(k) + '"><div class="hd"><span class="lamp' + (run ? ' ok pulse' : '') + '"></span><span class="ty">' + esc(String(a.type || 'agent').split(':').pop()) + '</span>' + loopBadge(k) +
+      (a.bg ? '<span class="lbl">bg</span>' : '') + '<span class="st ' + (run ? 'run' : a.status === 'failed' ? 'fail' : '') + '">' + (run ? 'Working, ' : a.status === 'failed' ? 'Failed, ' : 'Finished, ') + dur(el) + '</span></div>' +
       '<div class="ds" title="' + esc(a.desc) + '">' + esc(a.desc) + '</div>' + loopLine(k) +
       (a.lastTool ? '<div class="ln" title="' + esc(a.lastTool) + '">↳ ' + esc(a.lastTool) + '</div>' : '') +
       '<div>' + a.tasks.map(function (tk) { var t = st.tasks[tk]; if (!t) return ''; return '<span class="chip ' + (t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'run' : '') + '">#' + esc(t.id) + ' ' + esc(Core.trunc(t.subject, 26)) + '</span>'; }).join('') +
       (a.tools ? '<span class="chip">' + a.tools + ' calls' + usageTxt(a.usage) + '</span>' : a.usage ? '<span class="chip">' + usageTxt(a.usage).slice(3) + '</span>' : '') + '</div></div>');
   });
-  if (!keys.length) html.push('<div class="empty" style="padding:24px 10px">NO AGENTS DEPLOYED<br>sub-agents appear here when Claude delegates</div>');
+  if (!keys.length) html.push('<div class="empty" style="padding:24px 10px">No agents yet<br>They appear here when Claude delegates</div>');
   put($('agents'), th(html.join('')));
 }
 $('agents').addEventListener('mouseover', function (e) {
@@ -685,7 +788,7 @@ function renderLog() {
   var sig = theme + ':' + st.log.length + ':' + (st.log.length ? st.log[st.log.length - 1].t : 0);
   if (sig === logSig) return; logSig = sig;
   var atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-  el.innerHTML = th(st.log.slice(-300).map(logLine).join('')) || '<div class="empty">NO TRAFFIC YET</div>';
+  el.innerHTML = th(st.log.slice(-300).map(logLine).join('')) || '<div class="empty">Nothing logged yet</div>';
   if (atBottom) el.scrollTop = el.scrollHeight;
 }
 
@@ -701,7 +804,7 @@ function renderNotify() {
   if (b.hidden) return;
   var denied = Notification.permission === 'denied', on = notifyOn();
   b.innerHTML = BELL;
-  b.style.opacity = on ? '1' : '.5';
+  b.style.color = on ? '' : 'var(--dim)';
   b.title = denied ? 'Notifications are blocked by the browser' : on ? 'Desktop notifications on' : 'Notify me when Claude needs me';
   b.setAttribute('aria-label', denied ? 'Notifications are blocked by the browser' : on ? 'Turn desktop notifications off' : 'Turn desktop notifications on');
   b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -725,141 +828,259 @@ $('notify-btn').addEventListener('click', function () {
 });
 
 /* ---------- loop ---------- */
-function renderAll() { renderTop(); renderGantt(); renderAgents(); renderLog(); }
-var hangarMode = false;
+function renderAll() {
+  renderTop(); renderGantt();
+  ['done-of', 'eta', 'cost'].forEach(function (id) { $(id).parentNode.hidden = $(id).textContent === '—'; }); // the line under the title says only what is known
+  renderAgents(); renderLog();
+}
+var hangarMode = false, loaded = false; // loaded: the open session's events have come once
 var mq = matchMedia('(prefers-color-scheme: light)');
 setTheme(localStorage.getItem('cockpit-theme') || (mq.matches ? 'light' : 'dark'));
 mq.addEventListener('change', function (e) { if (!localStorage.getItem('cockpit-theme')) setTheme(e.matches ? 'light' : 'dark'); });
 $('theme-btn').addEventListener('click', function () { var t = theme === 'light' ? 'dark' : 'light'; localStorage.setItem('cockpit-theme', t); setTheme(t); });
-function frame() { if (dirty && !hangarMode) { dirty = false; renderAll(); } requestAnimationFrame(frame); }
+function frame() { if (dirty && !hangarMode) { dirty = false; renderAll(); } CockpitReply.watch(); requestAnimationFrame(frame); }
 // Redraw each second while work is live, and once more when a silent turn turns idle (#35).
 var shownStatus = '';
 var wasPaired = null, wasAsked = null;
 setInterval(function () {
+  drawList(); if (leaveTo) renderNotice();
   if (hangarMode) return;
-  renderClock();
+  markChanges();
+  renderClock(); clearForYou();
   // Pairing and cards change with no event of the session's own.
   var p = CockpitReply.paired(), ask = CockpitReply.showing(), el = ask && ask.el;
   if (p !== wasPaired || el !== wasAsked) { if (p && !wasPaired && feedView === 'changes') loadChanges(); wasPaired = p; wasAsked = el; dirty = true; }
   var cur = Core.statusAt(st, now()); if (cur === 'active' || cur === 'waiting' || cur !== shownStatus) dirty = true;
 }, 1000);
 window.addEventListener('resize', function () { dirty = true; });
-// Live events only: the init replay applies history with Core.apply directly, so past
-// missions don't each fire a liftoff when the page loads.
+// Live events only: the init replay applies history with Core.apply directly.
 // Notify here too: requestAnimationFrame stops in a background tab, but stream events still arrive (#60).
-function feed(ev) { var m = st.mission; Core.apply(st, ev); dirty = true; notifyNew(); if (st.mission > m) Launch.liftoff(st.mission); }
-
-/* ---------- launch board (1.3.0) ---------- */
-var Launch = (function () {
-  var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var CHECKS = ['UPLINK', 'TELEMETRY', 'TASKS', 'AGENTS', 'STORY'];
-  var STEP = 160, LEAD = 200, HOLD = 500;
-  function powerUp() {
-    document.body.classList.add('powerup');
-    setTimeout(function () { document.body.classList.remove('powerup'); }, 1000);
-  }
-  // Pre-flight checklist, once per tab. Click or any key skips it.
-  function boot() {
-    if (still) return;
-    try { if (sessionStorage.getItem('cockpit-booted')) return; sessionStorage.setItem('cockpit-booted', '1'); } catch (_) {}
-    var el = document.createElement('div');
-    el.id = 'launch'; el.setAttribute('aria-hidden', 'true');
-    el.innerHTML = '<div class="board"><h1>CC<b>//</b>LAUNCH CONTROL</h1><div class="sub">PRE-FLIGHT CHECKLIST</div>' +
-      CHECKS.map(function (c) { return '<div class="row"><i class="lamp"></i><span>' + c + '</span><em>STBY</em></div>'; }).join('') +
-      '<div class="all">ALL SYSTEMS GO</div><div class="skip">CLICK OR PRESS ANY KEY TO SKIP</div></div>';
-    document.body.appendChild(el);
-    var timers = [], done = false;
-    function finish() {
-      if (done) return; done = true;
-      timers.forEach(clearTimeout); document.removeEventListener('keydown', finish);
-      el.classList.add('away'); powerUp();
-      setTimeout(function () { el.remove(); }, 550);
-    }
-    el.addEventListener('click', finish); document.addEventListener('keydown', finish);
-    el.querySelectorAll('.row').forEach(function (r, i) {
-      timers.push(setTimeout(function () { r.classList.add('go'); r.querySelector('em').textContent = 'GO'; }, LEAD + i * STEP));
-    });
-    var end = LEAD + CHECKS.length * STEP;
-    timers.push(setTimeout(function () { el.querySelector('.all').classList.add('on'); }, end));
-    timers.push(setTimeout(finish, end + HOLD));
-  }
-  // Countdown banner over the flight plan when a new mission starts. Never blocks clicks.
-  function liftoff(n) {
-    if (still || hangarMode) return;
-    if ($('launch')) return setTimeout(function () { liftoff(n); }, 300); // wait for the boot board to clear
-    var old = $('liftoff'); if (old) old.remove();
-    var b = document.createElement('div');
-    b.id = 'liftoff'; b.setAttribute('aria-hidden', 'true');
-    $('gantt-panel').appendChild(b);
-    var steps = ['T-3', 'T-2', 'T-1', 'MISSION ' + n + ' · LIFTOFF'];
-    steps.forEach(function (s, i) {
-      setTimeout(function () { b.textContent = s; if (i === steps.length - 1) b.className = 'go'; }, i * 300);
-    });
-    var p = $('progress'); p.classList.remove('ignite'); void p.offsetWidth; p.classList.add('ignite');
-    setTimeout(function () { b.remove(); p.classList.remove('ignite'); }, 2100);
-  }
-  return { boot: boot, liftoff: liftoff };
-})();
+function feed(ev) { var m = st.mission, was = statuses(); Core.apply(st, ev); dirty = true; notifyNew(); if (st.mission > m) CockpitShare.dismiss(); finishedNow(was); clearForYou(); }
+function statuses() { var s = {}; st.order.forEach(function (k) { s[k] = st.tasks[k].status; }); return s; }
+// The last task of a mission just finished: it draws itself once (share.js), unless something here needs you. A replay
+// shows its picture only when asked. was: each task's status before the event.
+var drawn = {}; // session id and mission number
+function finishedNow(was) {
+  if (demo === 'replay' || hangarMode) return; // the demo plays on behind All sessions
+  var k = st.order.filter(function (k) { return st.tasks[k].status === 'completed' && was[k] !== 'completed'; })[0], m = k && st.tasks[k].mission, id = sessionId + ':' + m;
+  if (!k || drawn[id] || Core.missionState(st, m) !== 'done') return;
+  drawn[id] = 1;
+  if (needsYou()) return;
+  CockpitShare.finish(CockpitShare.model(st, m), st.missions[m - 1].label, $('share-btn'));
+  setTimeout(function () { if (document.querySelector('.share-moment')) $('live').textContent = 'The mission is finished. You can share a picture of it.'; }, 1000); // after the task's own line
+}
+// The finish card never lies over a question or something being typed.
+function needsYou() { return !!(st.waiting || CockpitReply.showing() || unsent()); }
+function clearForYou() { if (needsYou()) CockpitShare.dismiss(); }
+function shareFrom() { return demo === 'replay' ? truth : st; } // a replay squeezes the time
+$('share-btn').addEventListener('click', function () {
+  var from = shareFrom(), m = curMission(), pic = CockpitShare.model(from, m);
+  if (pic) CockpitShare.open(pic, from.missions[m - 1].label, this);
+});
 
 /* ---------- notice: a newer session to follow, or this one has ended (#24) ---------- */
 // The server sends 'next' instead of opening another window. Only a page left on an ended
 // session gets auto: true and moves; the others (and the hangar) are offered a link.
 var openMode = 'first-task', offer = null, noKeyShown = false, unreachable = false;
 // Leaving with something unsent: the page asks first, in the notice. The demo sends nothing, so it never asks.
-var leaveTo = null, leaveFrom = null, leaving = false;
-function holds() { return demo !== true && !leaving && unsent(); }
-function leave(go) {
-  if (!holds()) return go();
-  leaveTo = go; leaveFrom = document.activeElement; renderNotice(); $('notice').querySelector('#leave-no').focus();
+var leaveTo = null, leaveFor = null, leaveFrom = null, leaving = false; // leaveFor: the session it leads to
+// to: the session being opened. What was typed for that one is waiting there.
+function holds(to) { return demo !== true && !leaving && unsent(false, to); }
+function leave(go, to) {
+  if (!holds(to)) return go();
+  if (!leaveTo) leaveFrom = document.activeElement;
+  leaveTo = go; leaveFor = to; renderNotice(); $('notice').querySelector('#leave-no').focus();
 }
-function visit(url) { leave(function () { leaving = true; location.href = url; }); }
-window.addEventListener('beforeunload', function (e) { if (holds()) { e.preventDefault(); e.returnValue = ''; } });
+function visit(url) {
+  var id = idOf(url);
+  if (demo === true) return demoGo(id);
+  if (!isShown(id)) leave(function () { openSession(id); }, id);
+}
+// Leaving was agreed to: this holds for what was typed by then.
+['input', 'change'].forEach(function (type) { document.addEventListener(type, function () { leaving = false; }); });
+window.addEventListener('beforeunload', function (e) { if (demo !== true && unsent(true)) { e.preventDefault(); e.returnValue = ''; } }); // a kept answer would go with the tab
 document.addEventListener('click', function (e) {
   var a = e.target.closest && e.target.closest('a'), to = a && a.getAttribute('href') || '';
-  if (to.charAt(0) !== '/' || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !holds()) return;
+  if (!/^(\?demo#)?\/(s\/|$)/.test(to) || (demo !== true && !key) || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   e.preventDefault(); visit(to);
 });
 function renderNotice() {
   var html = '';
-  if (leaveTo) html = 'You have an unsent answer. Leave anyway? <button class="btn" id="leave-no">Stay here</button><button class="btn" id="leave-yes">Leave</button>';
+  if (leaveTo && !holds(leaveFor)) { // sent or cleared since: nothing to ask
+    leaveTo = null;
+    if ($('notice').contains(document.activeElement) && leaveFrom && leaveFrom.focus) leaveFrom.focus();
+  }
+  if (leaveTo) html = 'You have something you have not sent. Leave anyway? <button class="btn" id="leave-no">Stay here</button><button class="btn" id="leave-yes">Leave</button>';
   else if (noKeyShown) html = 'This tab has no key for the cockpit. Open it from Claude Code with /cockpit.';
   else if (demoSaid) html = esc(demoSaid);
   else if (unreachable) html = 'Can\'t reach the cockpit. Trying again.';
-  else if (offer) html = 'NEW SESSION · ' + esc((offer.project || 'SESSION').toUpperCase() + ' — ' + Core.trunc(offer.label || offer.id, 50)) +
-    ' <a class="btn" href="/s/' + encodeURIComponent(offer.id) + '">FOLLOW IT →</a><button class="btn" id="notice-x" title="Dismiss">✕</button>';
-  else if (!demo && !hangarMode && st.meta.status === 'ended') html = 'SESSION ENDED · ' + (openMode === 'never' ? 'You can close this window.' : unsent() ? 'This window stays here while it holds text you have not sent.' : 'This window switches to your next session.');
+  else if (cardAway() && !sheet && CockpitReply.failed()) html = esc(nameOf(CockpitReply.failed().sid) + ': ' + CockpitReply.failed().text) + ' <button class="btn" id="notice-lost">Show it</button>';
+  else if (offer) html = 'New session: ' + esc((offer.project ? offer.project + ', ' : '') + Core.trunc(offer.label || offer.id, 50)) +
+    ' <a class="btn" href="/s/' + encodeURIComponent(offer.id) + '">Open it</a><button class="btn" id="notice-x" title="Dismiss">✕</button>';
+  else if (!demo && !hangarMode && st.meta.status === 'ended') html = 'Session ended. ' + (openMode === 'never' ? 'You can close this window.' : unsent() ? 'This window stays here while it holds text you have not sent.' : 'This window switches to your next session.');
   var n = $('notice'); put(n, html); n.style.display = html ? 'flex' : 'none';
 }
 $('notice').addEventListener('click', function (e) {
-  var id = e.target.id, go = leaveTo;
+  var id = e.target.id, go = leaveTo, lost = id === 'notice-lost' && CockpitReply.failed();
+  if (lost) return overList(lost.sid);
   if (id === 'notice-x') offer = null;
   else if (id === 'leave-yes' || id === 'leave-no') leaveTo = null;
   else return;
   renderNotice();
-  if (id === 'leave-yes') go();
-  if (id === 'leave-no') { $('picker').value = sessionId; if (leaveFrom && leaveFrom.focus) leaveFrom.focus(); }
+  if (id === 'leave-yes') { leaving = true; go(); }
+  if (id === 'leave-no' && leaveFrom && leaveFrom.focus) leaveFrom.focus();
 });
 function onNext(m, mayFollow) {
   var d = JSON.parse(m.data);
-  if (mayFollow && d.auto && !unsent()) { location.href = '/s/' + encodeURIComponent(d.id); return; }
+  if (mayFollow && d.auto && !unsent()) return openSession(d.id);
   offer = d; renderNotice();
 }
 // Chrome parks a page left behind in its back/forward cache with its streams still open, and the
 // server would go on counting it as an open window (and pick it to switch). Close the streams on
 // the way out; reload if the page is ever restored, so it reconnects cleanly.
-var hangarSrc = null;
-window.addEventListener('pagehide', function () { if (es) es.close(); if (hangarSrc) hangarSrc.close(); });
+window.addEventListener('pagehide', function () { if (es) es.close(); });
 window.addEventListener('pageshow', function (e) {
   if (!e.persisted) return;
   leaving = false;
-  if (demo || !unsent()) return location.reload();
-  if (hangarMode) hangar(); else connectSession(sessionId); // a reload would lose the text
+  if (demo === true || !unsent(true)) return location.reload();
+  if (demo) openSession(sessionId, true); else if (hangarMode) hangar(); else connectSession(sessionId); // a reload would lose the text
+});
+
+/* ---------- moving between sessions, with no reload ---------- */
+// Each history entry carries its number, so Back can be undone while the page asks about an unsent answer.
+var at = 0, visits = 0;      // this entry's number; how many times the page has moved
+function idOf(url) { var m = /^(?:\?demo#)?\/s\/([^/?#]+)/.exec(url); return m ? decodeURIComponent(m[1]) : null; }
+function urlOf(id) { return id === null ? '/' : '/s/' + encodeURIComponent(id); }
+function isShown(id) { return demo !== 'replay' && (id === null ? hangarMode : !hangarMode && id === sessionId); }
+// Shows a session, or with null all of them. popped: the browser has already changed the address.
+function openSession(id, popped) {
+  if (!popped) {
+    var url = urlOf(id), same = url === location.pathname;
+    history[same ? 'replaceState' : 'pushState']({ i: same ? at : ++at }, '', url);
+    if (window.scrollTo) window.scrollTo(0, 0);
+  }
+  if (es) { es.close(); es = null; }
+  visits++;
+  var was = sessionId, over = hangarMode && id !== null;
+  clearPage();
+  leaving = leaving && id === null; // all sessions shows the same card, with the same unsent answer
+  sessionId = id; hangarMode = id === null;
+  forgetSession();
+  showHangar(hangarMode);
+  if (hangarMode) hangar(); else connectSession(id);
+  CockpitReply.moved();
+  drawList(); renderNotice(); placePages();
+  arrive(id, was, over);
+  if (visits > 1) $('live').textContent = 'Opened ' + (hangarMode ? 'all sessions' : nameOf(id));
+}
+function clearPage() {
+  clearTimeout(backTimer); $('page').classList.remove('off');
+  if (sheet) sheet.close(); // one still fading finishes at once: the card's place is needed
+}
+// The page that was opened comes in, and takes the focus where it covered the list or uncovered it.
+function arrive(id, was, over) {
+  var pg = $('page');
+  if (over && narrow.matches && !CockpitMotion.calm()) { // slides in over the list
+    pg.style.transition = 'none'; pg.classList.add('off'); void pg.offsetWidth;
+    pg.style.transition = ''; pg.classList.remove('off');
+  } else if (visits > 1) CockpitMotion.swap(pg);
+  if (narrow.matches && visits > 1) {
+    var to = id === null ? [].filter.call($('session-list').querySelectorAll('.ses a'), function (a) { return idOf(a.getAttribute('href')) === was; })[0] : $('mission-name');
+    if (to) to.focus({ preventScroll: true });
+  }
+}
+/* ---------- below 1050 px: one page at a time (motion.js) ---------- */
+// The list lies under the open session; "/" shows the list or, by the tab bar, all sessions.
+var narrow = matchMedia('(max-width:1049px)'), backTimer = 0, sheet = null;
+function placePages() {
+  var over = narrow.matches && !hangarMode && !$('sessions').hidden;
+  if (over) { $('sessions').setAttribute('inert', ''); $('page').setAttribute('data-back', ''); }
+  else { $('sessions').removeAttribute('inert'); $('page').removeAttribute('data-back'); }
+  if (!hangarMode) showTab('sessions'); // where Back leads
+}
+function showTab(tab) {
+  document.body.classList.toggle('clock', tab === 'clock');
+  document.querySelectorAll('[data-tab]').forEach(function (b) { b.setAttribute('aria-current', String(b.getAttribute('data-tab') === tab)); });
+}
+document.querySelectorAll('[data-tab]').forEach(function (b) { b.addEventListener('click', function () { showTab(b.getAttribute('data-tab')); if (window.scrollTo) window.scrollTo(0, 0); }); });
+narrow.addEventListener('change', function () { placePages(); dirty = true; });
+function goBack() {
+  var open = demo === true ? demoGo : openSession;
+  leave(function () {
+    if (!narrow.matches || CockpitMotion.calm()) return open(null);
+    $('page').classList.add('off'); // its own transition; Back only counts once it is out of sight
+    backTimer = setTimeout(function () { open(null); }, 500);
+  });
+}
+$('back-btn').addEventListener('click', goBack);
+window.addEventListener('scroll', function () { document.body.classList.toggle('scrolled', window.scrollY > 48); });
+// A question from the list, in a sheet over it. The one card moves in with what is typed in it, and always back.
+function askInSheet(id) {
+  if (!CockpitReply.showFor(id)) return visit(urlOf(id)); // this page is not paired, or the answer is on its way
+  CockpitReply.carry(function () { sheet = CockpitMotion.sheet(slotEl, function () { return [].filter.call($('session-list').querySelectorAll('.ses a'), function (a) { return idOf(a.getAttribute('href')) === id; })[0]; }, {
+    guard: function () { var c = CockpitReply.showing(); return !(c && typedIn(c.el)) || confirm('Your answer is not sent yet. Close anyway? It will still be here.'); },
+    onClose: function () { sheet = null; CockpitReply.carry(function () { slotHome.appendChild(slotEl); }); }
+  }); });
+}
+function asking() { return !!sheet && CockpitMotion.sheetOpen(); } // this one, and not already fading
+// Below 1050 px All sessions shows no card: the list or the clock, and the sheet.
+function cardAway() { return narrow.matches && hangarMode && !$('sessions').hidden; }
+function overList(id) { showTab('sessions'); askInSheet(id); renderNotice(); }
+function endSheet(text) {
+  if (sheet) sheet.close(); else if (!cardAway()) return; // the card itself says it
+  toast(text); $('live').textContent = text;
+}
+var toastTimer = 0;
+function toast(text) {
+  $('toast').textContent = text; $('toast').classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(function () { $('toast').classList.remove('show'); }, 2600);
+}
+CockpitMotion.swipes($('desk'), { back: goBack });
+function nameOf(id) {
+  var s = (hangarList || []).filter(function (x) { return x.id === id; })[0];
+  return Core.visible(s && s.label || 'a session');
+}
+// Everything that belongs to one session. Text that was not sent stays with reply.js and review.js, by session.
+function forgetSession() {
+  CockpitShare.clear();
+  demoTimers.forEach(clearTimeout); demoTimers = []; demoUntil = 0; demoSaid = '';
+  demo = false; loaded = false; truth = null; recorded = []; $('demo').style.display = 'none';
+  st = Core.createState(coreOpts); sel = null; lastSch = null; shownStatus = ''; wasAsked = null;
+  hover = null; lit = false; unpin();
+  slotKey = null;
+  Object.keys(rowEls).forEach(function (k) { rowEls[k].el.remove(); });
+  $('turns').hidden = true; $('turns-note').textContent = ''; $('turns-list').textContent = ''; // the note itself stays with reply.js
+  rowEls = {}; userOpen = {}; saidWords = null; $('live').textContent = '';
+  order = { m: 0, keys: [], folded: {} }; homed = null; atRows = false;
+  changesData = null; changesBusy = false; CockpitReview.leave($('changes'));
+  feedView = lastFeed; showFeed(); logSig = ''; markChanges();
+  $('eta-lbl').textContent = 'Finish'; put($('eta'), '—'); $('eta').title = '';
+  hiddenAt = null; hideSince(); // seedAlerts starts alertsSeen afresh when the session's events arrive
+  offer = null; leaveTo = leaveFrom = null;
+  var em = $('gantt-wrap').querySelector('.empty');
+  if (em) em.remove();
+  document.querySelectorAll('dialog[open]').forEach(function (d) { d.close(); });
+  $('top').classList.remove('menu'); $('menu-btn').setAttribute('aria-expanded', 'false');
+  dirty = true;
+}
+window.addEventListener('popstate', function (e) {
+  if (demo === true || !key) return;
+  if (!e.state) { history.replaceState({ i: ++at }, '', location.pathname + location.search + location.hash); return; } // a #fragment typed by hand
+  var id = idOf(location.pathname), by = e.state.i - at;
+  if (isShown(id) || (!holds(id) && !asking())) {
+    at = e.state.i;
+    if (!isShown(id)) openSession(id, true);
+    return;
+  }
+  history.go(-by); // the address stays right while the page asks
+  if (asking()) return sheet.dismiss(); // the notice lies inert behind it
+  leave(function () { history.go(by); }, id);
 });
 
 /* ---------- live mode ---------- */
 /* page-key:start */
 // The key for the read routes (#50): the #k= of the link the cockpit opens, saved for later visits
-// (a bookmark, a hangar card) and dropped from the address bar. null when this browser never got one.
+// (a bookmark, a link in the list) and dropped from the address bar. null when this browser never got one.
 function pageKey() {
   var m = /^#k=([0-9a-f]{64})$/.exec(location.hash), k = null;
   try { if (m) localStorage.setItem('cockpit-key', m[1]); k = localStorage.getItem('cockpit-key'); } catch (e) {}
@@ -871,7 +1092,7 @@ var key = null;
 // No key, or a key the server refuses: say how to get one and open no stream.
 function noKey() {
   if (es) { es.close(); es = null; }
-  if (hangarSrc) { hangarSrc.close(); hangarSrc = null; }
+  hangarList = null; drawList();
   noKeyShown = true; setLink('warn', 'No key'); renderNotice();
 }
 // A stream the server refused stays closed (EventSource never retries a 403): ask why.
@@ -882,14 +1103,23 @@ function showTeam(t) {
   $('team').textContent = t && t.on ? ' · Sharing with ' + t.host + (t.last ? ' · ' + t.last : '') : '';
 }
 /* team-footer:end */
+// The stream is up or down. While it is down the page says so, whatever is open.
+function reach(ok) { unreachable = !ok; renderNotice(); }
 function setLink(cls, title) { var l = $('link'); l.className = 'lamp ' + cls; l.title = title; }
 // The open cards and notes, from the server. Only a paired browser's request gets that far.
-function askAgain() { CockpitReply.refresh().then(function () { dirty = true; }); }
-function connectSession(id) {
-  sessionId = id;
+function askAgain() { CockpitReply.refresh().then(function () { dirty = true; drawList(); }); }
+// Makes src the page's one stream. on(type, fn) drops what still arrives from it once another has taken its place.
+function openStream(src) {
   if (es) es.close();
-  es = new EventSource('/api/s/' + encodeURIComponent(id) + '/stream?k=' + key);
-  es.addEventListener('init', function (m) {
+  es = src;
+  function on(type, fn) { src.addEventListener(type, function (m) { if (src === es) fn(m); }); }
+  on('sessions', function (m) { onList(JSON.parse(m.data)); });
+  return on;
+}
+function connectSession(id) {
+  var src = new EventSource('/api/s/' + encodeURIComponent(id) + '/stream?k=' + key), on = openStream(src);
+  on('init', function (m) {
+    loaded = true;
     var d = JSON.parse(m.data); recorded = d.events.slice(); summaryFooter = d.summaryFooter !== false; openMode = d.open || openMode;
     coreOpts = d.opts; showTeam(d.team);
     if (/[?&]replay\b/.test(location.search)) return startReplay();
@@ -897,21 +1127,38 @@ function connectSession(id) {
     dirty = true; setLink('ok', 'Live link to Claude Code');
     askAgain(); // a reconnect may have missed a `replies` event
   });
-  es.addEventListener('replies', askAgain);
-  es.addEventListener('ev', function (m) { var ev = JSON.parse(m.data); recorded.push(ev); feed(ev); });
-  es.addEventListener('team', function (m) { showTeam(JSON.parse(m.data)); });
-  es.addEventListener('focus', function () { sel = null; dirty = true; });
-  es.addEventListener('next', function (m) { onNext(m, true); });
-  es.onerror = function () { setLink('warn pulse', 'Reconnecting…'); checkKey(this); };
-  es.onopen = function () { setLink('ok', 'Live link to Claude Code'); };
+  on('replies', askAgain);
+  on('ev', function (m) { var ev = JSON.parse(m.data); recorded.push(ev); feed(ev); });
+  on('team', function (m) { showTeam(JSON.parse(m.data)); });
+  on('focus', function () { sel = null; dirty = true; });
+  on('next', function (m) { onNext(m, true); });
+  src.onerror = function () { if (src !== es) return; setLink('warn pulse', 'Reconnecting…'); reach(false); checkKey(src); };
+  src.onopen = function () { if (src === es) { setLink('ok', 'Live link to Claude Code'); reach(true); } };
 }
-function fillPicker(list) {
-  var p = $('picker');
-  p.innerHTML = list.map(function (s) {
-    return '<option value="' + Core.esc(s.id) + '"' + (s.id === sessionId ? ' selected' : '') + '>' + (s.status === 'active' ? '● ' : '○ ') + esc((s.project || '?') + ' — ' + Core.trunc(s.label || s.id, 40)) + '</option>';
-  }).join('');
+/* ---------- the session list (sessions.js) ---------- */
+function onList(list) {
+  hangarList = list; drawList();
+  // The list knows of a question that closed with no event, as after Esc: every wait newer than the one it shows is over.
+  // A list from before the question says nothing about it.
+  var s = !demo && list.filter(function (x) { return x.id === sessionId; })[0];
+  while (s && s.view && st.waiting && s.last >= st.waiting.t && (!CockpitSessions.needsYou(s) || (s.waiting && s.waiting.t < st.waiting.t))) { Core.dropWait(st, now()); dirty = true; }
+  if (hangarMode) renderHangar();
 }
-$('picker').addEventListener('change', function () { visit('/s/' + encodeURIComponent(this.value)); });
+function drawList() {
+  if (demo === true) hangarList = demoList();
+  var on = !!hangarList;
+  if ($('sessions').hidden === on) { $('sessions').hidden = !on; document.body.classList.toggle('listed', on); placePages(); dirty = true; }
+  if (hangarMode) $('hangar-btn').setAttribute('aria-current', 'page'); else $('hangar-btn').removeAttribute('aria-current');
+  if (on) CockpitMotion.glide($('session-list'), function () { CockpitSessions.renderList($('session-list'), hangarList, listOpts()); });
+}
+function listOpts() { return { current: shownSid(), asks: CockpitReply.questions(), demo: demo === true }; }
+// Later on a question's card: until this session has a new question.
+function cardLater(c) {
+  var s = (hangarList || []).filter(function (x) { return x.id === c.sid; })[0], v = s && s.view;
+  CockpitSessions.setLater(c.sid, v && /^(question|plan|permission)$/.test(v.state) ? v.since : c.t);
+  endSheet('Set aside');
+}
+CockpitSessions.init({ visit: visit, ask: askInSheet, redrawClock: renderHangar, glide: CockpitMotion.glide, showList: function () { showTab('sessions'); }, answerLater: function () { $('live').textContent = 'Set aside until Claude asks something new'; } });
 $('replay-btn').addEventListener('click', function () { if (recorded.length) leave(startReplay); });
 // Clipboard API where allowed, else a hidden textarea + execCommand (older browsers, denied permission).
 function copyText(text, done) {
@@ -928,56 +1175,37 @@ $('copy-btn').addEventListener('click', function () {
   if (!md) return;
   copyText(md, function (ok) { b.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(function () { b.textContent = 'Copy summary'; }, 1500); });
 });
-$('recap-btn').addEventListener('click', function () { CockpitReview.recapDialog(Core.recap(st, curMission())); });
+$('recap-btn').addEventListener('click', function () { CockpitReview.recapDialog(Core.recap(shareFrom(), curMission())); });
 
-/* ---------- ALL SESSIONS: attention inbox and status lanes (#74, #75) ---------- */
-var hangarList = null, hangarHtml = '';
-var LANE_TAG = { needs: ['WAITING ON YOU', 'var(--amber)'], working: ['ACTIVE', 'var(--green)'], idle: ['IDLE', 'var(--dim)'], done: ['DONE', 'var(--green)'] };
-var LANES = [['needs', 'NEEDS YOU'], ['working', 'WORKING'], ['idle', 'IDLE'], ['done', 'DONE']];
-function waitAge(t) { var m = Math.floor((now() - t) / 60000); return m < 1 ? '<1m' : m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; }
-function hangarCard(s) {
-  var T = Math.max(1, s.total), tag = LANE_TAG[s.lane] || LANE_TAG.idle;
-  return '<a class="card" href="/s/' + encodeURIComponent(s.id) + '"><div class="p"><span>' + esc((s.project || 'SESSION').toUpperCase()) + (s.branch ? ' @ ' + esc(s.branch) : '') + '</span><span style="color:' + tag[1] + '">' + tag[0] + '</span></div>' +
-    '<div class="lb">' + esc(Core.trunc(s.label || 'Untitled session', 110)) + '</div>' +
-    (s.lane === 'needs' && s.waiting ? '<div class="wt">⚠ ' + esc(Core.trunc(s.waiting.text || 'Claude needs your input', 140)) + ' · ' + 'waiting ' + waitAge(s.waiting.t) + '</div>' : '') +
-    '<div class="bar"><i style="width:' + (s.done / T * 100) + '%;background:var(--green)"></i><i style="width:' + (s.running / T * 100) + '%;background:var(--cyan)"></i></div>' +
-    '<div class="p"><span>' + s.done + '/' + s.total + ' TASKS · ' + s.agentsActive + ' AGENTS · M' + (s.mission || 0) + '</span><span>' + (s.laneSince || s.last ? ago(s.laneSince || s.last) : '') + '</span></div></a>';
-}
+/* ---------- ALL SESSIONS: the shared clock (sessions.js) ---------- */
+var hangarList = null;
 function renderHangar() {
-  var list = hangarList, h = $('hangar'), html;
-  if (!list) return;
-  var need = list.filter(function (s) { return s.lane === 'needs'; }).length;
+  if (!hangarList) return;
+  var n = CockpitSessions.renderClock($('shared-clock'), hangarList, listOpts()), need = n.needs;
+  $('status').className = 'stat s-status';
+  $('status').textContent = [need && need + (need === 1 ? ' needs you' : ' need you'), n.working && n.working + ' working', n.stuck && n.stuck + ' stuck'].filter(Boolean).join(', ') || 'Nothing is running';
   document.title = need ? '(' + need + ') Needs you · Mission Cockpit' : 'Mission Cockpit';
-  if (!list.length) html = '<div class="empty"><b>HANGAR EMPTY</b>Start building something in Claude Code and its cockpit appears here.</div>';
-  else html = LANES.map(function (l) {
-    var cards = list.filter(function (s) { return (s.lane || 'idle') === l[0]; });
-    if (!cards.length && l[0] !== 'needs') return '';
-    return '<section class="lane ' + l[0] + '"><h3>' + l[1] + ' · ' + cards.length + '</h3>' +
-      (cards.length ? '<div class="cards">' + cards.map(hangarCard).join('') + '</div>' : '<div class="none">Nothing needs you.</div>') + '</section>';
-  }).join('');
-  if (html === hangarHtml) return; // unchanged: keep keyboard focus on the cards
-  hangarHtml = html; h.innerHTML = html;
+  renderNotice();
 }
 setInterval(function () { if (hangarMode) renderHangar(); }, 1000);
+// Switches the page between one session and all of them; what only a session has is emptied, not just covered.
+function showHangar(on) {
+  document.body.classList.toggle('hangar', on);
+  ['cockpit', 'picker-cell'].forEach(function (id) { $(id).style.display = on || (demo === true && id === 'picker-cell') ? 'none' : ''; });
+  $('menu-btn').hidden = on;
+  if (!on) return;
+  $('mission-name').textContent = $('bar-name').textContent = 'All sessions'; $('mission-name').title = '';
+  put($('missions'), ''); put($('waiting-text'), ''); $('waiting').style.display = 'none';
+  $('notify-btn').hidden = true; setFavicon(null);
+  renderHangar();
+}
 function hangar() {
-  hangarMode = true;
-  document.body.classList.add('hangar'); placeSlot();
-  $('cockpit').style.display = 'none'; $('progress').style.display = 'none';
-  $('picker-cell').style.display = 'none'; $('menu-btn').hidden = true; $('top').classList.remove('menu');
-  $('mission-name').textContent = 'All Claude Code sessions';
-  $('hangar').style.display = 'block';
-  var src = hangarSrc = new EventSource('/api/stream?k=' + key);
-  src.onopen = function () { setLink('ok', 'Live'); askAgain(); };
-  src.addEventListener('replies', askAgain);
-  src.onerror = function () { setLink('warn pulse', 'Reconnecting…'); checkKey(src); };
-  src.addEventListener('next', function (m) { onNext(m, false); });
-  src.addEventListener('team', function (m) { showTeam(JSON.parse(m.data)); });
-  src.addEventListener('sessions', function (m) {
-    var list = JSON.parse(m.data);
-    var act = list.filter(function (s) { return s.status === 'active' || s.status === 'waiting'; }).length;
-    $('status').className = 'num ' + (act ? 'active' : 'idle'); $('status').textContent = act + ' active';
-    hangarList = list; renderHangar();
-  });
+  var src = new EventSource('/api/stream?k=' + key), on = openStream(src);
+  src.onopen = function () { if (src === es) { setLink('ok', 'Live'); reach(true); askAgain(); } };
+  on('replies', askAgain);
+  src.onerror = function () { if (src !== es) return; setLink('warn pulse', 'Reconnecting…'); reach(false); checkKey(src); };
+  on('next', function (m) { onNext(m, false); });
+  on('team', function (m) { showTeam(JSON.parse(m.data)); });
 }
 
 /* ---------- demo and replay ---------- */
@@ -986,6 +1214,7 @@ function hangar() {
 var demoTimers = [];
 function play(script, then) {
   demoTimers.forEach(clearTimeout); demoTimers = [];
+  CockpitShare.clear(); drawn = {};
   CockpitReply.demo(null); // a scripted or recorded session asks the server for nothing
   // Demo and REPLAY compress time, so a 60 s pause would never show as idle (#14).
   st = Core.createState(Object.assign({}, coreOpts, { idleMs: demo === 'replay' ? REPLAY_GAP_MS : 3000 })); sel = null; logSig = ''; dirty = true;
@@ -1036,8 +1265,10 @@ function demoAsk(card, text, then) {
   function end(reply) {
     if (over) return; over = true;
     demoUntil = 0;
-    feed({ kind: 'tool', name: card.tool, summary: '', t: now() }); // what Claude Code reports once it is answered
-    then(reply && reply.kind !== 'released' ? reply : null);
+    var said = reply && reply.kind !== 'released' ? reply : null;
+    // What Claude Code reports once it is answered. Nobody answered on a timeout, and a plan sent back counts by its own event.
+    feed({ kind: 'tool', name: card.tool, summary: '', unanswered: !said || said.kind === 'sendback', t: now() });
+    then(said);
   }
   function wait() {
     demoTimers.push(setTimeout(function () {
@@ -1059,9 +1290,24 @@ function demoSay(text) {
 function startDemo() {
   demo = true; setLink('demo', 'Demo feed');
   $('picker-cell').style.display = 'none';
+  $('hangar-btn').setAttribute('href', '?demo#/');
   $('demo').style.display = 'flex';
   $('replay').onclick = runDemo;
-  runDemo();
+  runDemo(); drawList();
+}
+// The demo's own list: the session that plays, and three samples that are only rows. No stream, no request, no new address.
+function demoList() {
+  var m = st.missions[st.mission - 1], t = now();
+  return [{ id: 'demo', label: m && m.label || st.meta.label || 'Demo session', project: st.meta.project, branch: st.meta.branch, last: st.meta.last || t, view: Core.sessionView(st, t, null) }].concat(CockpitDemo.sessions(t));
+}
+function demoGo(id) {
+  if (id !== null && id !== 'demo') return demoSay('This is a sample session, so there is nothing more to open.');
+  if (hangarMode === (id === null)) return;
+  CockpitShare.dismiss(); clearPage(); visits = 2; // the demo itself was the first page
+  hangarMode = id === null;
+  showHangar(hangarMode); drawList(); placePages(); arrive(id, 'demo', !hangarMode); dirty = true;
+  if (window.scrollTo) window.scrollTo(0, 0);
+  $('live').textContent = 'Opened ' + (hangarMode ? 'all sessions' : 'the demo session');
 }
 
 // Replay a recorded session: real order, quiet gaps squeezed so an hour plays in about a minute.
@@ -1076,7 +1322,7 @@ function replayScript(events) {
 }
 function startReplay() {
   truth = Core.replay(recorded, coreOpts);
-  if (es) { es.close(); es = null; }
+  openStream(new EventSource('/api/stream?k=' + key)); // the recording needs none, but the session list goes on
   demo = 'replay'; setLink('demo', 'Replaying a recorded session');
   $('demo').innerHTML = 'Replay of a recorded session <button class="btn" id="replay">Restart</button><a class="btn" href="' + Core.esc(location.pathname) + '">Back to live</a>';
   $('demo').style.display = 'flex';
@@ -1087,11 +1333,12 @@ function startReplay() {
 /* ---------- answering Claude (reply.js) ---------- */
 function shownSid() { return hangarMode ? null : demo === true ? 'demo' : sessionId; }
 CockpitReply.init({
-  slotFor: replySlot, moveOn: moveOn,
+  slotFor: replySlot, moveOn: moveOn, later: cardLater, empty: function () { if (asking()) sheet.close(); },
+  sent: function (said) { endSheet(said === 'Sent to Claude' ? 'Answer sent' : said); },
   state: function () { return st; },
   states: function () { // ALL SESSIONS: the list's items say who is waiting, for what and in which project
     var all = {}, sid = shownSid();
-    if (hangarMode) (hangarList || []).forEach(function (s) { all[s.id] = s; }); else if (sid) all[sid] = st;
+    if (hangarMode) (hangarList || []).forEach(function (s) { all[s.id] = CockpitSessions.needsYou(s) ? s : Object.assign({}, s, { waiting: null }); }); else if (sid) all[sid] = st;
     return all;
   },
   sid: shownSid,
@@ -1100,9 +1347,10 @@ CockpitReply.init({
 
 /* ---------- boot ---------- */
 function boot() {
-  Launch.boot();
   if (/[?&]demo\b/.test(location.search) || !/^https?:$/.test(location.protocol)) return startDemo();
   key = pageKey();
+  at = history.state && history.state.i || 0;
+  history.replaceState({ i: at }, '', location.pathname + location.search + location.hash);
   connect();
 }
 // One try at the server. With a key this is a real cockpit that is away (asleep, a slow link): never the demo.
@@ -1117,18 +1365,14 @@ function connect() {
     if (vl && ve) { var va = document.createElement('a'); va.textContent = vl.text; va.href = vl.href; va.target = '_blank'; va.rel = 'noopener'; ve.textContent = ' · '; ve.appendChild(va); }
     if (!key) return noKey();
     // The session list first: a key the server refuses shows the notice before any stream opens.
-    function loadPicker() { return fetch('/api/sessions?k=' + key).then(function (r) { if (r.status === 403) { noKey(); return null; } return r.json(); }); }
-    return loadPicker().then(function (list) {
+    return fetch('/api/sessions?k=' + key).then(function (r) { if (r.status === 403) { noKey(); return null; } return r.json(); }).then(function (list) {
       if (!list) return;
-      var m = /^\/s\/([^/]+)/.exec(location.pathname);
-      if (!m) return hangar();
-      connectSession(decodeURIComponent(m[1]));
-      fillPicker(list);
-      var poll = setInterval(function () { if (noKeyShown) return clearInterval(poll); if (!document.hidden) loadPicker().then(function (l) { if (l) fillPicker(l); }).catch(function () {}); }, 15000);
+      openSession(idOf(location.pathname), true);
+      onList(list);
     });
   }).catch(function () {
     clearTimeout(to);
-    if (es || hangarSrc || noKeyShown) return;
+    if (es || noKeyShown) return;
     if (!key) return startDemo();
     unreachable = true; setLink('warn pulse', 'Reconnecting…'); renderNotice();
     setTimeout(connect, 5000);

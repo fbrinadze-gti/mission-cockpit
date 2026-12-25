@@ -13,7 +13,7 @@ The page key can also go in a `?k=` query parameter; the token never goes in a U
 
 | Route | Returns |
 |---|---|
-| `GET /api/v1/sessions` | `{ "api": 1, "sessions": [...] }`: every session, newest activity first, with its id, project, branch, label, status, lane, mission and task counts |
+| `GET /api/v1/sessions` | `{ "api": 1, "sessions": [...] }`: every session, newest activity first, with its id, project, branch, label, status, lane, mission, task counts and `view` (below) |
 | `GET /api/v1/s/<id>/state` | The session's state (below) for its current mission |
 | `GET /api/v1/s/<id>/state?mission=N` | The same for mission N; `404` if the session or mission doesn't exist |
 
@@ -21,6 +21,21 @@ The page key can also go in a `?k=` query parameter; the token never goes in a U
 KEY=$(node mission-cockpit/scripts/cli.js url | sed 's/.*#k=//')
 curl -s -H "x-cockpit: $KEY" http://127.0.0.1:47777/api/v1/sessions
 ```
+
+### `view` in the session list
+
+Each session in the list has one state, one line and one forecast:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `state` | `question`, `plan`, `permission`, `stuck`, `working`, `turn`, `done` | `question`, `plan`: Claude cannot go on without you. `permission`: Claude asked to run something (it may already be approved). `stuck`: an agent repeats a failing step, or a task is running and nothing has moved for 5 minutes. `turn`: Claude finished its turn, or has gone silent; it never needs you. A wait of 2 hours with no open question or plan card reads `turn`. `done`: the mission is finished or the session ended |
+| `line` | string | At most 140 characters: the task's subject, the session's label or a fixed sentence. Never a question, path or command, and no prompt beyond the label |
+| `since` | epoch ms | When this state began, as near as the events tell |
+| `holds` | integer | How many unfinished tasks wait on the one asking |
+| `start` | epoch ms | When the session started |
+| `finish` | epoch ms or null | The forecast end; null with no open tasks or once the session ended |
+
+The `sessions` event of the page's streams carries the same field.
 
 ### Session state
 

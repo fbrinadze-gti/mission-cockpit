@@ -13,41 +13,11 @@
   var MAX_REPLY = 4000, MAX_NOTE = 2000, MAX_QUOTE = 300; // the first two are the server's limits (replies.js)
 
   // ---- pure ----
-  // How many unfinished tasks wait, directly or not, on this one.
-  function heldUp(st, key) {
-    var seen = Object.create(null), n = 0, todo = [key], tk;
-    seen[key] = 1;
-    while ((tk = st && st.tasks && st.tasks[todo.pop()])) {
-      (tk.blocks || []).forEach(function (k) {
-        var b = st.tasks[k];
-        if (seen[k] || !b || b.deleted || b.status === 'completed') return;
-        seen[k] = 1; n++; todo.push(k);
-      });
-    }
-    return n;
-  }
-  // The task the asking agent is on: its newest one in progress, or an agent's only task. null when unknown.
-  function taskOf(card, st) {
-    if (!card || !st || !st.tasks) return null;
-    var who = card.agent ? st.realIds[card.agent] : 'main', ag = st.agents[who], best = null;
-    if (!who) return null;
-    st.order.forEach(function (k) {
-      var tk = st.tasks[k], on = st.agents[tk.agentKey];
-      if (tk.deleted || tk.status !== 'in_progress' || (on && on.status === 'running' ? on.key : 'main') !== who) return;
-      if (!best || tk.started >= best.started) best = tk;
-    });
-    return best ? best.key : ag && ag.tasks.length === 1 ? ag.tasks[0] : null;
-  }
+  var heldUp = Core.heldUp, taskOf = Core.taskOf, asks = Core.asks;
   // The card holding up most tasks first, then the oldest.
   function rank(cards, states) {
     return cards.map(function (c) { var st = (states || {})[c.sid]; return { c: c, n: heldUp(st, taskOf(c, st)) }; })
       .sort(function (a, b) { return b.n - a.n || a.c.t - b.c.t; }).map(function (x) { return x.c; });
-  }
-  // What a state's "waiting on you" is about, when it is something this page could answer. A permission never is.
-  function asks(st) {
-    var text = st && st.waiting && st.waiting.text || '';
-    if (text === 'Claude asked you a question' || /permission to use AskUserQuestion\b/.test(text)) return 'question';
-    return text === 'Claude wants you to review a plan' || /permission to use ExitPlanMode\b/.test(text) ? 'plan' : null;
   }
   // sel: one {options: [index], other: bool, text} per question. Text counts only while "Something else" is picked.
   function toPicks(sel) {

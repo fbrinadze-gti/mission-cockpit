@@ -47,7 +47,12 @@ const SEND_ROUTE = /^\/api\/(reply|note|replies|s\/[^/]+\/(plans|changes))(\/|$)
 const WEB = path.join(__dirname, '..', 'web');
 fs.mkdirSync(cfg.sessionsDir, { recursive: true });
 
-const store = Sessions.create({ cfg, Core, History });
+// The open card a session's state is about: the one of whoever it is waiting on, else any.
+function cardOf(sid, st) {
+  const open = replies.pending().filter(c => c.sid === sid);
+  return open.find(c => st.waiting && c.agent === st.waiting.agent) || open[0] || null;
+}
+const store = Sessions.create({ cfg, Core, History, cardOf });
 const hangarClients = new Set();
 let lastActivity = Date.now();
 const findSession = store.find, getSession = store.get, sessionInfo = store.info, listSessions = store.list;
@@ -57,7 +62,7 @@ store.onChange((s, ev) => { for (const c of s.clients) send(c, 'ev', ev); });
 process.on('exit', () => store.flush());
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(0));
 // Pairing codes, open cards and notes. Pages are told only that something changed; they fetch /api/replies.
-const replies = Replies.create({ onChange: () => broadcast('replies', {}) });
+const replies = Replies.create({ onChange: () => { broadcast('replies', {}); broadcastHangar(); } });
 
 function openBrowser(url) {
   if (cfg.noBrowser) return false;
@@ -106,11 +111,33 @@ function broadcast(type, data) {
 }
 const broadcastTeam = st => broadcast('team', st);
 
-function broadcastHangar() {
-  if (!hangarClients.size) return;
-  const list = listSessions();
-  for (const c of hangarClients) send(c, 'sessions', list);
+// c.list is the list a page was last sent, so an unchanged one isn't sent again.
+function sendList(c, data) {
+  c.list = data;
+  c.write(`event: sessions\ndata: ${data}\n\n`);
 }
+function broadcastHangar() {
+  streamList();
+  if (!hangarClients.size) return;
+  const data = JSON.stringify(listSessions());
+  for (const c of hangarClients) sendList(c, data);
+}
+// Session pages get the list too: only when it changed, and at most once a second.
+const LIST_MS = 1000;
+let listTimer = null, listAt = 0;
+function streamList() {
+  if (listTimer) return;
+  listTimer = setTimeout(() => {
+    listTimer = null;
+    const pages = [...hangarClients, ...[...store.values()].flatMap(s => [...s.clients])];
+    if (!pages.length) return;
+    listAt = Date.now();
+    const data = JSON.stringify(listSessions());
+    for (const c of pages) if (c.list !== data) sendList(c, data);
+  }, Math.max(0, listAt + LIST_MS - Date.now()));
+}
+// "Stuck" and "your turn" come from time passing, with no event to say so.
+setInterval(streamList, 30e3).unref();
 
 function handleEvent(raw) {
   const prev = raw && typeof raw.sid === 'string' && store.find(raw.sid);
@@ -376,6 +403,7 @@ const server = http.createServer(async (req, res) => {
       sse(res);
       send(res, 'init', { id: s.id, events: s.events, summaryFooter: cfg.summaryFooter, open: cfg.open, opts: cfg.coreOpts, team: teamStatus() });
       s.clients.add(res);
+      sendList(res, JSON.stringify(listSessions()));
       lastActivity = Date.now();
       broadcastHangar();
       res.on('close', () => { s.clients.delete(res); store.dropEmpty(s); broadcastHangar(); });

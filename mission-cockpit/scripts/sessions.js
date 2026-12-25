@@ -6,7 +6,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { TOOLS } = require('./replies');
 
-function create({ cfg, Core, History }) {
+// cardOf(sid, state): the session's open question or plan card, or null; the server has them.
+function create({ cfg, Core, History, cardOf = () => null }) {
   const sessions = new Map(); // id -> {id, events, state, clients:Set, openedAt}
   const listeners = [];
 
@@ -27,9 +28,9 @@ function create({ cfg, Core, History }) {
     const st = s.state;
     const sum = Core.summary(st);
     const mission = st.missions[st.missions.length - 1];
-    const ln = Core.lane(st, Date.now());
+    const now = Date.now(), ln = Core.lane(st, now);
     return { id: s.id, label: (mission && mission.label) || st.meta.label, project: st.meta.project, branch: st.meta.branch,
-      started: st.meta.started, last: st.meta.last, status: Core.statusAt(st, Date.now()), mission: st.mission, watching: s.clients.size, lane: ln.lane, laneSince: ln.since, waiting: st.waiting || null, ...sum };
+      started: st.meta.started, last: st.meta.last, status: Core.statusAt(st, Date.now()), mission: st.mission, watching: s.clients.size, lane: ln.lane, laneSince: ln.since, waiting: st.waiting || null, view: Core.sessionView(st, now, cardOf(s.id, st)), ...sum };
   }
 
   function list() {

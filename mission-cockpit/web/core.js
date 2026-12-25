@@ -225,6 +225,82 @@
     return { lane: 'idle', since: last };
   }
 
+  // ---- one state per session (v1.14.0): the session list, the shared clock and phone alerts read this ----
+  var WAIT_GONE_MS = 2 * 3600e3, LINE_MAX = 140;
+  var ASK_LINE = { question: ' asked you a question', plan: ' wants you to review a plan', permission: ' asked for your permission' };
+
+  // {state: question|plan|permission|stuck|working|turn|done, line, since, holds, start, finish}. card: the open
+  // question or plan card, or null. line is the task's subject, the session's label or a fixed sentence, never
+  // a prompt, question, path or command of its own: /api/v1 returns it. A false "needs you" or "stuck" is the
+  // worst failure, so whatever is in doubt reads "turn".
+  function sessionView(st, now, card) {
+    var w = st.waiting, mission = st.missions[st.missions.length - 1], name = (mission && mission.label) || st.meta.label;
+    var last = st.meta.last || 0, eta = st.meta.status === 'ended' ? null : forecast(st, st.mission, now).eta;
+    function view(state, since, line, holds) {
+      line = visible(String(line).replace(/[\t\r\n ]+/g, ' ').trim());
+      return { state: state, line: trunc(line, LINE_MAX), since: since, holds: holds || 0, start: st.meta.started, finish: eta };
+    }
+    // A wait nobody can answer from here may be long gone: a prompt closed with Esc, a computer that slept.
+    if (card || (w && now - w.t < WAIT_GONE_MS)) {
+      var kind = card ? (card.tool === 'ExitPlanMode' ? 'plan' : 'question') : asks(st) || 'permission';
+      return view(kind, w ? w.t : card.t, storyWho(st, 'main') + ASK_LINE[kind], heldUp(st, taskOf(card || w, st)));
+    }
+    if (w) return view('turn', last, name || 'Your turn');
+    var ln = lane(st, now);
+    if (ln.lane === 'done') return view('done', ln.since, name || 'Done');
+
+    var open = missionTasks(st, st.mission).filter(function (tk) { return tk.status === 'in_progress'; })
+      .sort(function (a, b) { return b.started - a.started; });
+    // A session only just opened or resumed has nothing going on until something happens in it.
+    var live = statusAt(st, now) === 'active' && !st.meta.fresh;
+    if (live) {
+      var who = Object.keys(st.loops)[0];
+      var moving = now - last <= STALL_MS || Object.keys(st.openTools).some(function (id) { return now - st.openTools[id].t <= HUNG_MS; });
+      var stuck = who ? open.filter(function (tk) { return ownerKey(st, tk) === who; })[0] || open[0]
+        : !moving && open.filter(function (tk) { return isStalled(st, tk, now); })[0];
+      if (who || stuck) return view('stuck', who ? st.loops[who].since : last, (stuck && stuck.subject) || name || storyWho(st, 'main') + ' is stuck');
+    }
+    // Agents in the background keep working after Claude's own turn ends. A launch that was denied never started.
+    var agents = now - last > HUNG_MS || st.meta.fresh ? [] : st.agentOrder.map(function (k) { return st.agents[k]; })
+      .filter(function (a) { return a.status === 'running' && (a.realId || a.bg); });
+    if (live || agents.length) {
+      var since = agents.reduce(function (a, ag) { return Math.min(a, ag.started); }, ln.lane === 'working' ? ln.since : last);
+      return view('working', since, (open[0] && open[0].subject) || name || storyWho(st, 'main') + ' is working');
+    }
+    return view('turn', last, name || 'Your turn');
+  }
+
+  // How many unfinished tasks wait, directly or not, on this one.
+  function heldUp(st, key) {
+    var seen = Object.create(null), n = 0, todo = [key], tk;
+    seen[key] = 1;
+    while ((tk = st && st.tasks && st.tasks[todo.pop()])) {
+      (tk.blocks || []).forEach(function (k) {
+        var b = st.tasks[k];
+        if (seen[k] || !b || b.deleted || b.status === 'completed') return;
+        seen[k] = 1; n++; todo.push(k);
+      });
+    }
+    return n;
+  }
+  // The task the asking agent is on: its newest one in progress, or an agent's only task. null when unknown.
+  function taskOf(card, st) {
+    if (!card || !st || !st.tasks) return null;
+    var who = card.agent ? st.realIds[card.agent] : 'main', ag = st.agents[who], best = null;
+    if (!who) return null;
+    st.order.forEach(function (k) {
+      var tk = st.tasks[k], on = st.agents[tk.agentKey];
+      if (tk.deleted || tk.status !== 'in_progress' || (on && on.status === 'running' ? on.key : 'main') !== who) return;
+      if (!best || tk.started >= best.started) best = tk;
+    });
+    return best ? best.key : ag && ag.tasks.length === 1 ? ag.tasks[0] : null;
+  }
+  // What a state's "waiting on you" is about, when it is something this page could answer. A permission never is.
+  function asks(st) {
+    var text = st && st.waiting && st.waiting.text || '';
+    if (text === 'Claude asked you a question' || /permission to use AskUserQuestion\b/.test(text)) return 'question';
+    return text === 'Claude wants you to review a plan' || /permission to use ExitPlanMode\b/.test(text) ? 'plan' : null;
+  }
   // Desktop notifications (#60): what is worth interrupting the operator for, keyed so each is sent once.
   function alertsFor(st) {
     var out = [];
@@ -449,6 +525,8 @@
       if (st.waiting && (actor === st.waiting.agent || ev.kind === 'prompt')) st.waiting = null; // a prompt: the user is back
       if (!st.waiting) st.meta.status = 'active';
     }
+    // Opened or resumed, and nothing since (a compaction is mid-turn): see sessionView.
+    if (!PASSIVE[ev.kind]) st.meta.fresh = ev.kind === 'session_start' && ev.source !== 'compact';
 
     switch (ev.kind) {
       case 'prior': { // recorded by the server, never posted by the hook (not in KINDS)
@@ -1520,6 +1598,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, storyText: storyText, storyGroups: storyGroups, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, heldUp: heldUp, taskOf: taskOf, asks: asks, sessionView: sessionView, storyText: storyText, storyGroups: storyGroups, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, recap: recap, replay: replay, pad: pad, segments: segments, visible: visible, marked: marked, label: label, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
 });

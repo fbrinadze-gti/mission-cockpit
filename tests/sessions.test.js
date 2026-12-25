@@ -168,3 +168,15 @@ test('a failed rename keeps the old file and saves again on the next event', asy
   await new Promise(r => R.loadAll(r));
   assert.equal(R.size(), 1);
 });
+
+test('list() entries carry view, built with the open card', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-view-'));
+  const cfg = { sessionsDir: dir, sessionFile: id => path.join(dir, id + '.json'), coreOpts: {}, retentionDays: 14, history: false };
+  const S = Sessions.create({ cfg, Core, History, cardOf: sid => sid === 'a' ? { tool: 'ExitPlanMode', agent: null, t: B } : null });
+  S.handle({ sid: 'a', kind: 'prompt', text: 'Plan it', t: B });
+  S.handle({ sid: 'b', kind: 'prompt', text: 'Old', t: B });
+  const by = Object.fromEntries(S.list().map(e => [e.id, e.view]));
+  assert.equal(by.a.state, 'plan');
+  assert.equal(by.b.state, 'turn');
+  S.flush();
+});

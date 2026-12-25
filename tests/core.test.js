@@ -1213,3 +1213,107 @@ test('the recap of an earlier unfinished mission ends at its own last task event
   assert.equal(st.mission, 2);
   assert.equal(Core.recap(st, 1).minutes, 2, 'not the hour until the next mission began');
 });
+
+// ---- one state per session (v1.14.0) ----
+const MIN = 60e3;
+const view = (st, after = 1000, card = null) => Core.sessionView(st, st.meta.last + after, card);
+const waits = text => run([{ kind: 'prompt', text: 'Ship it' }, { kind: 'waiting', text }]);
+const running = [{ kind: 'prompt', text: 'Ship it' }, task('1', 'Build endpoint'), { kind: 'task_update', id: '1', status: 'in_progress' }];
+const fail = { kind: 'tool', name: 'Bash', summary: 'npm test', fp: 'x', ok: false };
+
+test('sessionView: a question, a plan and a permission are told apart', () => {
+  assert.equal(view(waits('Claude asked you a question')).state, 'question');
+  assert.equal(view(waits('Claude needs your permission to use AskUserQuestion')).state, 'question');
+  assert.equal(view(waits('Claude wants you to review a plan')).state, 'plan');
+  for (const text of ['Claude needs your permission to use Bash', 'Codex wants to run Bash: rm -rf /tmp/zebra', 'MCP server zebra needs your input']) {
+    const v = view(waits(text));
+    assert.equal(v.state, 'permission', text);
+    assert.equal(v.line, 'Claude asked for your permission');
+  }
+  assert.equal(view(waits('Claude asked you a question')).line, 'Claude asked you a question');
+});
+
+test('sessionView: a finished turn is "turn", never something that needs you', () => {
+  const st = run([...running, { kind: 'stop' }]);
+  assert.equal(view(st).state, 'turn');
+  assert.equal(view(st, 20 * MIN).state, 'turn');
+});
+
+test('sessionView: a silent session is not "working"', () => {
+  const st = run(running);
+  assert.equal(view(st).state, 'working');
+  assert.equal(view(st, 31 * MIN).state, 'turn');
+});
+
+test('sessionView: a session that was only opened is "turn", not working or stuck', () => {
+  const st = run([...running, { kind: 'session_end' }, { kind: 'session_start', source: 'resume' }]);
+  assert.equal(view(st).state, 'turn');
+  assert.equal(view(st, 6 * MIN).state, 'turn');
+  Core.apply(st, { t: st.meta.last + 1, kind: 'prompt', text: 'go on' });
+  assert.equal(view(st).state, 'working');
+  Core.apply(st, { t: st.meta.last + 1, kind: 'session_start', source: 'compact' });
+  assert.equal(view(st).state, 'working', 'a compaction is mid-turn');
+});
+
+test('sessionView: a wait of 2 hours is "turn", unless a card is still open for it', () => {
+  const st = waits('Claude asked you a question');
+  assert.equal(view(st, 119 * MIN).state, 'question');
+  assert.equal(view(st, 120 * MIN).state, 'turn');
+  const card = { tool: 'AskUserQuestion', agent: null, t: st.waiting.t };
+  assert.equal(view(st, 600 * MIN, card).state, 'question');
+  assert.equal(view(st, 600 * MIN, { ...card, tool: 'ExitPlanMode' }).state, 'plan');
+});
+
+test('sessionView: a loop, or an active session where nothing moved for 5 minutes, is "stuck"', () => {
+  const loop = run([...running, fail, fail, fail]);
+  assert.deepEqual([view(loop).state, view(loop).line], ['stuck', 'Build endpoint']);
+  const quiet = run(running);
+  assert.equal(view(quiet, 4 * MIN).state, 'working');
+  assert.equal(view(quiet, 6 * MIN).state, 'stuck');
+  assert.equal(view(run([{ kind: 'prompt', text: 'Think' }]), 6 * MIN).state, 'working', 'no task running: not stuck');
+  const busy = run([...running, { kind: 'tool_start', id: 'u1' }]);
+  assert.equal(view(busy, 10 * MIN).state, 'working', 'a call is still running');
+});
+
+test('sessionView: Claude waiting on a working sub-agent is not "stuck"; a loop from an ended turn is not either', () => {
+  const st = run([...running, { kind: 'agent_launch', type: 'Explore', desc: 'look' }, { kind: 'agent_start', agent_id: 'ag1', agent_type: 'Explore' },
+    { kind: 'tool', name: 'Read', summary: 'a.js', agent: 'ag1', t: 10 * MIN }]);
+  assert.equal(view(st).state, 'working');
+  const sub = run([...running, { kind: 'agent_launch', type: 'Explore', desc: 'look', bg: true }, { kind: 'agent_start', agent_id: 'ag1', agent_type: 'Explore' },
+    { ...fail, agent: 'ag1' }, { ...fail, agent: 'ag1' }, { ...fail, agent: 'ag1' }, { kind: 'stop' }]);
+  assert.ok(Object.keys(sub.loops).length, 'the loop is still recorded');
+  assert.equal(view(sub).state, 'working', 'the background agent is still at it');
+  assert.equal(view(sub, 31 * MIN).state, 'turn');
+});
+
+test('sessionView: ended or finished is "done"', () => {
+  assert.equal(view(run([...running, { kind: 'task_update', id: '1', status: 'completed' }, { kind: 'stop' }])).state, 'done');
+  const ended = view(run([...running, { kind: 'session_end' }]));
+  assert.deepEqual([ended.state, ended.finish], ['done', null]);
+});
+
+test('sessionView: holds counts every task behind the waiting one', () => {
+  const st = run([...running, task('2', 'Tests'), task('3', 'Docs'),
+    { kind: 'task_update', id: '2', addBlockedBy: ['1'] }, { kind: 'task_update', id: '3', addBlockedBy: ['2'] },
+    { kind: 'waiting', text: 'Claude asked you a question' }]);
+  assert.equal(view(st).holds, 2);
+  assert.equal(view(st, 1000, { tool: 'AskUserQuestion', agent: 'stranger', t: 1 }).holds, 0, "the card's agent is used");
+  assert.equal(view(run(running)).holds, 0);
+});
+
+test('sessionView: finish is the forecast end, null with no open tasks', () => {
+  const st = run(running), now = st.meta.last + 1000;
+  const v = Core.sessionView(st, now, null);
+  assert.equal(v.finish, Core.forecast(st, st.mission, now).eta);
+  assert.ok(v.finish > 0);
+  assert.equal(v.start, st.meta.started);
+  assert.equal(v.since, st.meta.last);
+  assert.equal(view(run([{ kind: 'prompt', text: 'hi' }])).finish, null);
+});
+
+test('sessionView: line is one line, hidden characters spelled out, 140 at most', () => {
+  const st = run([...running, { kind: 'task_update', id: '1', subject: 'Fix\nthe \u202Eexport ' + 'x'.repeat(300) }]);
+  const line = view(st).line;
+  assert.ok(line.startsWith('Fix the U+202Eexport xxx'), line);
+  assert.equal(line.length, 140);
+});

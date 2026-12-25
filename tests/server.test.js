@@ -933,3 +933,45 @@ test('a signal saves what is pending before the server exits', async () => {
   fs.writeFileSync(pre, "process.on('message', s => process.emit(s, s)); process.channel.unref();");
   assert.deepEqual(await savedAfter(s => s.srv.send('SIGTERM'), { args: ['-r', pre], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }), ['bye']);
 });
+
+test('a session stream also carries the session list, unchanged lists are not sent, 100 events in a second send at most 2', async () => {
+  await withServer({}, {}, async ({ port, token }) => {
+    const post = ev => req('POST', '/api/event', ev, { 'x-cockpit': token }, port);
+    await post({ sid: 'list', kind: 'prompt', text: 'hi' });
+    const page = watch('/api/s/list/stream', port, pageKey(token));
+    try {
+      await page.ready;
+      await sleep(1500);
+      assert.equal(page.events('sessions').length, 1, 'once, with init');
+      assert.equal(page.events('sessions')[0][0].view.state, 'working');
+      const from = Date.now();
+      await Promise.all(Array.from({ length: 100 }, (_, i) => post({ sid: 'list', kind: 'prompt', text: 'n' + i })));
+      const spent = Date.now() - from;
+      await sleep(1500);
+      const more = page.events('sessions').length - 1;
+      assert.ok(more >= 1 && more <= 1 + Math.ceil(spent / 1000), more + ' lists in ' + spent + ' ms');
+    } finally { page.close(); }
+  });
+});
+
+test('/api/v1/sessions holds no prompt, question, path or command from a session that has all four', async () => {
+  const sid = 'quiet-' + Date.now(), post = ev => req('POST', '/api/event', { sid, ...ev }, { 'x-cockpit': TOKEN });
+  await post({ kind: 'prompt', text: 'Ship the export' });
+  await post({ kind: 'prompt', text: 'zebraprompt' });
+  await post({ kind: 'tool', name: 'Bash', summary: 'zebracommand' });
+  await post({ kind: 'tool', name: 'Edit', summary: 'src/zebrapath.js', file: 'src/zebrapath.js' });
+  const asking = req('POST', '/api/ask', { sid, tool: 'AskUserQuestion', input: { questions: [{ question: 'zebraquestion?', options: [{ label: 'yes' }] }] } }, { 'x-cockpit': TOKEN });
+  try {
+    const mine = () => req('GET', '/api/v1/sessions', null, { 'x-cockpit': PK() });
+    let body;
+    for (let i = 0; i < 40 && !/asked you a question/.test(body || ''); i++) { await sleep(50); body = (await mine()).body; }
+    assert.equal(JSON.parse(body).sessions.find(s => s.id === sid).view.state, 'question');
+    assert.doesNotMatch(body, /zebra/);
+    await post({ kind: 'waiting', text: 'Codex wants to run Bash: cat /etc/zebrasecret' });
+    const views = JSON.parse((await mine()).body).sessions.map(s => s.view);
+    assert.doesNotMatch(JSON.stringify(views), /zebra/);
+  } finally {
+    await post({ kind: 'session_end' });
+    await asking;
+  }
+});

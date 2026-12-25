@@ -541,6 +541,64 @@ test('your own typing and picking do not hold Send back', async () => {
   button(shownCard(p), 'Send answer').click(); await settle(p); assert.equal(p.calls.filter(c => c.url === '/api/reply').length, 1); d.remove();
 });
 
+// What a browser sends: to the page first, then to the element. The page's clock runs between a press and its click.
+const act = (p, el, type, ev) => { const e = { target: el, button: 0, isPrimary: true, detail: 1, preventDefault() {}, ...ev }; (p.doc.on[type] || []).forEach(f => f(e)); el.emit(type, e); };
+const tap = (p, el, held = 60) => { act(p, el, 'pointerdown'); p.advance(held); act(p, el, 'pointerup'); act(p, el, 'click'); };
+const key = (p, el, k, ev) => { act(p, el, 'keydown', { key: k, ...ev }); if (k === 'Enter') act(p, el, 'click', { detail: 0 }); };
+const up = (p, el, k) => { act(p, el, 'keyup', { key: k }); if (k === ' ') act(p, el, 'click', { detail: 0 }); };
+const sendBtn = p => button(shownCard(p), 'Send answer');
+const picked = async () => { const p = await open({ cards: [Q('a')] }); p.advance(1100); pickOne(p); return p; };
+const went = async p => { await settle(p); return p.calls.filter(c => c.url === '/api/reply').length; };
+test('Stay here tapped twice sends nothing of what lies under it; a later tap does', async () => {
+  const p = await picked(); click(p, link(p, 'b')); p.advance(1100);
+  tap(p, button(p.$('notice'), 'Stay here')); assert.ok(p.$('reply-slot').querySelector('.rp-wait'), 'and it looks so');
+  p.advance(590); tap(p, sendBtn(p)); assert.equal(await went(p), 0);
+  p.advance(1100); tap(p, sendBtn(p)); assert.equal(await went(p), 1);
+});
+test('Enter on Stay here, pressed again or held, does not send when the focus is back on Send; Enter does later', async () => {
+  for (const held of [false, true]) {
+    const p = await picked(); sendBtn(p).focus(); press(p, 'n'); if (!p.$('notice').querySelector('#leave-no')) click(p, link(p, 'b')); p.advance(1100);
+    key(p, p.doc.activeElement, 'Enter'); assert.equal(p.doc.activeElement, sendBtn(p));
+    if (held) for (let i = 0; i < 50; i++) { p.advance(40); key(p, sendBtn(p), 'Enter', { repeat: true }); }
+    else { up(p, sendBtn(p), 'Enter'); p.advance(300); key(p, sendBtn(p), 'Enter'); }
+    assert.equal(await went(p), 0); up(p, sendBtn(p), 'Enter');
+    p.advance(1100); key(p, sendBtn(p), 'Enter'); assert.equal(await went(p), 1);
+  }
+});
+test('it is the press that counts, not the release, with the mouse and with Space', async () => {
+  for (const how of ['mouse', 'Space']) {
+    const p = await picked(), press = held => { if (how === 'mouse') return tap(p, sendBtn(p), held); key(p, sendBtn(p), ' '); for (let t = 0; t < held; t += 100) { p.advance(100); key(p, sendBtn(p), ' ', { repeat: true }); } up(p, sendBtn(p), ' '); };
+    p.doc.on.visibilitychange.forEach(f => f()); p.advance(700); press(500); assert.equal(await went(p), 0, how);
+    p.advance(600); press(700); assert.equal(await went(p), 1, how + ', a long press when it is live');
+  }
+});
+test('a press that came to nothing does not hold a click that has none, as from a screen reader', async () => {
+  for (const end of ['pointercancel', 'pointerup', 'keyup', 'blur']) {
+    const p = await picked(); p.doc.on.visibilitychange.forEach(f => f());
+    if (end === 'keyup') { act(p, answerBox(p), 'keydown', { key: 'Enter' }); act(p, answerBox(p), 'keyup', { key: 'Enter' }); }
+    else { act(p, sendBtn(p), 'pointerdown'); if (end === 'blur') p.emitWin('blur'); else act(p, sendBtn(p), end); }
+    p.advance(1100); act(p, sendBtn(p), 'click', { detail: 0 }); assert.equal(await went(p), 1, end);
+  }
+  const p = await picked(); p.doc.on.visibilitychange.forEach(f => f()); p.advance(900); // on a phone the click comes a moment after the finger is up
+  act(p, sendBtn(p), 'pointerdown'); p.advance(60); act(p, sendBtn(p), 'pointerup'); p.advance(200); act(p, sendBtn(p), 'click'); assert.equal(await went(p), 0);
+});
+test('the click that brings the window back does not send; the next one does, and a focus that was never lost holds nothing', async () => {
+  const p = await picked(); p.emitWin('blur'); p.advance(5000); p.emitWin('focus'); tap(p, sendBtn(p)); assert.equal(await went(p), 0);
+  p.advance(1100); tap(p, sendBtn(p)); assert.equal(await went(p), 1);
+  const q = await picked(); q.emitWin('focus'); tap(q, sendBtn(q)); assert.equal(await went(q), 1);
+});
+test('a click in the card or typing in it does not hold Send', async () => {
+  const p = await open({ cards: [Q('a')] }); p.advance(1100);
+  tap(p, shownCard(p).querySelectorAll('input')[0]); pickOne(p); tap(p, sendBtn(p)); assert.equal(await went(p), 1);
+  const q = await open({ cards: [Q('a')] }); q.advance(1100); tap(q, answerBox(q)); act(q, answerBox(q), 'keydown', { key: 'Enter' }); type(answerBox(q), 'mine\n'); act(q, answerBox(q), 'keyup', { key: 'Enter' });
+  tap(q, sendBtn(q)); assert.equal(await went(q), 1);
+});
+test('a note opens at once after a click on its row, and a second click of a double one leaves it open', async () => {
+  const p = await open(), row = () => p.$('rows').querySelector('[data-key="1:2"]'); p.advance(1100);
+  tap(p, row().querySelector('.txt')); p.frame(); const b = button(row(), 'Write a note to Claude'); act(p, b, 'click'); act(p, b, 'click', { detail: 2 }); assert.equal(b.getAttribute('aria-expanded'), 'true');
+  act(p, b, 'click'); assert.equal(b.getAttribute('aria-expanded'), 'false');
+});
+
 /* ---------- a server that is away ---------- */
 test('a session opened with the server gone says so, and does not say it has no tasks', async () => {
   const p = await open(); click(p, link(p, 'b')); now(p).onerror(); p.tick();

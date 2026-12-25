@@ -70,6 +70,7 @@ function renderTop() {
   var w = $('waiting');
   // The text is an alert, so it is written once; its age ticks outside it.
   var ask = CockpitReply.showing(), paired = CockpitReply.paired();
+  if (ask && st.waiting && st.waiting.t > ask.t && !CockpitReply.asks(st)) ask = null; // a permission came after it, and no card says that
   if (st.waiting || ask) {
     w.style.display = 'flex';
     put($('waiting-text'), '<b>Needs you</b>' + esc(ask ? askerName(ask) + (ask.tool === 'ExitPlanMode' ? ' wants you to review a plan' : ' has a question') : st.waiting.text));

@@ -388,6 +388,15 @@ test('Answer opens that session\'s question in a sheet; closing asks when it is 
   assert.ok(!sheet(p)); assert.ok(p.$('slot-home').contains(p.$('reply-slot'))); assert.equal(box.value, 'half a');
   assert.ok(p.doc.activeElement === link(p, 'b'));
 });
+test('a permission over a question: the row says the permission and still opens the question; the sheet follows the question', async () => {
+  const p = await inSheet(), line = () => link(p, 'b').textContent, put = state => { now(p).emit('sessions', [S('a', 'question'), S('b', state)]); p.tick(); };
+  const card = () => [...p.$('reply-slot').querySelectorAll('.rp-card')].find(c => !c.hidden), was = card();
+  type(was.querySelector('textarea'), 'half');
+  put('permission'); assert.doesNotMatch(line(), /Where in b/); assert.equal(pill(p, 'b').hidden, false); assert.ok(sheet(p) && card() === was);
+  put('question'); assert.match(line(), /Where in b/); assert.ok(sheet(p) && card() === was);
+  p.server.cards = [Q('a')]; now(p).emit('replies', {}); await settle(p); assert.match(card().textContent, /Already answered/); assert.ok(sheet(p) && card() === was);
+  p.server.cards = [Q('a'), Q('b', { id: 'q-b2' })]; now(p).emit('replies', {}); await settle(p); assert.doesNotMatch(card().textContent, /Already answered/); assert.equal(card().querySelector('textarea').value, 'half');
+});
 test('a sent answer closes the sheet and says so; so does Later', async () => {
   const p = await inSheet(); p.advance(1100);
   const card = [...p.$('reply-slot').querySelectorAll('.rp-card')].find(c => !c.hidden), pick = card.querySelectorAll('input')[0];

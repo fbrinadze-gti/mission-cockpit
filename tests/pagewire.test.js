@@ -50,6 +50,19 @@ const unfold = (p, k) => { row(p, k).querySelector('.txt').click(); p.tick(); };
 const TWO = [...START, task(1), task(2), go(2)];
 
 /* ---------- answers ---------- */
+test('the banner follows the newest wait, and the question under it keeps its card and its text', async () => {
+  const AGENT = [{ kind: 'agent_launch', type: 'test', desc: 'look', bg: true }, { kind: 'agent_start', agent_id: 'a1', agent_type: 'test' }];
+  const p = await open([...TWO, ...AGENT, ASKED], { server: { cards: [Q()] } }), said = () => p.$('waiting').classList.contains('said'), box = p.$('reply-slot').querySelector('textarea');
+  box.value = 'half'; box.emit('input'); assert.equal(said(), true);
+  emit(p, { kind: 'waiting', agent: 'a1', text: 'Claude needs your permission to use Bash' });
+  assert.equal(said(), false, 'no card says this one'); assert.match(p.$('waiting-text').textContent, /permission to use Bash/); assert.match(p.$('waiting-age').textContent, /answered in the terminal/);
+  assert.ok(p.$('reply-slot').querySelector('textarea') === box);
+  emit(p, { kind: 'tool', name: 'Bash', summary: 'ls', agent: 'a1' });
+  assert.equal(said(), true); assert.match(p.$('waiting-text').textContent, /Claude has a question/); assert.equal(box.value, 'half');
+  emit(p, { kind: 'waiting', agent: 'a1', text: 'Claude needs your permission to use Bash' });
+  p.server.cards = []; p.stream.emit('replies', {}); await settle(p); emit(p, { kind: 'tool', name: 'Read', summary: 'x' });
+  assert.equal(said(), false); assert.match(p.$('waiting-text').textContent, /permission to use Bash/, 'the question went, the permission is still open');
+});
 test('a question opens above the timeline and its task says Needs you; the banner names who asks and leads to the card', async () => {
   const p = await open([...TWO, ASKED], { server: { cards: [Q()] } });
   assert.ok(p.$('slot-home').contains(p.$('reply-slot')));

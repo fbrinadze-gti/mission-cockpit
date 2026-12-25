@@ -61,6 +61,7 @@ class El {
   get children() { return this.nodes.filter(n => n instanceof El); }
   get firstChild() { return this.nodes[0] || null; }
   get nextSibling() { const s = this.parentNode ? this.parentNode.nodes : []; return s[s.indexOf(this) + 1] || null; }
+  get isConnected() { let e = this; while (e.parentNode) e = e.parentNode; return e.tag === '#root'; }
   get ownerDocument() { return this.doc; }
   get id() { return this.attrs.id || ''; } set id(v) { this.attrs.id = String(v); }
   get className() { return this.attrs.class || ''; } set className(v) { this.attrs.class = String(v); }
@@ -99,6 +100,7 @@ class El {
   }
   click() { this.emit('click'); }
   focus() { this.doc.activeElement = this; }
+  blur() { if (this.doc.activeElement === this) this.doc.activeElement = null; }
   select() {} scrollIntoView() {} setSelectionRange() {}
   showModal() { this.attrs.open = ''; } close() { delete this.attrs.open; }
   // Every block stacks: an element is as tall as its children, a line of text 20 px. Enough to see a chart move.
@@ -171,7 +173,7 @@ function openPage({ api = null, phone = false, search = '', events = [], path: p
     document: doc,
     location: { protocol, hostname, ...at },
     localStorage: storage, sessionStorage: storage, history, navigator: {},
-    matchMedia: q => ({ matches: /reduced-motion/.test(q) || (phone && /max-width:720px/.test(q)), addEventListener() {} }),
+    matchMedia: q => ({ matches: /reduced-motion/.test(q) || (phone && /max-width:(720|1049)px/.test(q)), addEventListener() {} }),
     fetch: (url, o = {}) => {
       if (!health) return failed;
       const at = url.split('?')[0], known = at in answers;

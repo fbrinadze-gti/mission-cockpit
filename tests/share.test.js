@@ -208,6 +208,8 @@ test('the card is a labelled section and says so in the live region', () => {
   const p = page(); ev(p, fin(2, 9));
   assert.equal(moment(p).getAttribute('role'), null); assert.equal(moment(p).getAttribute('aria-label'), 'Mission finished');
   p.advance(1500); assert.match(p.$('live').textContent, /mission is finished/i);
+  const gone = page(); ev(gone, fin(2, 9)); gone.win.CockpitShare.dismiss(); gone.advance(1500);
+  assert.doesNotMatch(gone.$('live').textContent, /mission is finished/i, 'the card went first');
 });
 
 test('no moment for a mission already finished when opened, or in a replay', () => {
@@ -282,4 +284,10 @@ test('a picture that cannot be made or copied says so', async () => {
     assert.equal(said(), 'The picture could not be made.');
     p.doc.querySelector('.share-said').textContent = '';
   }
+});
+
+test('All sessions shows nothing of a finished mission', () => {
+  const p = page(); ev(p, fin(2, 9)); assert.ok(moment(p));
+  p.doc.on.click.forEach(f => f({ target: p.$('hangar-btn'), button: 0, preventDefault() {} }));
+  assert.equal(p.win.location.pathname, '/'); assert.equal(moment(p), null);
 });

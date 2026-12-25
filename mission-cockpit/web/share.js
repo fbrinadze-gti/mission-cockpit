@@ -181,7 +181,7 @@
     copy.hidden = typeof ClipboardItem === 'undefined' || !navigator.clipboard || !navigator.clipboard.write;
     tick.type = 'checkbox'; tick.checked = false;
     tick.addEventListener('change', show);
-    field.type = 'text'; field.value = clean(name); // the first words of a prompt: theirs to shorten or change
+    field.type = 'text'; field.setAttribute('autocomplete', 'off'); field.value = clean(name); // the first words of a prompt: theirs to shorten or change
     field.addEventListener('input', show);
     label.appendChild(document.createTextNode("Add the mission's name"));
     said.setAttribute('role', 'status');

@@ -46,14 +46,16 @@ const row = (p, k) => p.$('rows').querySelector(`[data-key="${k}"]`);
 const keys = p => p.$('rows').children.map(e => e.getAttribute('data-key'));
 const feed = (p, name) => p.doc.querySelector(`[data-feed="${name}"]`);
 const emit = (p, e) => { p.stream.emit('ev', { t: Date.now(), ...e }); p.tick(); };
+const unfold = (p, k) => { row(p, k).querySelector('.txt').click(); p.tick(); };
 const TWO = [...START, task(1), task(2), go(2)];
 
 /* ---------- answers ---------- */
-test('a question opens under its task; the banner names who asks and leads to the card', async () => {
+test('a question opens above the timeline and its task says Needs you; the banner names who asks and leads to the card', async () => {
   const p = await open([...TWO, ASKED], { server: { cards: [Q()] } });
-  assert.ok(row(p, '1:2').contains(p.$('reply-slot')));
-  assert.equal(p.$('reply-slot').nextSibling, row(p, '1:2').querySelector('.tb'), 'above the story, so it is on the first screen');
-  assert.match(row(p, '1:2').textContent, /Where <b>now<\/b>\?/);
+  assert.ok(p.$('slot-home').contains(p.$('reply-slot')));
+  assert.match(row(p, '1:2').textContent, /Needs you/); assert.match(p.$('gantt').querySelector('[data-key="1:2"]').innerHTML, /class="past"/); assert.match(p.$('gantt').innerHTML, /fill="var\(--need\)"/);
+  assert.match(p.$('reply-slot').textContent, /Where <b>now<\/b>\?/);
+  assert.equal(p.$('waiting').classList.contains('said'), true, 'the banner is only read out: the card says it');
   assert.equal(p.doc.querySelectorAll('#reply-slot b').length, 0, 'text stays text');
   assert.match(p.$('waiting-text').textContent, /Claude has a question/);
   assert.doesNotMatch(p.$('waiting-age').textContent, /Claude Code|terminal/);
@@ -100,6 +102,7 @@ test('ALL SESSIONS shows a card from any session at the top', async () => {
 /* ---------- notes ---------- */
 test('a paired page can write a note from any open row and from the Mission row', async () => {
   const p = await open([...TWO, task(3)]);
+  unfold(p, '1:2');
   assert.ok(button(row(p, '1:2'), 'Write a note to Claude'), 'an open row');
   assert.equal(button(row(p, '1:3'), 'Write a note to Claude'), undefined, 'a closed one');
   assert.equal(button(row(p, '1:2'), 'Copy recovery prompt').hidden, true, 'not stuck');
@@ -112,7 +115,7 @@ test('a paired page can write a note from any open row and from the Mission row'
 
 test('a note draft outlives redraws and closing its row', async () => {
   const p = await open(TWO);
-  button(row(p, '1:2'), 'Write a note to Claude').click();
+  unfold(p, '1:2'); button(row(p, '1:2'), 'Write a note to Claude').click();
   const box = row(p, '1:2').querySelector('textarea'); box.value = 'half a'; box.emit('input');
   emit(p, { kind: 'tool', name: 'Edit', summary: 'b', file: 'b' });
   row(p, '1:2').querySelector('button').click(); p.tick(); row(p, '1:2').querySelector('button').click(); p.tick();
@@ -127,7 +130,7 @@ test('the page follows the next session, unless something is still unsent here',
   assert.equal(free.win.location.pathname, '/s/next1');
 
   const note = await open(TWO);
-  button(row(note, '1:2'), 'Write a note to Claude').click();
+  unfold(note, '1:2'); button(row(note, '1:2'), 'Write a note to Claude').click();
   const box = row(note, '1:2').querySelector('textarea'); box.value = 'wait'; box.emit('input');
   nextUp(note);
   assert.equal(note.win.location.pathname, '/s/abc');
@@ -149,7 +152,7 @@ const follow = (p, a, ev) => { let held = false; p.doc.on.click.forEach(f => f({
 test('Replay, the session list and links ask inside the page before they drop an unsent answer', async () => {
   const p = await typed(), ask = /You have an unsent answer\. Leave anyway\?/;
   p.$('replay-btn').click();
-  assert.match(p.$('notice').textContent, ask); assert.equal(p.$('status').textContent, 'Waiting on you');
+  assert.match(p.$('notice').textContent, ask); assert.equal(p.$('status').textContent, 'Needs you');
   assert.equal(p.doc.activeElement.textContent, 'Stay here');
   button(p.$('notice'), 'Stay here').click(); p.tick();
   assert.doesNotMatch(p.$('notice').textContent, ask); assert.equal(p.$('reply-slot').querySelector('textarea').value, 'mine');
@@ -186,13 +189,11 @@ test('a page restored from the back button keeps an unsent answer and connects a
 });
 test('a row stays open while its note has text, also when its task finishes', async () => {
   const p = await open(TWO);
-  button(row(p, '1:2'), 'Write a note to Claude').click();
+  unfold(p, '1:2'); button(row(p, '1:2'), 'Write a note to Claude').click();
   const box = row(p, '1:2').querySelector('textarea'); box.value = 'half a'; box.emit('input');
   emit(p, fin(2)); emit(p, go(1));
   assert.ok(row(p, '1:2').querySelector('textarea') === box);
   assert.equal(row(p, '1:2').querySelector('.txt').getAttribute('aria-expanded'), 'true');
-  box.value = ''; box.emit('input'); p.tick();
-  assert.equal(row(p, '1:2').querySelector('.txt').getAttribute('aria-expanded'), 'false');
 });
 test('"Sent to Claude" goes after its time even with the focus on it, and the finished row takes its place', async () => {
   const p = await open(many(6, [go(7), ASKED]), { server: { cards: [Q()] } });
@@ -201,7 +202,7 @@ test('"Sent to Claude" goes after its time even with the focus on it, and the fi
   const send = button(p.$('reply-slot'), 'Send answer'); send.focus(); p.server.cards = []; send.click(); await settle(p);
   const said = p.doc.activeElement; assert.equal(said.textContent, 'Sent to Claude');
   emit(p, { kind: 'tool', name: 'AskUserQuestion', summary: '' }); emit(p, fin(7)); emit(p, go(8)); emit(p, fin(8)); emit(p, go(9));
-  assert.equal(keys(p)[0], '1:7', 'not under a reader');
+  assert.ok(p.doc.activeElement === said, 'not under a reader');
   p.advance(11e3); p.tick();
   assert.equal(said.textContent, '');
   assert.ok(!keys(p).includes('1:7'), 'folded with the others'); assert.equal(keys(p)[0], 'mission');
@@ -209,7 +210,7 @@ test('"Sent to Claude" goes after its time even with the focus on it, and the fi
 });
 test('"Sent to Claude" moves no focus out of a row that holds a draft', async () => {
   const p = await open([...TWO, ASKED], { server: { cards: [Q()] } });
-  button(row(p, '1:2'), 'Write a note to Claude').click();
+  unfold(p, '1:2'); button(row(p, '1:2'), 'Write a note to Claude').click();
   const box = row(p, '1:2').querySelector('.act textarea'); box.value = 'half a'; box.emit('input');
   p.advance(1100); const pick = p.$('reply-slot').querySelectorAll('input')[1]; pick.checked = true; pick.emit('change');
   const send = button(p.$('reply-slot'), 'Send answer'); send.focus(); p.server.cards = []; send.click(); await settle(p);
@@ -269,7 +270,7 @@ test('a comment on a diff survives switching views, and is sent as a note on its
 
 test("comments stay, with the note form's own reason, while no note can reach the session", async () => {
   const p = await open(TWO, { server: { canNote: { abc: false } } });
-  button(row(p, '1:2'), 'Write a note to Claude').click();
+  unfold(p, '1:2'); button(row(p, '1:2'), 'Write a note to Claude').click();
   const why = row(p, '1:2').querySelectorAll('p').map(e => e.textContent).find(t => /can't reach/.test(t));
   assert.ok(why);
   await comments(p, 'why?'); button(p.$('changes'), 'Add comment').click();
@@ -340,7 +341,7 @@ for (const [i, want, not] of [[0, /passkeys to the sign-in page/, /account setti
   assert.match(p.$('reply-slot').textContent, /Changes since version 1/);
   button(p.$('reply-slot'), 'Approve plan').click(); p.doc.activeElement = null;
   p.advance(120e3);
-  assert.match(p.$('status').textContent, /Demo|Idle/); assert.match(p.$('done-of').textContent, /7 of 7/);
+  assert.match(p.$('status').textContent, /Demo|Done/); assert.match(p.$('done-of').textContent, /7 of 7/);
   assert.match(p.$('rows').textContent, want); assert.doesNotMatch(p.$('rows').textContent, not);
   assert.deepEqual(p.calls, [], 'nothing is sent anywhere');
 });
@@ -471,13 +472,11 @@ test('a deleted task is not what the Mission row says', async () => {
   assert.doesNotMatch(row(p, 'mission').textContent, /Gone/);
 });
 
-test('the bars call the main session what the text calls it, and NOW hides no label', async () => {
+test('Now hides no label of the clock', async () => {
   const p = await open(TWO, { paired: false });
-  p.$('rows').querySelectorAll('.bar-slot').forEach(s => { s.offsetLeft = 600; }); // wide enough for names beside the bars
   emit(p, { kind: 'prompt', text: 'go on' });
-  assert.match(p.$('gantt').textContent, /CLAUDE/); assert.doesNotMatch(p.$('gantt').textContent, /MAIN/);
-  const svg = p.$('gantt').innerHTML, at = +/<text x="([\d.]+)"[^>]*>NOW</.exec(svg)[1];
-  for (const m of svg.matchAll(/<text x="([\d.]+)" y="16"[^>]*>([^<]*)</g)) assert.ok(+m[1] > at + 18 || +m[1] + m[2].length * 6.6 < at - 18, m[2]);
+  const svg = p.$('gantt').innerHTML, at = +/<text x="([\d.]+)"[^>]*>Now</.exec(svg)[1];
+  for (const m of svg.matchAll(/<text x="([\d.]+)" y="16" fill[^>]*>([^<]*)</g)) assert.ok(+m[1] > at + 18 || +m[1] + m[2].length * 6.6 < at - 18, m[2]);
 });
 
 test('on a phone the choices are in the menu, which every page with tasks has', async () => {
@@ -491,7 +490,22 @@ test('on a phone the choices are in the menu, which every page with tasks has', 
   assert.match(css, /#waiting-text\{[^}]*overflow-wrap:anywhere/); assert.match(css, /\.tb \.ds\{[^}]*overflow-wrap:anywhere/);
 });
 
+test('"Show me" stays on the waiting line when its turn redraws', async () => {
+  const p = await open([...CHAT, { kind: 'waiting', text: 'Claude needs your permission to use Bash' }]);
+  p.$('waiting-go').click();
+  const line = p.doc.activeElement; assert.ok(line.classList.contains('ask'));
+  emit(p, { kind: 'compact' });
+  assert.ok(p.doc.activeElement !== line, 'it was redrawn'); assert.ok(p.doc.activeElement && p.doc.activeElement.classList.contains('ask'));
+});
+
 /* ---------- Now or Whole mission ---------- */
+test('the bars slide between Now and Whole mission, and the clock leaves them alone meanwhile', async () => {
+  const p = await open(TWO), M = p.win.CockpitMotion, svg = p.$('gantt'); let slid = 0;
+  M.calm = () => false; M.slide = (el, draw) => { assert.ok(el === svg); slid++; draw(); };
+  p.doc.querySelector('[data-range="all"]').click(); p.tick(); assert.equal(slid, 1);
+  const n = svg.writes; emit(p, task(3)); assert.equal(svg.writes, n, 'not redrawn on the way');
+  p.advance(600); assert.ok(svg.writes > n); assert.equal(slid, 1);
+});
 test('the timeline opens on Now, remembers Whole mission, and a finished mission shows whole with no switch', async () => {
   const range = (p, v) => p.doc.querySelector(`[data-range="${v}"]`), pressed = p => ['now', 'all'].map(v => range(p, v).getAttribute('aria-pressed'));
   const p = await open(TWO);
@@ -523,7 +537,7 @@ test('a session without tasks shows what happened, turn by turn, newest first', 
   assert.deepEqual(turnsOf(p), ['You asked: “Three”', 'You asked: “Two”', 'You asked: “One <b>”']);
   assert.equal(p.$('turns').querySelectorAll('b').length, 0, 'text stays text');
   assert.match(p.$('turns').querySelectorAll('section')[2].textContent, /Claude read a\.js/);
-  assert.doesNotMatch(p.$('cockpit').textContent, /NO FLIGHT PLAN FILED/);
+  assert.doesNotMatch(p.$('cockpit').textContent, /No tasks yet/);
   feed(p, 'changes').click(); p.tick(); feed(p, 'story').click(); p.tick();
   assert.equal(turnsOf(p).length, 3);
   p.doc.querySelector('[data-view="agents"]').click(); p.tick();
@@ -559,7 +573,7 @@ test('a session with no events still shows the first-run help', async () => {
   for (const events of [[], [CHAT[0]]]) {
     const p = await open(events);
     assert.equal(p.$('turns').hidden, true);
-    assert.match(p.$('gantt-wrap').textContent, /NO FLIGHT PLAN FILED.*\/cockpit demo/);
+    assert.match(p.$('gantt-wrap').textContent, /No tasks yet.*\/cockpit demo/);
   }
 });
 

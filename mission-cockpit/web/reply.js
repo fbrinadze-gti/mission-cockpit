@@ -236,6 +236,7 @@
       setHidden(x.root, x !== v);
     });
     if (v && v.top) { v.scroll.scrollTop = v.top; v.top = 0; } // back where the reader left it
+    if (v) headline(v);
     setHidden(nav, ids.length < 2);
     setText(count, (ids.indexOf(cur) + 1) + ' of ' + ids.length);
     if (ids.length > waitingN && ids.length > 1 && !v.closed && sayUntil !== Infinity) say(ids.length + ' waiting for you', true);
@@ -267,6 +268,12 @@
     var top = v && v.scroll ? v.scroll.scrollTop : 0;
     slot.appendChild(box);
     if (top) v.scroll.scrollTop = top; // moving a node resets its scroll
+  }
+  // How long a card has waited, and how many tasks its answer lets go on.
+  function headline(v) {
+    var m = Math.floor((Date.now() - v.card.t) / 60e3), st = stateFor(v.card.sid), n = !st || v.closed ? 0 : st.view ? st.view.holds : heldUp(st, taskOf(v.card, st));
+    setText(v.kicker, (v.card.tool === 'ExitPlanMode' ? 'Plan' : 'Question') + (m < 1 ? '' : ', waiting ' + (m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + m % 60 + ' min')));
+    setText(v.frees, n > 0 ? 'Your answer frees ' + n + (n === 1 ? ' task.' : ' tasks.') : '');
   }
   // A session's state, or its entry in the session list. The id tells two missions of one project apart.
   function sessionName(sid) {
@@ -314,7 +321,7 @@
       else { v.tried = true; failed('Not sent: the cockpit didn\'t answer. Your answer is still here. Try again.'); }
       sync(); // still busy, so a card that failed to send is kept
       busy(false);
-      if (r.status === 200) refresh();
+      if (r.status === 200) { if (O.sent) O.sent(done); refresh(); }
     });
   }
   function card(c, demo) {
@@ -325,6 +332,7 @@
     v.more = h('p');
     v.after = h('div', 'rp-actions', [v.next, v.more, v.dismiss]); v.after.hidden = true;
     v.actions = h('div', 'rp-actions');
+    v.kicker = h('p', 'rp-kicker'); v.frees = h('p', 'rp-frees');
     v.root = h('section', 'rp-card');
     (c.tool === 'ExitPlanMode' ? planCard : questionCard)(v);
     v.root.appendChild(v.actions);
@@ -347,10 +355,10 @@
     });
     function changed() { var p = problem(sel); send.disabled = !!p; setText(hint, p); }
     v.root.setAttribute('aria-label', 'Claude has a question');
-    v.root.appendChild(h('p', 'rp-kicker', 'Claude has a question'));
+    v.root.appendChild(v.kicker);
     v.root.appendChild(v.badge);
     v.card.questions.forEach(function (q, qi) {
-      var s = sel[qi], name = 'rp-' + ++uid, picks = [], opts = h('div', 'rp-opts');
+      var s = sel[qi], name = 'rp-' + ++uid, picks = [], opts = h('div', 'rp-opts' + (q.options.length < 4 ? ' rp-side' : ''));
       function option(label, description, i) { // i: the option's index, or -1 for "Something else"
         var input = h('input'), id = 'rp-' + ++uid;
         input.type = q.multiSelect ? 'checkbox' : 'radio'; input.name = name; input.id = id;
@@ -371,9 +379,9 @@
         if (o.preview) one = h('div', 'rp-optbox', [one, h('details', 'rp-more', [h('summary', '', 'Preview of ' + o.label), h('pre', '', o.preview)])]);
         opts.appendChild(one);
       });
-      opts.appendChild(option('Something else', 'Type your own answer below.', -1));
+      var own = option('Something else', '', -1);
       var f = field('Your own answer', true), other = picks[picks.length - 1].input;
-      f.input.placeholder = 'Your own answer';
+      f.input.placeholder = 'Type your own answer'; f.input.rows = 1;
       f.input.addEventListener('input', function () {
         s.text = f.input.value;
         if (s.text.trim() && !other.checked) { other.checked = true; read(); } else changed();
@@ -381,10 +389,10 @@
       v.inputs.push(f.input);
       v.root.appendChild(h('fieldset', 'rp-q', [
         h('legend', '', [q.header ? h('span', 'rp-head', q.header) : null, h('span', 'rp-title', q.question)]),
-        q.multiSelect ? h('p', 'rp-hint', 'Pick one or more.') : null, opts, f.label, f.input]));
+        q.multiSelect ? h('p', 'rp-hint', 'Pick one or more.') : null, opts, h('div', 'rp-own', [own, f.label, f.input])]));
     });
     v.dirty = function () { return sel.some(function (s) { return s.options.length || s.other || s.text; }); };
-    [send, inTerminal(v), later(v), hint].forEach(function (x) { if (x) v.actions.appendChild(x); });
+    [send, later(v), inTerminal(v), hint, v.frees].forEach(function (x) { if (x) v.actions.appendChild(x); });
     changed();
   }
 
@@ -455,8 +463,8 @@
     v.dirty = function () { return comments.length > 0; };
     v.root.className += ' rp-plancard';
     v.root.setAttribute('aria-label', 'Plan to review');
-    [h('div', 'rp-planhead', [title, toggle]), v.badge, v.scroll].forEach(function (x) { v.root.appendChild(x); });
-    [warn, approve, back, add, inTerminal(v), later(v), hint].forEach(function (x) { if (x) v.actions.appendChild(x); });
+    [v.kicker, h('div', 'rp-planhead', [title, toggle]), v.badge, v.scroll].forEach(function (x) { v.root.appendChild(x); });
+    [warn, approve, back, add, later(v), inTerminal(v), hint, v.frees].forEach(function (x) { if (x) v.actions.appendChild(x); });
     changed();
 
     // The card names its saved version; without that the newest one is this plan. Both
@@ -732,6 +740,12 @@
     var v = views[cur];
     return v && !v.closed ? { sid: v.card.sid, agent: v.card.agent, tool: v.card.tool, t: v.card.t, el: v.root } : null;
   }
+  // Brings a session's card forward, on All sessions. False when it has none here.
+  function showFor(sid) {
+    var id = ordered().filter(function (i) { return views[i].card.sid === sid && !views[i].closed; })[0];
+    if (id && id !== cur) goTo(id);
+    return !!id;
+  }
   // Demo: a card that sends nothing; onAnswer(reply) gets the pick. A new one replaces the last, null removes it.
   // From then on this page neither asks the server for cards nor offers pairing. A plan card may carry `versions`.
   function demo(c, onAnswer) {
@@ -741,7 +755,7 @@
     show();
   }
 
-  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing,
+  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing, showFor: showFor,
     paired: function () { return paired; }, // true, false, or null until the server has said
     heldUp: heldUp, taskOf: taskOf, rank: rank, asks: asks, toPicks: toPicks, problem: problem,
     joinComments: joinComments, quoteOf: quoteOf, original: original, hunks: hunks, commands: commands, countdown: countdown };

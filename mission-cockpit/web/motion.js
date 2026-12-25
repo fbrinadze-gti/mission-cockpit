@@ -7,7 +7,7 @@
  * CockpitMotion:
  *   swap(el)                                    glide(container, redraw)                    calm() -> boolean
  *   sheet(content, opener, { guard, onClose })  -> { close() } | null                       sheetOpen() -> boolean
- *   swipes(app, { back, later })
+ *   slide(svg, redraw) -> bars                  swipes(app, { back, later })
  */
 (function () {
   'use strict';
@@ -38,6 +38,18 @@
     });
   }
 
+  // Runs redraw(); each [data-bar] rect that was there before slides from its old place and width. A browser that
+  // cannot animate the two shows them in place at once.
+  function slide(svg, redraw) {
+    var was = Object.create(null);
+    each(svg.querySelectorAll('[data-bar]'), function (b) { was[b.getAttribute('data-bar')] = at(b); });
+    function at(b) { return { x: b.getAttribute('x') + 'px', width: b.getAttribute('width') + 'px' }; }
+    redraw();
+    var bars = svg.querySelectorAll('[data-bar]');
+    each(bars, function (b) { var from = was[b.getAttribute('data-bar')]; if (from) move(b, [from, at(b)], 500); });
+    return bars;
+  }
+
   /*
    * content in a modal sheet (a centred dialog from 1050 px). Focus goes in and stays in, the rest of the
    * page is inert, and focus returns to opener: an element, or a function returning one, asked at close.
@@ -45,7 +57,8 @@
    * another sheet takes this one's place. Return false to stay open; the other sheet() then returns null.
    * Ask here when an answer is half typed, e.g.
    *   function () { return !box.value.trim() || confirm('Close without sending?'); }
-   * close() does not call it: that is the page's own decision, after sending for one.
+   * close() does not call it: that is the page's own decision, after sending for one. On a sheet that is
+   * already fading it finishes at once, for a page that needs its content back now.
    * onClose, optional: called once however the sheet closes, when it has faded out (at once if calm, or if
    * another sheet opens first). content is still in the document: move it back here.
    */
@@ -54,7 +67,7 @@
     if (current && !current.dismiss()) return null; // one at a time
     if (leaving) leaving(); // before content is taken: it may be the same node
     var scrim = document.createElement('div'), box = document.createElement('div'), grab = document.createElement('div');
-    var big = wide(), ms = big ? 420 : 500, from = null, y = 0, open = true;
+    var big = wide(), ms = big ? 420 : 500, from = null, y = 0, open = true, done;
     // translate and scale, not transform: the stylesheet stays free to centre the dialog with one.
     var away = big ? { opacity: 0, scale: '0.94' } : { translate: '0 100%' }, here = big ? { opacity: 1, scale: '1' } : { translate: '0 0' };
     scrim.className = 'sheet-scrim';
@@ -90,7 +103,7 @@
     }
     function inside(e) { if (!box.contains(e.target)) enter(); }
     function close() {
-      if (!open) return;
+      if (!open) { if (leaving === done) done(); return; }
       open = false;
       current = from = null;
       document.removeEventListener('keydown', key, true);
@@ -101,12 +114,10 @@
       box.setAttribute('inert', '');
       scrim.style.pointerEvents = box.style.pointerEvents = 'none';
       focusOpener();
-      var done = leaving = function () {
+      done = leaving = function () {
         if (leaving !== done) return;
         leaving = null;
-        if (onClose) onClose();
-        box.remove();
-        scrim.remove();
+        try { if (onClose) onClose(); } finally { box.remove(); scrim.remove(); }
         if (document.activeElement === document.body) focusOpener(); // onClose may have redrawn it
       };
       var at = box.style.translate;
@@ -138,7 +149,7 @@
 
     scrim.addEventListener('click', dismiss);
     grab.addEventListener('pointerdown', function (e) {
-      if (from || e.button > 0 || !e.isPrimary) return;
+      if (e.button > 0 || !e.isPrimary) return; // another finger; a new primary one replaces a pull that never ended
       from = { id: e.pointerId, y: e.clientY, t: e.timeStamp };
       y = 0;
       if (grab.setPointerCapture) grab.setPointerCapture(e.pointerId);
@@ -197,7 +208,8 @@
       shut();
     }, true);
     app.addEventListener('pointerdown', function (e) {
-      if (g && (g.on || !e.isPrimary)) return; // another finger
+      if (g && !e.isPrimary) return; // another finger
+      if (g && g.on) { settle(g.el, 0); if (g.back) g.el.style.transition = ''; } // its end never came
       dragged = false;
       g = null;
       if (e.button > 0 || wide()) return;
@@ -264,5 +276,5 @@
     }, true);
   }
 
-  window.CockpitMotion = { swap: swap, glide: glide, sheet: sheet, sheetOpen: function () { return !!current; }, swipes: swipes, calm: calm };
+  window.CockpitMotion = { swap: swap, glide: glide, slide: slide, sheet: sheet, sheetOpen: function () { return !!current; }, swipes: swipes, calm: calm };
 })();

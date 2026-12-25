@@ -106,8 +106,8 @@
     return ui;
   }
   function newRow(id) {
-    var r = { el: make('div', 'ses'), a: make('a'), name: make('span', 'ses-name'), line: make('span', 'ses-line'), time: make('span', 'ses-time'), since: null };
-    r.el.setAttribute('data-id', id);
+    var r = { el: make('div', 'ses'), a: make('a'), name: make('span', 'ses-name'), line: make('span', 'ses-line'), time: make('span', 'ses-time'), face: make('div', 'ses-face'), since: null };
+    r.el.setAttribute('data-id', id); r.el.setAttribute('data-key', id); // data-key: motion.js glides by it
     r.a.setAttribute('href', href(id));
     [r.name, r.line].forEach(function (x) { r.a.appendChild(x); });
     r.later = button('btn ses-later', 'Later', function () {
@@ -115,7 +115,12 @@
       r.a.focus(); // the button has gone
       if (O.answerLater) O.answerLater(id);
     });
-    r.el.appendChild(r.a); r.el.appendChild(r.time); r.el.appendChild(r.later);
+    r.later.setAttribute('data-later', id); // under the face of the row, for a swipe (motion.js)
+    // On a phone: opens the question in a sheet over the list.
+    r.ask = button('btn ses-ask', 'Answer', function () { if (O.ask) O.ask(id); });
+    var go = make('span', 'ses-go'); go.setAttribute('aria-hidden', 'true');
+    [r.a, r.time, r.ask, go].forEach(function (x) { r.face.appendChild(x); });
+    r.el.appendChild(r.face); r.el.appendChild(r.later);
     return r;
   }
   function drawRow(r, s, groupName, current, now) {
@@ -129,6 +134,9 @@
     if (current) setAttr(r.a, 'aria-current', 'page'); else if (r.a.getAttribute('aria-current')) r.a.removeAttribute('aria-current');
     r.later.hidden = groupName !== 'needs';
     setAttr(r.later, 'aria-label', 'Later: ' + name);
+    if (r.later.hidden) r.face.removeAttribute('data-swipe'); else setAttr(r.face, 'data-swipe', s.id);
+    r.ask.hidden = r.later.hidden || v.state === 'permission'; // a permission is answered in the terminal
+    setText(r.ask, v.state === 'plan' ? 'Review' : 'Answer'); setAttr(r.ask, 'aria-label', r.ask.textContent + ': ' + name);
   }
   // opts: { current: the open session's id, asks: session id -> its question, on a page that may show it }.
   function renderList(el, list, opts) {
@@ -165,7 +173,7 @@
     var t = e.target, k = String(e.key || '').toLowerCase();
     if (!last || last.el.closest('[hidden]') || e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
     if (t && (t.isContentEditable || t.closest && t.closest('input,textarea,select'))) return;
-    if (document.querySelector('dialog[open]')) return;
+    if (document.querySelector('dialog[open]') || window.CockpitMotion.sheetOpen()) return;
     var links = last.el.querySelectorAll('.ses a'), at = [].findIndex.call(links, function (a) { return a.getAttribute('aria-current'); }), to;
     if (k === 'j') to = links[at + 1];
     else if (k === 'k') to = links[at - 1];
@@ -178,7 +186,7 @@
     else if (k === 'a') return O.visit('/');
     else if (k === '/') {
       e.preventDefault();
-      if (last.el.offsetParent === null) O.visit('/'); // a narrow page shows the list only there
+      if (last.el.closest('[inert]')) O.visit('/'); // a narrow page shows the list only there
       last.el._ui.find.focus(); return;
     }
     else if (k === '?') return showKeys();
@@ -187,6 +195,7 @@
   function showKeys() { document.getElementById('keys').showModal(); }
 
   // visit(url): the page's own way to move, which asks before it leaves an unsent answer.
+  // ask(id): called by a row's Answer button (below 1050 px).
   // answerLater(id): called after a row's Later button has set that session aside.
   function init(opts) {
     O = opts;

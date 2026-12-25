@@ -294,10 +294,10 @@ test('an offered session is not offered again after a move', async () => {
   await LEAVE(p, 'b'); assert.doesNotMatch(p.$('notice').textContent, /Offered/);
 });
 
-test('the reply slot does not stay under a row of the next session', async () => {
-  const p = await open({ cards: [Q('a')] });
-  assert.ok(p.$('rows').contains(p.$('reply-slot')));
-  await LEAVE(p, 'b'); assert.ok(p.$('rows').querySelector('[data-key="1:2"]')); assert.ok(p.$('slot-home').contains(p.$('reply-slot')));
+test('the row marked by a question is not marked in the next session', async () => {
+  const p = await open({ cards: [Q('a')] }), marked = () => !!p.$('rows').querySelector('[data-key="1:2"]').querySelector('.wd') && /Needs you/.test(p.$('rows').querySelector('[data-key="1:2"]').textContent);
+  p.tick(); assert.ok(marked());
+  await LEAVE(p, 'b'); assert.ok(!marked()); assert.ok(p.$('slot-home').contains(p.$('reply-slot')));
 });
 
 for (const [name, code, words] of [['sent', 200, /queued|picked/i], ['not sent', 500, /Not sent/]]) test('a note that ends up ' + name + ' after the move says nothing in the next session', async () => {
@@ -354,7 +354,65 @@ for (const comment of [true, false]) test('a plan is where you left it when you 
   p.advance(1100); if (comment) { button(p.$('reply-slot'), 'Add a comment').click(); type(answerBox(p), 'hm'); }
   card().scrollTop = 240; const was = card();
   await LEAVE(p, 'b'); assert.equal(card(), null); await LEAVE(p, 'c');
-  await LEAVE(p, 'a'); assert.ok(card() === was); assert.ok(p.$('rows').contains(was)); assert.equal(was.scrollTop, 240);
+  await LEAVE(p, 'a'); assert.ok(card() === was); assert.ok(p.$('slot-home').contains(was)); assert.equal(was.scrollTop, 240);
+});
+
+/* ---------- one page at a time, and the sheet (the Desk) ---------- */
+const pill = (p, id) => p.$('session-list').querySelector(`[data-id="${id}"] .ses-ask`);
+const sheet = p => p.doc.body.children.find(e => e.className === 'sheet');
+const inSheet = async (o = {}) => { const p = await open({ path: '/', phone: true, cards: [Q('a'), Q('b')], ...o }); pill(p, 'b').click(); return p; };
+const escape = p => p.doc.on.keydown.slice().forEach(f => f({ key: 'Escape', target: p.doc.body, preventDefault() {}, stopPropagation() {} }));
+
+test('on a phone the open session covers the list; Back leads to it and asks about an unsent answer', async () => {
+  const p = await open({ phone: true, cards: [Q('a')] });
+  assert.equal(p.$('sessions').getAttribute('inert'), ''); assert.equal(p.$('page').getAttribute('data-back'), '');
+  type(answerBox(p), 'mine'); p.$('back-btn').click(); assert.equal(where(p), '/s/a'); assert.match(p.$('notice').textContent, ASK);
+  button(p.$('notice'), 'Leave').click();
+  assert.equal(where(p), '/'); assert.equal(p.$('sessions').getAttribute('inert'), null); assert.equal(p.$('page').getAttribute('data-back'), null);
+  assert.ok(p.doc.activeElement === link(p, 'a'), 'the keyboard is on the session it came from');
+  const wide = await open(); assert.equal(wide.$('sessions').getAttribute('inert'), null);
+});
+test('the tab bar shows the list or all sessions', async () => {
+  const p = await open({ path: '/', phone: true }), tab = n => p.doc.querySelector(`[data-tab="${n}"]`), on = () => p.doc.body.classList.contains('clock');
+  assert.equal(on(), false); tab('clock').click(); assert.equal(on(), true); assert.equal(tab('clock').getAttribute('aria-current'), 'true'); assert.equal(where(p), '/');
+  click(p, link(p, 'c')); assert.equal(on(), false, 'Back leads to the list');
+});
+test('Answer opens that session\'s question in a sheet; closing asks when it is half typed and puts the card back with its text', async () => {
+  const p = await inSheet(); let asked = 0, yes = false; p.win.confirm = () => { asked++; return yes; };
+  assert.ok(sheet(p).contains(p.$('reply-slot')));
+  const box = [...p.$('reply-slot').querySelectorAll('.rp-card')].find(c => !c.hidden).querySelector('textarea');
+  assert.match(sheet(p).textContent, /Where in b/);
+  press(p, 'a'); press(p, 'j'); press(p, '/'); assert.equal(where(p), '/'); assert.ok(sheet(p), 'shortcuts do nothing');
+  type(box, 'half a'); escape(p); assert.equal(asked, 1); assert.ok(sheet(p), 'stays');
+  yes = true; escape(p);
+  assert.ok(!sheet(p)); assert.ok(p.$('slot-home').contains(p.$('reply-slot'))); assert.equal(box.value, 'half a');
+  assert.ok(p.doc.activeElement === link(p, 'b'));
+});
+test('a sent answer closes the sheet and says so; so does Later', async () => {
+  const p = await inSheet(); p.advance(1100);
+  const card = [...p.$('reply-slot').querySelectorAll('.rp-card')].find(c => !c.hidden), pick = card.querySelectorAll('input')[0];
+  pick.checked = true; pick.emit('change'); button(card, 'Send answer').click(); await settle(p);
+  assert.ok(!sheet(p)); assert.equal(p.$('toast').textContent, 'Answer sent'); assert.equal(p.$('live').textContent, 'Answer sent');
+  assert.ok(p.$('slot-home').contains(p.$('reply-slot')));
+  const q = await inSheet(); q.advance(1100); button([...q.$('reply-slot').querySelectorAll('.rp-card')].find(c => !c.hidden), 'Later').click();
+  assert.ok(!sheet(q)); assert.deepEqual(inGroup(q, 'later'), ['b']);
+});
+test('moving to a session takes the card out of the sheet first', async () => {
+  const p = await inSheet(); p.win.history.pushState({ i: 5 }, '', '/s/b'); (p.win.confirm = () => true);
+  p.emitWin('popstate', { state: { i: 5 } });
+  assert.ok(!sheet(p)); assert.ok(p.$('slot-home').contains(p.$('reply-slot')));
+});
+test('where the page is not paired, or for a permission, the row leads to the session', async () => {
+  const p = await open({ path: '/', phone: true, store: {} }); pill(p, 'a').click();
+  assert.equal(where(p), '/s/a'); assert.ok(!sheet(p));
+  const q = await open({ path: '/', phone: true, list: [S('a', 'permission'), S('b', 'plan')] });
+  assert.equal(pill(q, 'a').hidden, true); assert.equal(pill(q, 'b').textContent, 'Review');
+});
+test('only a row that needs you can be swiped to Later, and Later says what it did', async () => {
+  const p = await open({ path: '/', phone: true }), face = id => p.$('session-list').querySelector(`[data-id="${id}"] .ses-face`);
+  assert.deepEqual(['a', 'b', 'c', 'd'].map(id => face(id).getAttribute('data-swipe')), ['a', 'b', null, null]);
+  p.$('session-list').querySelector('[data-later="a"]').click();
+  assert.match(p.$('live').textContent, /Set aside/); assert.equal(face('a').getAttribute('data-swipe'), null);
 });
 
 /* ---------- sessions without tasks ---------- */
@@ -406,7 +464,6 @@ test('a search sorts afresh, also with the pointer over the list', async () => {
 });
 
 test('/ where the list is not on screen goes to All sessions first', async () => {
-  const p = await open(), el = p.$('session-list'), find = el.querySelector('input');
-  Object.defineProperty(el, 'offsetParent', { get: () => (where(p) === '/' ? p.doc.body : null) });
+  const p = await open({ phone: true }), find = p.$('session-list').querySelector('input');
   press(p, '/'); assert.equal(where(p), '/'); assert.ok(p.doc.activeElement === find);
 });

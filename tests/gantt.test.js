@@ -42,12 +42,12 @@ test('with a layout, bars sit where the page put its rows, in their state colour
   const st = Core.createState();
   demo.events.forEach(e => Core.apply(st, e));
   const rows = {}, list = Core.missionTasks(st, st.mission);
-  list.forEach((tk, i) => { rows[tk.key] = { y: 30 + i * 200, h: 64, cy: 62 + i * 200, tone: 'work', color: '#4fd1ff', fill: null }; });
-  const r = Gantt.tasks(st, st.mission, { now: st.meta.last, width: 390, theme: 'dark', layout: { left: 0, names: false, height: 1500, rows } });
+  list.forEach((tk, i) => { rows[tk.key] = { y: 30 + i * 200, h: 64, cy: 62 + i * 200, tone: 'work', color: '#4fd1ff' }; });
+  const r = Gantt.tasks(st, st.mission, { now: st.meta.last, width: 390, theme: 'dark', layout: { left: 0, height: 1500, rows } });
   assert.deepEqual([r.width, r.height], [390, 1500]);
   list.forEach((tk, i) => {
-    const g = r.svg.slice(r.svg.indexOf('<g class="row" data-key="' + tk.key + '"')), bar = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="20"/.exec(g);
-    assert.equal(+bar[2], 52 + i * 200);
+    const g = r.svg.slice(r.svg.indexOf('<g class="row" data-key="' + tk.key + '"')), bar = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="16"/.exec(g);
+    assert.equal(+bar[2], 54 + i * 200);
     assert.ok(+bar[1] >= 0 && +bar[1] + +bar[3] <= 390);
     assert.ok(!r.svg.includes('>' + Core.esc(tk.subject) + '<'));
   });
@@ -74,12 +74,12 @@ function long() {
   at(1, up('1', 'in_progress')); at(60, up('1', 'completed'));
   at(61, up('2', 'in_progress')); at(500, { kind: 'tool', tool: 'Read' });
   const keys = Core.missionTasks(st, st.mission).map(t => t.key), rows = {};
-  keys.forEach((k, i) => { rows[k] = { y: 30 + i * 64, h: 64, cy: 62 + i * 64, tone: 'work', color: '#4fd1ff', fill: null }; });
-  return { st, keys, now: T0 + 480 * MIN, layout: { left: 300, names: false, height: 260, rows } };
+  keys.forEach((k, i) => { rows[k] = { y: 30 + i * 64, h: 64, cy: 62 + i * 64, tone: 'work', color: '#4fd1ff' }; });
+  return { st, keys, now: T0 + 480 * MIN, layout: { left: 300, height: 260, rows } };
 }
 const draw = (c, o) => Gantt.tasks(c.st, c.st.mission, { now: c.now, width: 1200, theme: 'dark', layout: c.layout, ...o });
 const rowOf = (svg, k) => { const from = svg.indexOf('<g class="row" data-key="' + k + '"'); return svg.slice(from, svg.indexOf('</g>', from)); };
-const bars = s => [...s.matchAll(/<rect (?:class="crit-bar" )?x="([-\d.]+)" y="[-\d.]+" width="([-\d.]+)" height="(?:20|2)"/g)].map(m => [+m[1], +m[2]]);
+const bars = s => [...s.matchAll(/<rect x="([-\d.]+)" y="[-\d.]+" width="([-\d.]+)" height="16"/g)].map(m => [+m[1], +m[2]]);
 
 test('with a window, a bar begun before it starts at the left edge, and one that ended before it is not drawn', () => {
   const c = long(), r = draw(c, { window: true });
@@ -103,7 +103,7 @@ test('with a window, no arrow comes from a task outside it, and no mark from bef
 });
 
 test('with a layout the axis reads clock times, at round ones', () => {
-  const c = long(), labels = s => [...s.matchAll(/<text x="[\d.]+" y="16"[^>]*>([^<]*)</g)].map(m => m[1].replace(/\s/g, ' '));
+  const c = long(), labels = s => [...s.matchAll(/<text x="[\d.]+" y="16" fill[^>]*>([^<]*)</g)].map(m => m[1].replace(/\s/g, ' '));
   for (const o of [{}, { window: true }]) {
     const l = labels(draw(c, o).svg);
     assert.ok(l.length > 1);
@@ -114,6 +114,21 @@ test('with a layout the axis reads clock times, at round ones', () => {
 test('the window needs a layout: the board draws the same with it or without', () => {
   const c = long(), o = { now: c.now, width: 1200, theme: 'dark' };
   assert.equal(Gantt.tasks(c.st, c.st.mission, { ...o, window: true }).svg, Gantt.tasks(c.st, c.st.mission, o).svg);
+});
+
+test('with a layout: one track per line, solid for what happened, pale for the forecast, and one mark for now', () => {
+  const c = long(), r = draw(c, { window: true }), run = rowOf(r.svg, c.keys[1]), next = rowOf(r.svg, c.keys[2]);
+  assert.equal((r.svg.match(/class="trk"/g) || []).length, 3); assert.equal((r.svg.match(/class="nowm"/g) || []).length, 3);
+  assert.match(run, /class="past"/); assert.doesNotMatch(next, /class="past"/); assert.match(next, /class="next"/);
+  assert.equal((r.svg.match(/>Now</g) || []).length, 1);
+  c.layout.over = true;
+  assert.doesNotMatch(draw(c).svg, /nowm|>Now</);
+});
+test('with a layout nothing leaves the chart, at 340 px and 1048 px', () => {
+  for (const width of [340, 1048]) {
+    const c = long(); c.layout.left = width > 700 ? 380 : 16;
+    for (const [x, w] of bars(draw(c, { width }).svg)) assert.ok(x >= c.layout.left && x + w <= width - 16 + 0.1, width + ': ' + x + ' + ' + w);
+  }
 });
 
 /* ---------- clock axis: every view, any length, any locale ---------- */

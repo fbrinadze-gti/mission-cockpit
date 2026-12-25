@@ -333,9 +333,10 @@ test('turns: what follows a stop without Claude doing anything keeps the stop ti
 });
 
 test('turns: an interrupt ends the turn at its own time', () => {
-  const ev = [[0, ask('one')], [1, edit('a.js')], [2, { kind: 'interrupt' }]];
-  assert.deepEqual(brief(run(ev)), [['one', 0, 2, 'work']]);
-  assert.deepEqual(brief(run([...ev, [50, ask('two')]]))[1], ['one', 0, 2, 'work']);
+  // Over a second after the prompt: sooner, it is taken for the Esc that came before it.
+  const ev = [[0, ask('one')], [1, edit('a.js')], [2000, { kind: 'interrupt' }]];
+  assert.deepEqual(brief(run(ev)), [['one', 0, 2000, 'work']]);
+  assert.deepEqual(brief(run([...ev, [5000, ask('two')]]))[1], ['one', 0, 2000, 'work']);
 });
 
 test('turns: work before the first prompt is a turn with asked null', () => {
@@ -355,4 +356,11 @@ test('turns: when the story was capped, the oldest turn keeps what is left', () 
   ev.push([500, ask('two')]);
   const got = Core.turns(run(ev));
   assert.deepEqual(got.map(u => [u.asked, u.items.length]), [['two', 0], [null, 399]]);
+});
+
+test('turns: a mission a background agent opens after Stop does not reopen the turn', () => {
+  const st = run([[0, ask('one')], [1, file('1', 'A')], [2, finish('1')], ...agent('Explore', 'Look', 'x1', true), [3000, { kind: 'stop' }],
+    [4000, { kind: 'task_create', id: '2', subject: 'B', agent: 'x1' }]]);
+  assert.equal(of(st, 'mission').length, 2, 'the agent opened a mission');
+  assert.equal(brief(st)[0][2], 3000);
 });

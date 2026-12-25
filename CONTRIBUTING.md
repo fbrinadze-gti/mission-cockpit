@@ -35,8 +35,10 @@ See [How it works](README.md#how-it-works) for how the parts talk. Under `missio
 | `scripts/gitremote.js`, `scripts/team.js`, `scripts/board.js` | Project id; opt-in publisher; board server |
 | `web/core.js` | The reducer and story, shared by server and page |
 | `web/index.html`, `web/page.js` | The cockpit page (vanilla JS and SVG) |
+| `web/motion.js` | Page changes, gliding rows, the sheet and the phone swipes |
 | `web/gantt.js` | The timeline chart, shared with the board |
 | `web/reply.js`, `web/reply.css` | Pairing, answer cards, plan review and notes |
+| `web/sessions.js` | The session list: groups, search, Later and keys |
 | `web/plan.js` | Plan display, diff and matching |
 | `web/review.js`, `web/review.css` | Changes by task and the recap picture |
 | `web/sw.js`, `web/manifest.webmanifest`, `web/icon-180.png` | The worker that shows phone alerts; the Home Screen app |

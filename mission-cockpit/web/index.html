@@ -57,7 +57,6 @@ select{padding:6px 8px;background:var(--panel)}
 .pulse{animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
 #top #picker-cell{display:flex;align-items:center;gap:8px;min-width:0;margin-left:auto}
-#picker{min-width:80px;max-width:260px;flex:0 1 auto}
 #menu-btn,#menu-tools{display:none}
 
 /* the mission: what it is, how far along, when it ends, what it cost */
@@ -195,6 +194,11 @@ main{flex:1;padding:4px 24px 24px;min-width:0}
 .empty p{margin:4px 0}
 .empty .try{margin-top:12px;color:var(--ink)}
 
+/* a session without tasks: what happened, turn by turn */
+#turns-note .rp-note{max-width:640px;margin-bottom:12px}
+#turns-list section{border-top:1px solid var(--line);padding:10px 12px}
+#turns-list h2{margin:0 0 4px;font-size:16px;line-height:1.35;color:var(--hi);overflow-wrap:anywhere}
+
 /* gantt svg */
 .row-bg{fill:transparent}
 .row:hover .row-bg{fill:rgba(127,150,170,.07)}
@@ -222,6 +226,36 @@ text{font-family:var(--mono)}
 #tip .files div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tip .files .ed{color:var(--amber)}
 #tip td:first-child{color:var(--dim);letter-spacing:.08em;font-size:11px}
+
+/* the session list: always on the left from 1050 px up, below that only on All sessions */
+#sessions{padding:12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.ses-find{width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--dim);border-radius:6px;background:var(--panel2);color:var(--ink);font:inherit;font-size:16px}
+.ses-find::placeholder{color:var(--dim);opacity:1}
+.ses-group h2{margin:16px 8px 4px;font-size:13px;font-weight:600;color:var(--dim)} .ses-group h2 span{font-weight:400}
+.ses-group[data-group=needs] h2{color:var(--amber)}
+.ses{position:relative;display:flex;align-items:center;gap:8px;border-radius:6px}
+.ses:hover{background:var(--panel2)}
+.ses a{flex:1;min-width:0;min-height:50px;padding:5px 8px 5px 26px;color:inherit;text-decoration:none}
+.ses a:before{content:"";position:absolute;left:9px;top:13px;width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.is-question a:before,.is-plan a:before,.is-permission a:before{background:var(--amber)}
+.is-working a:before{background:var(--cyan)} .is-stuck a:before{background:var(--red)} .is-done a:before{background:var(--green)}
+.ses a[aria-current]{background:var(--panel2);border-radius:6px;box-shadow:inset 3px 0 var(--cyan)}
+.ses-name,.ses-line{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ses-name{font-weight:600;color:var(--hi)} .ses-line,.ses-time,.ses-none{font-size:13px;color:var(--dim)}
+.ses-time{flex:none;padding-right:8px} .ses-later{flex:none}
+#sessions>.btn,#session-list>.btn{margin-top:10px}
+#keys{max-width:min(420px,calc(100vw - 32px));padding:20px;border:1px solid var(--line2);border-radius:6px;background:var(--panel);color:var(--ink)}
+#keys h2{margin:0 0 12px;font-size:18px} #keys dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0 0 16px} #keys dd{margin:0}
+@media (max-width:1049px){body:not(.hangar) #sessions{display:none}}
+@media (min-width:1050px){
+  body.listed{padding-left:320px}
+  #sessions{position:fixed;left:0;top:0;bottom:0;width:320px;overflow:auto;border:0;border-right:1px solid var(--line)}
+  #sessions .btn,.ses-find{min-height:38px}
+}
+@media (min-width:1050px) and (pointer:coarse){#sessions .btn,.ses-find{min-height:44px}}
+@media (min-width:1050px) and (hover:hover){
+  .ses .ses-later{position:absolute;right:4px;opacity:0} .ses:hover .ses-later,.ses-later:focus-visible{opacity:1;background:var(--panel)}
+}
 
 /* hangar */
 #hangar{display:none;padding:24px;flex:1;font:12px/1.45 var(--mono)}
@@ -287,7 +321,6 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
   #top #picker-cell{display:none;justify-content:flex-start} #top.menu #picker-cell{display:flex}
   #top.menu #menu-tools{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%}
   .legend{display:none}
-  #picker{flex:1 1 100%;max-width:100%}
   #stick{display:contents} /* only the waiting line stays in view, so the page keeps its height */
   #mission,#progress{background-color:var(--panel)}
   #mission{gap:10px 20px} .title{flex-basis:100%} #mission-name{font-size:19px;-webkit-line-clamp:3}
@@ -315,9 +348,10 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
   <button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button>
   <button class="btn" id="notify-btn" aria-label="Turn desktop notifications on" hidden></button>
   <button class="btn" id="menu-btn" aria-expanded="false" aria-controls="picker-cell menu-tools">Menu</button>
-  <div id="picker-cell"><select id="picker" title="Switch session" aria-label="Switch session"></select><a class="btn" id="hangar-btn" href="/">All sessions</a><button class="btn" id="replay-btn" title="Play this session back from the start">Replay</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">Copy summary</button><button class="btn" id="recap-btn" title="Save a picture of this mission's numbers" hidden>Save recap</button></div>
+  <div id="picker-cell"><a class="btn" id="hangar-btn" href="/">All sessions</a><button class="btn" id="replay-btn" title="Play this session back from the start">Replay</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">Copy summary</button><button class="btn" id="recap-btn" title="Save a picture of this mission's numbers" hidden>Save recap</button></div>
   <div id="menu-tools"></div>
 </header>
+<aside id="sessions" aria-label="Sessions" hidden><div id="session-list"></div><button class="btn" id="keys-btn">Keyboard</button></aside>
 <div id="stick">
   <section id="mission" aria-label="Mission">
     <div class="title"><h1 id="mission-name">Awaiting flight plan…</h1><div class="pb"><span id="project" title="Project">—</span><span class="at">, branch </span><span id="branch" title="Branch">—</span></div></div>
@@ -336,6 +370,7 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
 <main id="cockpit">
   <div id="tools">
     <span class="seg vsw" role="group" aria-label="Timeline by"><button class="btn" data-view="tasks">Tasks</button><button class="btn" data-view="agents">Agents</button></span>
+    <span class="seg" id="range-seg" role="group" aria-label="Timeline range" hidden><button class="btn" data-range="now">Now</button><button class="btn" data-range="all">Whole mission</button></span>
     <span class="seg" id="feed-seg" role="group" aria-label="What happened, as"><button class="btn" data-feed="story" title="What happened, in plain sentences">Story</button><button class="btn" data-feed="details" title="The full activity log">Details</button><button class="btn" data-feed="changes" title="The files this session changed, by task">Changes</button></span>
     <button class="btn" id="nums-btn" aria-expanded="false" aria-controls="kpis">More numbers</button>
     <span class="legend" id="legend"></span>
@@ -359,11 +394,12 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
     <div id="changes-bar"><p id="changes-say"></p><button class="btn" id="changes-go"></button></div>
     <div id="changes"></div>
   </section>
-  <section id="gantt-panel" aria-label="Timeline"><div id="gantt-wrap"><div id="rows"></div><svg id="gantt"></svg></div></section>
+  <section id="gantt-panel" aria-label="Timeline"><div id="turns" hidden><div id="turns-note"></div><div id="turns-list"></div></div><div id="gantt-wrap"><div id="rows"></div><svg id="gantt"></svg></div></section>
 </main>
 <section id="hangar"></section>
 <footer id="foot">MISSION COCKPIT · <a href="https://github.com/fbrinadze-gti/mission-cockpit" target="_blank" rel="noopener">GitHub ↗</a><span id="ver"></span><span id="team"></span><div id="demo">Demo, a simulated session <button class="btn" id="replay">Replay</button></div></footer>
 <div id="tip"></div>
+<dialog id="keys" aria-labelledby="keys-title"><h2 id="keys-title">Keyboard</h2><dl><dt>J</dt><dd>Next session</dd><dt>K</dt><dd>Previous session</dd><dt>N</dt><dd>Next session that needs you</dd><dt>A</dt><dd>All sessions</dd><dt>/</dt><dd>Find a session</dd><dt>?</dt><dd>Show these keys</dd></dl><form method="dialog"><button class="btn">Close</button></form></dialog>
 <div id="notice" role="status"></div>
 
 <script src="core.js"></script>
@@ -371,6 +407,7 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
 <script src="plan.js"></script>
 <script src="review.js"></script>
 <script src="reply.js"></script>
+<script src="sessions.js"></script>
 <script src="demo.js"></script>
 <script src="page.js"></script>
 </body>

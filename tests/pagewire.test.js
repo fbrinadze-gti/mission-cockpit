@@ -124,21 +124,21 @@ test('a note draft outlives redraws and closing its row', async () => {
 const nextUp = (p, id = 'next1') => p.stream.emit('next', { id, project: 'acme', label: 'Next', auto: true });
 test('the page follows the next session, unless something is still unsent here', async () => {
   const free = await open(TWO); nextUp(free);
-  assert.equal(free.win.location.href, '/s/next1');
+  assert.equal(free.win.location.pathname, '/s/next1');
 
   const note = await open(TWO);
   button(row(note, '1:2'), 'Write a note to Claude').click();
   const box = row(note, '1:2').querySelector('textarea'); box.value = 'wait'; box.emit('input');
   nextUp(note);
-  assert.equal(note.win.location.href, undefined);
+  assert.equal(note.win.location.pathname, '/s/abc');
   assert.equal(note.$('notice').querySelector('a').getAttribute('href'), '/s/next1');
 
   const answer = await open([...TWO, ASKED], { server: { cards: [Q()] } });
   const own = answer.$('reply-slot').querySelector('textarea'); own.value = 'mine'; own.emit('input');
-  nextUp(answer); assert.equal(answer.win.location.href, undefined);
+  nextUp(answer); assert.equal(answer.win.location.pathname, '/s/abc');
 
   const comment = await open(TWO); await comments(comment, 'why?');
-  nextUp(comment); assert.equal(comment.win.location.href, undefined);
+  nextUp(comment); assert.equal(comment.win.location.pathname, '/s/abc');
 });
 
 const typed = async (events = [...TWO, ASKED], o) => {
@@ -146,7 +146,7 @@ const typed = async (events = [...TWO, ASKED], o) => {
   own.value = 'mine'; own.emit('input'); return p;
 };
 const follow = (p, a, ev) => { let held = false; p.doc.on.click.forEach(f => f({ target: a, button: 0, preventDefault() { held = true; }, ...ev })); return held; };
-test('Replay, the picker and links ask inside the page before they drop an unsent answer', async () => {
+test('Replay, the session list and links ask inside the page before they drop an unsent answer', async () => {
   const p = await typed(), ask = /You have an unsent answer\. Leave anyway\?/;
   p.$('replay-btn').click();
   assert.match(p.$('notice').textContent, ask); assert.equal(p.$('status').textContent, 'Waiting on you');
@@ -154,23 +154,25 @@ test('Replay, the picker and links ask inside the page before they drop an unsen
   button(p.$('notice'), 'Stay here').click(); p.tick();
   assert.doesNotMatch(p.$('notice').textContent, ask); assert.equal(p.$('reply-slot').querySelector('textarea').value, 'mine');
 
-  p.$('picker').value = 'other'; p.$('picker').emit('change');
-  assert.equal(p.win.location.href, undefined); assert.match(p.$('notice').textContent, ask);
-  button(p.$('notice'), 'Stay here').click(); assert.equal(p.$('picker').value, 'abc');
+  p.stream.emit('sessions', [{ id: 'other', label: 'Fix cart' }]);
+  assert.equal(follow(p, p.$('session-list').querySelector('a')), true);
+  assert.equal(p.win.location.pathname, '/s/abc'); assert.match(p.$('notice').textContent, ask);
+  button(p.$('notice'), 'Stay here').click(); assert.equal(p.win.location.pathname, '/s/abc');
 
   assert.equal(follow(p, p.$('hangar-btn'), { ctrlKey: true }), false, 'a new tab loses nothing');
-  assert.equal(follow(p, p.$('hangar-btn')), true); assert.equal(p.win.location.href, undefined);
+  assert.equal(follow(p, p.$('hangar-btn')), true); assert.equal(p.win.location.pathname, '/s/abc');
   assert.equal(p.emitWin('beforeunload'), true, 'a reload or a closed tab asks too');
   button(p.$('notice'), 'Leave').click();
-  assert.equal(p.win.location.href, '/'); assert.equal(p.emitWin('beforeunload'), false, 'never asked twice');
+  assert.equal(p.win.location.pathname, '/'); assert.equal(p.emitWin('beforeunload'), false, 'never asked twice');
 
   const r = await typed(); r.$('replay-btn').click(); button(r.$('notice'), 'Leave').click(); r.tick();
   assert.match(r.$('demo').textContent, /Replay of a recorded session/);
 });
 test('with nothing unsent, nothing asks', async () => {
   const p = await open([...TWO, ASKED], { server: { cards: [Q()] } });
-  assert.equal(p.emitWin('beforeunload'), false); assert.equal(follow(p, p.$('hangar-btn')), false);
-  p.$('picker').value = 'other'; p.$('picker').emit('change'); assert.equal(p.win.location.href, '/s/other');
+  assert.equal(p.emitWin('beforeunload'), false); follow(p, p.$('hangar-btn')); assert.equal(p.win.location.pathname, '/');
+  p.streams[1].emit('sessions', [{ id: 'other' }]); follow(p, p.$('session-list').querySelector('a')); assert.equal(p.win.location.pathname, '/s/other');
+  assert.doesNotMatch(p.$('notice').textContent, /unsent/);
   const q = await open(TWO); q.$('replay-btn').click(); assert.match(q.$('demo').textContent, /Replay of/);
 });
 test('a page restored from the back button keeps an unsent answer and connects again', async () => {
@@ -487,4 +489,147 @@ test('on a phone the choices are in the menu, which every page with tasks has', 
   assert.ok(wide.$('tools').contains(wide.$('nums-btn')));
   const css = fs.readFileSync(path.join(__dirname, '..', 'mission-cockpit', 'web', 'index.html'), 'utf8');
   assert.match(css, /#waiting-text\{[^}]*overflow-wrap:anywhere/); assert.match(css, /\.tb \.ds\{[^}]*overflow-wrap:anywhere/);
+});
+
+/* ---------- Now or Whole mission ---------- */
+test('the timeline opens on Now, remembers Whole mission, and a finished mission shows whole with no switch', async () => {
+  const range = (p, v) => p.doc.querySelector(`[data-range="${v}"]`), pressed = p => ['now', 'all'].map(v => range(p, v).getAttribute('aria-pressed'));
+  const p = await open(TWO);
+  assert.equal(p.$('range-seg').hidden, false); assert.deepEqual(pressed(p), ['true', 'false']);
+  range(p, 'all').click(); p.tick();
+  assert.deepEqual(pressed(p), ['false', 'true']); assert.equal(p.win.localStorage.getItem('cockpit-range'), 'all');
+  assert.deepEqual(pressed(await open(TWO, { store: { 'cockpit-range': 'all' } })), ['false', 'true']);
+  emit(p, fin(1)); emit(p, fin(2));
+  assert.equal(p.$('range-seg').hidden, true);
+});
+
+test('Agents reads the same clock as Tasks', async () => {
+  const p = await open(TWO, { store: { 'cockpit-view': 'agents' } });
+  const labels = [...p.$('gantt').innerHTML.matchAll(/<text x="[\d.]+" y="16"[^>]*font-size="12">([^<]*)</g)];
+  assert.ok(labels.length);
+  labels.forEach(m => assert.match(m[1], /^\d{1,2}:\d\d/));
+});
+
+/* ---------- a session without tasks (v1.14.0): the turns ---------- */
+const read = f => ({ kind: 'tool', name: 'Read', summary: f, file: f });
+const say = text => ({ kind: 'prompt', text });
+const CHAT = [{ kind: 'session_start', cwd: '/code/acme', source: 'startup' }, say('One <b>'), read('a.js'), { kind: 'stop' }, say('Two'), read('b.js'), { kind: 'stop' }, say('Three'), read('c.js')];
+const turnsOf = p => p.$('turns').querySelectorAll('section').map(s => s.querySelector('h2').textContent);
+const note = p => p.$('turns').querySelector('textarea');
+
+test('a session without tasks shows what happened, turn by turn, newest first', async () => {
+  const p = await open(CHAT);
+  assert.equal(p.$('turns').hidden, false); assert.equal(p.$('gantt-wrap').hidden, true);
+  assert.deepEqual(turnsOf(p), ['You asked: “Three”', 'You asked: “Two”', 'You asked: “One <b>”']);
+  assert.equal(p.$('turns').querySelectorAll('b').length, 0, 'text stays text');
+  assert.match(p.$('turns').querySelectorAll('section')[2].textContent, /Claude read a\.js/);
+  assert.doesNotMatch(p.$('cockpit').textContent, /NO FLIGHT PLAN FILED/);
+  feed(p, 'changes').click(); p.tick(); feed(p, 'story').click(); p.tick();
+  assert.equal(turnsOf(p).length, 3);
+  p.doc.querySelector('[data-view="agents"]').click(); p.tick();
+  assert.equal(p.$('turns').hidden, true); assert.equal(p.$('gantt-wrap').hidden, false);
+});
+
+test('work with no message before it is earlier work', async () => {
+  const p = await open([CHAT[0], read('a.js')]);
+  assert.deepEqual(turnsOf(p), ['Earlier work']);
+});
+
+test('a question on a session without tasks opens above the turns', async () => {
+  const p = await open([...CHAT, ASKED], { server: { cards: [Q()] } });
+  assert.ok(p.$('slot-home').contains(p.$('reply-slot')));
+  assert.match(p.$('reply-slot').textContent, /Where <b>now<\/b>/);
+  assert.equal(p.$('rows').children.length, 0);
+});
+
+test('the first task brings the timeline and keeps a half-typed note, with the cursor in it', async () => {
+  const p = await open(CHAT);
+  button(p.$('turns'), 'Write a note to Claude').click();
+  const box = note(p); box.value = 'half a'; box.emit('input'); box.focus();
+  emit(p, read('d.js'));
+  assert.equal(note(p), box, 'redraws leave it'); assert.equal(p.doc.activeElement, box);
+  emit(p, task(1));
+  assert.equal(p.$('turns').hidden, true); assert.equal(p.$('gantt-wrap').hidden, false);
+  assert.ok(row(p, '1:1'));
+  assert.ok(row(p, 'mission').contains(box)); assert.equal(row(p, 'mission').querySelector('.act').hidden, false);
+  assert.equal(box.value, 'half a'); assert.equal(p.doc.activeElement, box);
+});
+
+test('a session with no events still shows the first-run help', async () => {
+  for (const events of [[], [CHAT[0]]]) {
+    const p = await open(events);
+    assert.equal(p.$('turns').hidden, true);
+    assert.match(p.$('gantt-wrap').textContent, /NO FLIGHT PLAN FILED.*\/cockpit demo/);
+  }
+});
+
+const PERM = { kind: 'waiting', text: 'Claude needs your permission to use Bash' };
+const sections = p => p.$('turns').querySelectorAll('section');
+// By identity: a failing deepEqual on stub nodes takes minutes to print.
+const same = (got, want) => { assert.equal(got.length, want.length); got.forEach((n, i) => assert.ok(n === want[i], 'node ' + i)); };
+const agentsView = p => { p.doc.querySelector('[data-view="agents"]').click(); p.tick(); };
+const tasksView = p => { p.doc.querySelector('[data-view="tasks"]').click(); p.tick(); };
+
+test('"Show me" leads to the waiting line on a session without tasks', async () => {
+  const p = await open([...CHAT, PERM]);
+  assert.equal(p.$('waiting-go').textContent, 'Show me');
+  for (const before of [() => {}, () => agentsView(p)]) {
+    before(); p.doc.activeElement = null;
+    p.$('waiting-go').click();
+    const line = sections(p)[0].querySelectorAll('.ask').pop();
+    assert.ok(line); assert.ok(p.doc.activeElement === line); assert.equal(line.getAttribute('tabindex'), '-1');
+  }
+  assert.equal((await open([...TWO, PERM])).$('waiting-go').textContent, 'Show the task');
+});
+
+test('a turn that did not change keeps its node; new ones go on top', async () => {
+  const p = await open(CHAT);
+  const [three, two, one] = sections(p), writes = [two.writes, one.writes];
+  emit(p, read('d.js'));
+  assert.ok(sections(p)[0] === three); assert.match(three.textContent, /d\.js/);
+  emit(p, say('Four'));
+  assert.deepEqual(turnsOf(p).slice(0, 2), ['You asked: “Four”', 'You asked: “Three”']);
+  same(sections(p).slice(1), [three, two, one]);
+  assert.deepEqual([two.writes, one.writes], writes, 'not rewritten');
+});
+
+test('a long session drops its oldest turn and leaves the others in place', async () => {
+  const squeeze = n => Array(n).fill({ kind: 'compact' });
+  const p = await open([say('One'), say('Two'), ...squeeze(398)]);
+  const [two] = sections(p);
+  assert.equal(sections(p).length, 2);
+  emit(p, { kind: 'compact' });
+  same(sections(p), [two]);
+  emit(p, { kind: 'compact' }); // now "Two" itself is gone: what is left is earlier work
+  const [earlier] = sections(p);
+  assert.deepEqual(turnsOf(p), ['Earlier work']);
+  emit(p, { kind: 'compact' });
+  assert.ok(sections(p)[0] === earlier, 'its start moves with every event, the node stays');
+});
+
+test('the region says what it shows', async () => {
+  const p = await open(CHAT), name = () => p.$('gantt-panel').getAttribute('aria-label');
+  assert.equal(name(), 'What happened');
+  emit(p, task(1));
+  assert.equal(name(), 'Timeline');
+});
+
+test('an empty note box with the cursor in it is carried to the timeline', async () => {
+  const p = await open(CHAT);
+  button(p.$('turns'), 'Write a note to Claude').click();
+  const box = note(p); box.focus();
+  emit(p, task(1));
+  assert.ok(row(p, 'mission').contains(box)); assert.ok(p.doc.activeElement === box);
+});
+
+test('the Agents view moves no note; Tasks takes it along', async () => {
+  const p = await open(CHAT);
+  button(p.$('turns'), 'Write a note to Claude').click();
+  const box = note(p); box.value = 'half a'; box.emit('input');
+  agentsView(p);
+  assert.equal(p.$('rows').hidden, true); assert.ok(p.$('turns-note').contains(box));
+  emit(p, task(1));
+  assert.ok(p.$('turns-note').contains(box));
+  tasksView(p);
+  assert.ok(row(p, 'mission').contains(box)); assert.equal(box.value, 'half a');
 });

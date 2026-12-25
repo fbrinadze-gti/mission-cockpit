@@ -188,7 +188,7 @@ function create({ now = Date.now, onChange = () => {} } = {}) {
     const t = typeof ev.t === 'number' ? ev.t : now(), ended = ev.kind === 'session_end';
     // Hooks post in parallel, so an event from before the card was opened is about an earlier prompt.
     // Claude's own stop or Esc leaves a sub-agent's card: it runs in the background, or its hook's connection closes.
-    const turnOver = ev.kind === 'stop' || ev.kind === 'interrupt';
+    const turnOver = ev.kind === 'stop' || (ev.kind === 'interrupt' && !ev.agent); // a sub-agent's Esc is not Claude's
     const over = c => ended || (c.t <= t && (ev.kind === 'prompt' || (turnOver && !c.agent) ||
       (ev.kind === 'tool' && ev.name === c.tool && (ev.agent || null) === c.agent) ||
       (ev.kind === 'agent_stop' && !!c.agent && ev.agent_id === c.agent)));

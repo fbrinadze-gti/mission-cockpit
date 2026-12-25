@@ -28,7 +28,7 @@ Each session in the list has one state, one line and one forecast:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `state` | `question`, `plan`, `permission`, `stuck`, `working`, `turn`, `done` | `question`, `plan`: Claude cannot go on without you. `permission`: Claude asked to run something (it may already be approved). `stuck`: an agent repeats a failing step, or a task is running and nothing has moved for 5 minutes. `turn`: Claude finished its turn, or has gone silent; it never needs you. A wait of 2 hours with no open question or plan card reads `turn`. `done`: the session ended, or the mission is finished and nothing is active |
+| `state` | `question`, `plan`, `permission`, `stuck`, `working`, `turn`, `done` | `question`, `plan`: Claude cannot go on without you. `permission`: Claude asked to run something (it may already be approved). `stuck`: an agent is going in circles; silence alone is never `stuck`. `turn`: Claude finished its turn, or has gone silent; it never needs you, and does not by itself mean Claude finished. A task left running with nothing happening for 5 minutes, no call open and no agent running reads `turn`, with the line "Nothing has happened for 5 minutes". A wait of 2 hours with no open question or plan card reads `turn`. `done`: the session ended, or the mission is finished and nothing is active |
 | `line` | string | At most 140 characters: the task's subject or a fixed sentence. Never a prompt, question, path or command |
 | `since` | epoch ms | When this state began, as near as the events tell |
 | `holds` | integer | How many unfinished tasks wait on the one asking |

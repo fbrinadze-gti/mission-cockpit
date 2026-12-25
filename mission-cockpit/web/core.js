@@ -31,6 +31,7 @@
       agents: {},          // key -> agent
       agentOrder: [],
       realIds: {},         // Claude Code agent_id -> our agent key
+      sent: {},            // agent_id -> 1: its launch result said it runs in the background
       log: [],
       story: [],           // what happened, for people: see storyAdd
       storyId: 0,
@@ -232,7 +233,7 @@
   // {state: question|plan|permission|stuck|working|turn|done, line, since, holds, start, finish}. card: the open
   // question or plan card, or null. line is the task's subject or a fixed sentence, never a prompt (so no
   // session or mission label), question, path or command: /api/v1 returns it. A false "needs you" or "stuck"
-  // is the worst failure, so whatever is in doubt reads "turn".
+  // is the worst failure, so whatever is in doubt reads "turn". "turn" therefore does not mean Claude finished.
   function sessionView(st, now, card) {
     var w = st.waiting, last = st.meta.last || 0, eta = st.meta.status === 'ended' ? null : forecast(st, st.mission, now).eta;
     function view(state, since, line, holds) {
@@ -253,21 +254,26 @@
       .sort(function (a, b) { return b.started - a.started; });
     // A session only just opened, resumed or compacted by hand has nothing going on until something happens.
     var live = statusAt(st, now) === 'active' && !st.meta.fresh;
-    if (live) {
-      // A sub-agent's loop counts only while it is running and was heard from lately.
-      var who = Object.keys(st.loops).filter(function (k) {
-        var a = st.agents[k];
-        return k === 'main' || (a.status === 'running' && now - (a.lastAt || a.started) <= HUNG_MS);
-      })[0];
-      var moving = now - last <= STALL_MS || Object.keys(st.openTools).some(function (id) { return now - st.openTools[id].t <= HUNG_MS; });
-      var stuck = who ? open.filter(function (tk) { return ownerKey(st, tk) === who; })[0] || open[0]
-        : !moving && open.filter(function (tk) { return isStalled(st, tk, now); })[0];
-      if (who || stuck) return view('stuck', who ? st.loops[who].since : last, (stuck && stuck.subject) || storyWho(st, 'main') + ' is stuck');
-    }
     // Agents in the background keep working after Claude's own turn ends: only ones that really started (a
     // denied launch never did).
     var agents = now - last > HUNG_MS ? [] : st.agentOrder.map(function (k) { return st.agents[k]; })
       .filter(function (a) { return a.realId && background(st, a); });
+    if (live) {
+      // Only a real loop is "stuck". A sub-agent's counts while it is running and was heard from lately.
+      var who = Object.keys(st.loops).filter(function (k) {
+        var a = st.agents[k];
+        return k === 'main' || (a.status === 'running' && now - (a.lastAt || a.started) <= HUNG_MS);
+      })[0];
+      if (who) {
+        var looping = open.filter(function (tk) { return ownerKey(st, tk) === who; })[0] || open[0];
+        return view('stuck', st.loops[who].since, (looping && looping.subject) || storyWho(st, 'main') + ' is stuck');
+      }
+      // Silence alone proves nothing: a task left running with no call open and no agent running, in front of
+      // Claude or behind it, is your turn.
+      var busy = st.agentOrder.some(function (k) { return st.agents[k].realId && st.agents[k].status === 'running'; });
+      var called = Object.keys(st.openTools).some(function (id) { return now - st.openTools[id].t <= HUNG_MS; });
+      if (open.length && !busy && !called && now - last >= STALL_MS) return view('turn', last, 'Nothing has happened for 5 minutes');
+    }
     if (live || agents.length) {
       var began = agents.reduce(function (a, ag) { return Math.min(a, ag.started); }, ln.lane === 'working' ? ln.since : last);
       return view('working', began, (open[0] && open[0].subject) || storyWho(st, 'main') + ' is working');
@@ -277,6 +283,13 @@
 
   // Running apart from Claude's own turn: a background agent, or one that such an agent launched.
   function background(st, ag) { return !!ag && ag.status === 'running' && (ag.bg || background(st, st.agents[ag.parent])); }
+  // At the end of a turn only a background agent's calls are still running, plus those keep() names.
+  function dropCalls(st, keep) {
+    for (var id in st.openTools) {
+      var o = st.openTools[id];
+      if (!keep(o) && !background(st, st.agents[agentKeyFor(st, o.agent)])) delete st.openTools[id];
+    }
+  }
   // Agents that can no longer be running, without the "finished" line of one that returned.
   function retire(st, t, keep) {
     st.agentOrder.forEach(function (k) {
@@ -500,6 +513,7 @@
     if (!match) match = newAgent(st, t, type, type, 'main');
     match.realId = id;
     if (id) st.realIds[id] = match.key;
+    if (st.sent[id]) match.bg = true; // its launch result came first
   }
 
   // The launch result names its agent, which beats pairing by start order: give that id to
@@ -537,9 +551,12 @@
     st.meta.last = t;
     var before = storyBefore(st, ev, t);
     // Claude Code's own helper agents report a stop we never saw start, also after the turn is over.
-    var stray = ev.kind === 'agent_stop' && !agentKeyFor(st, ev.agent_id);
+    var ended = ev.kind === 'agent_stop' && st.agents[agentKeyFor(st, ev.agent_id)];
+    // A call reported late, from before the turn ended, says nothing about now.
+    var old = (ev.kind === 'tool' || ev.kind === 'tool_start') && t < st.meta.overAt && !background(st, st.agents[who]);
+    var stray = old || (ev.kind === 'agent_stop' && (!ended || !!ended.retired));
     // A sign of work from whoever asked clears "waiting on you". Usage arrives with Stop, so it leaves the status alone.
-    if (!PASSIVE[ev.kind] && st.meta.status !== 'ended') {
+    if (!PASSIVE[ev.kind] && !old && st.meta.status !== 'ended') {
       // Start and stop name their agent agent_id; on agent_result that is the child, and main is the one moving.
       var actor = ev.agent || ((ev.kind === 'agent_start' || ev.kind === 'agent_stop') && ev.agent_id) || null;
       if (st.waiting && (actor === st.waiting.agent || ev.kind === 'prompt')) st.waiting = null; // a prompt: the user is back
@@ -574,7 +591,10 @@
       }
       case 'prompt': {
         st.lastPrompt = trunc(ev.text, 200);
-        loopReset(st, t, 'main'); // a new turn: an interrupted loop is over
+        st.meta.promptAt = t;
+        // Every loop starts its count again: an interrupted one is over. No agent is retired: a message sent mid-work
+        // arrives here too, while they run.
+        Object.keys(st.loops).forEach(function (k) { loopReset(st, t, k); });
         if (!st.meta.label) st.meta.label = st.lastPrompt;
         pushLog(st, t, 'user', 'prompt', '» ' + trunc(ev.text, 160));
         break;
@@ -652,6 +672,7 @@
       case 'agent_result': {
         if (ev.agent_id) bindLaunch(st, t, ev.desc, ev.agent_id);
         if (ev.bg && ev.ok !== false) { // a background launch returning is not the agent finishing
+          if (ev.agent_id) st.sent[ev.agent_id] = 1;
           var sent = st.agents[agentKeyFor(st, ev.agent_id)] || st.agentOrder.map(function (k) { return st.agents[k]; })
             .filter(function (a) { return a.status === 'running' && a.desc === ev.desc; }).pop();
           if (sent) sent.bg = true; // also when Claude Code moved it there by itself
@@ -668,7 +689,7 @@
         break;
       }
       case 'tool_start': {
-        if (!ev.id) break;
+        if (!ev.id || old) break;
         if (st.doneTools[ev.id]) { delete st.doneTools[ev.id]; break; }
         st.openTools[ev.id] = { t: t, who: who, agent: ev.agent || null };
         break;
@@ -748,13 +769,24 @@
       }
       case 'stop':
       case 'interrupt': { // Esc: no Stop follows
-        // A background agent's own call cut off is not the end of Claude's turn.
-        if (ev.kind === 'interrupt' && background(st, st.agents[agentKeyFor(st, ev.agent)])) break;
+        // Hooks run apart: an Esc can be reported after the prompt that followed it, or beside a queued one.
+        var late = ev.kind === 'interrupt' && t < st.meta.promptAt + 1000;
+        // Nor is a background agent's own call cut off the end of Claude's turn.
+        if (late || (ev.kind === 'interrupt' && background(st, st.agents[agentKeyFor(st, ev.agent)]))) {
+          before.goesOn = true;
+          if (late) { // what was there before the prompt is still over
+            dropCalls(st, function (o) { return o.t >= st.meta.promptAt; });
+            retire(st, t, function (a) { return a.launched >= st.meta.promptAt || background(st, a); });
+          }
+          break;
+        }
         // It carries on past the end of the turn, and so does a permission it is waiting for.
         if (!(st.waiting && background(st, st.agents[agentKeyFor(st, st.waiting.agent)]))) st.waiting = null;
         if (st.meta.status !== 'ended') st.meta.status = st.waiting ? 'waiting' : 'idle';
         // Denied or interrupted calls never report back; at the end of a turn nothing is running.
-        st.openTools = {}; st.doneTools = {};
+        dropCalls(st, function () { return false; });
+        st.doneTools = {};
+        st.meta.overAt = t;
         loopReset(st, t, 'main');
         retire(st, t, function (a) { return background(st, a); });
         pushLog(st, t, 'main', 'sys', (ev.kind === 'stop' ? 'STANDING BY' : 'INTERRUPTED') + ' — waiting for operator');
@@ -770,7 +802,7 @@
         break;
       }
     }
-    story(st, ev, t, agentKeyFor(st, ev.agent) || 'main', before);
+    if (!old) story(st, ev, t, agentKeyFor(st, ev.agent) || 'main', before);
     return st;
   }
 
@@ -885,7 +917,7 @@
         storyAdd(st, t, 'plan', who, { text: ev.decision, version: ev.version });
         break;
       case 'interrupt':
-        if (st.meta.status === 'active') break; // a background agent's call: the turn goes on
+        if (before.goesOn) break; // Claude's turn is not the one that was cut off
       // falls through
       case 'stop':
         storyClose(st, t, 'work', 'main');
@@ -1096,7 +1128,8 @@
       } else {
         if (!cur) out.push(cur = { t: it.t, end: null, asked: null, items: [] });
         cur.items.push(it);
-        if (it.who === 'main' && it.kind !== 'compact') cur.end = null; // Claude moved again
+        // A mission is always filed as main's, even one a background agent opened.
+        if (it.who === 'main' && it.kind !== 'compact' && it.kind !== 'mission') cur.end = null; // Claude moved again
       }
     });
     return out.reverse();

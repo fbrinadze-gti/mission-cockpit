@@ -111,10 +111,17 @@
   }
 
   // Whether any session's view on el holds a comment that has not been sent.
-  function hasDraft(el) {
-    return list(el._reviews).some(function (s) {
-      return list(s.typed).some(function (t) { return t.text.trim(); }) || list(s.drafts).some(function (d) { return list(d).length; });
+  // With sid: that session's only.
+  function hasDraft(el, sid) {
+    return Object.keys(el._reviews || {}).some(function (k) {
+      var s = el._reviews[k];
+      return (sid === undefined || k === sid) && (list(s.typed).some(function (t) { return t.text.trim(); }) || list(s.drafts).some(function (d) { return list(d).length; }));
     });
+  }
+  // Another session opens: el shows nothing of this one, whose comments wait in _reviews until it is back.
+  function leave(el) {
+    if (el._review) el._review.cursor = null;
+    el._review = null; el.textContent = '';
   }
 
   // opts: { state, data, onNote(text, taskKey) }. Calling it again with the same data changes nothing,
@@ -124,7 +131,7 @@
     var data = opts.data, s = el._review;
     // each session keeps its own comments; "no data yet" forgets nothing
     var all = el._reviews || (el._reviews = Object.create(null));
-    if (!s || (data && s.sid !== undefined && s.sid !== data.sid)) {
+    if (!s || (data && s.sid !== data.sid && (s.sid !== undefined || all[data.sid]))) {
       if (s) s.cursor = null;
       s = el._review = (data && all[data.sid])
         || { open: {}, drafts: {}, typed: {}, tasks: {}, live: {}, sending: {}, editor: null, status: {} };
@@ -493,6 +500,6 @@
     return d;
   }
 
-  return { render: render, hasDraft: hasDraft, load: load, recap: recap, recapDialog: recapDialog, draw: draw, recapParts: recapParts,
+  return { render: render, leave: leave, hasDraft: hasDraft, load: load, recap: recap, recapDialog: recapDialog, draw: draw, recapParts: recapParts,
     visible: visible, segments: segments, rows: rows, counts: counts, noteText: noteText, NOTE_MAX: NOTE_MAX };
 });

@@ -67,9 +67,9 @@ The page opens by itself when the first task of a feature is filed. If a cockpit
 <details>
 <summary>More pictures</summary>
 
-<img src="docs/media/phone.png" alt="The page on a phone, with Claude waiting for an answer" width="300">
-<img src="docs/media/hangar.png" alt="All sessions, sorted into Needs you, Working and Done">
-<img src="docs/media/loops.png" alt="An agent marked as looping, on its task">
+<img src="docs/media/phone.png" alt="The session list on a phone, with three sessions that need you and an Answer button" width="300">
+<img src="docs/media/hangar.png" alt="All sessions on one clock, with a plan to review above it">
+<img src="docs/media/loops.png" alt="A stuck task in red, with what failed and a recovery prompt to copy">
 
 </details>
 

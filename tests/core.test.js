@@ -1148,7 +1148,7 @@ test('a waiting agent\'s own stop clears its waiting', () => {
   assert.equal(st.meta.status, 'active');
 });
 
-test('the recap holds only title, tasks, agents, minutes and accuracy', () => {
+test('the recap holds only title, tasks, agents, time and accuracy', () => {
   const st = run([
     { kind: 'prompt', text: 'Fix the bug in src/secret.js' }, task('1', 'Edit src/secret.js'),
     status('1', 'in_progress'),
@@ -1160,7 +1160,7 @@ test('the recap holds only title, tasks, agents, minutes and accuracy', () => {
   // Forecast 2 minutes, took 4: accuracy is the shorter over the longer.
   const ms = st.missions[0], tk = st.tasks['1:1'];
   ms.started = ms.asked = 0; ms.firstStart = 0; ms.etaAtStart = 120000; tk.created = tk.started = 0; tk.basis = 'prior'; tk.done = 240000;
-  assert.deepStrictEqual(Core.recap(st, 1), { title: 'Mission 1', tasks: 1, agents: 1, minutes: 4, accuracy: 50 });
+  assert.deepStrictEqual(Core.recap(st, 1), { title: 'Mission 1', tasks: 1, agents: 1, ms: 240000, accuracy: 50 });
   assert.equal(Core.recap(st).title, 'Mission 1', 'defaults to the current mission');
   assert.equal(Core.recap(st, 2), null);
   Core.apply(st, Object.assign({ t: 300000 }, status('1', 'in_progress')));
@@ -1211,7 +1211,7 @@ test('the recap of an earlier unfinished mission ends at its own last task event
   at(60, task('3', 'Next'));
   at(61, status('2', 'pending'));
   assert.equal(st.mission, 2);
-  assert.equal(Core.recap(st, 1).minutes, 2, 'not the hour until the next mission began');
+  assert.equal(Core.recap(st, 1).ms, 2 * 60000, 'not the hour until the next mission began');
 });
 
 // ---- one state per session (v1.14.0) ----
@@ -1592,7 +1592,7 @@ test('missionTime: from the request that began the mission to its last finished 
     M(71, task('2', 'B')), M(72, fin('2')), M(80, { kind: 'prompt', text: 'Now this' }), M(82, task('3', 'C')), M(83, fin('3')), M(200, { kind: 'stop' })]);
   const mins = m => { const x = Core.missionTime(st, m); return [x.start, x.end].map(v => (v - 1e9) / MIN); };
   assert.deepEqual([1, 2, 3].map(mins), [[60, 70], [71, 72], [80, 83]], 'no request of its own: from its first task');
-  assert.match(Core.missionReport(st, 1), /\*\*Duration\*\* 10 min /); assert.equal(Core.recap(st, 1).minutes, 10);
+  assert.match(Core.missionReport(st, 1), /\*\*Duration\*\* 10 min /); assert.equal(Core.recap(st, 1).ms, 10 * MIN);
   assert.equal(st.missions[0].started, 1e9 + 63 * MIN, 'what the team board gets is as before');
   assert.equal(Core.missionTime(run(running), 1).end, null);
 });

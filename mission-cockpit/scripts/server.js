@@ -396,7 +396,7 @@ const ALLOWED_HOSTS = cfg.allowedHosts(cfg.port, cfg.remoteHost);
 const STATIC = new Map([['core.js', 'text/javascript; charset=utf-8'], ['gantt.js', 'text/javascript; charset=utf-8'], ['page.js', 'text/javascript; charset=utf-8'], ['plan.js', 'text/javascript; charset=utf-8'],
   ['sessions.js', 'text/javascript; charset=utf-8'], ['reply.js', 'text/javascript; charset=utf-8'], ['reply.css', 'text/css; charset=utf-8'],
   ['demo.js', 'text/javascript; charset=utf-8'], ['motion.js', 'text/javascript; charset=utf-8'], ['review.js', 'text/javascript; charset=utf-8'], ['review.css', 'text/css; charset=utf-8'],
-  ['qr.js', 'text/javascript; charset=utf-8'], ['sw.js', 'text/javascript; charset=utf-8'], ['manifest.webmanifest', 'application/manifest+json'], ['icon-180.png', 'image/png']]);
+  ['share.js', 'text/javascript; charset=utf-8'], ['qr.js', 'text/javascript; charset=utf-8'], ['sw.js', 'text/javascript; charset=utf-8'], ['manifest.webmanifest', 'application/manifest+json'], ['icon-180.png', 'image/png']]);
 
 const server = http.createServer(async (req, res) => {
   // DNS rebinding guard: a hostile site whose domain now resolves to 127.0.0.1 is same-origin

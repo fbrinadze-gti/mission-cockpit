@@ -277,6 +277,17 @@ text{font-family:var(--mono)}
 #foot{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;padding:4px 24px;border-top:1px solid var(--line);color:var(--dim);font-size:13px}
 #foot a:not(.btn){display:inline-block;padding:12px 2px;color:var(--cyan);text-decoration:none} #foot a:hover{color:var(--hi)}
 
+/* the finish moment and the picture to share (share.js) */
+.share-moment{position:fixed;right:14px;bottom:76px;z-index:60;width:min(460px,calc(100vw - 28px));padding:12px;background:var(--panel);border:1px solid var(--line2);border-radius:18px;box-shadow:0 12px 40px var(--shadow)}
+dialog.share{width:min(760px,calc(100vw - 24px));padding:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line2);border-radius:18px}
+dialog.share::backdrop{background:var(--shadow)}
+.share-pic svg{display:block;width:100%;height:auto;border-radius:10px} .share-pic text{font-family:inherit} /* as in the saved image */
+.share label{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px;cursor:pointer} .share label [type=checkbox]{width:20px;height:20px}
+.share label [type=text]{flex:1;min-width:0;min-height:44px;padding:8px 10px;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line2);border-radius:6px}
+.share-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn.share-go{background:var(--cyan);border-color:var(--cyan);color:var(--onaccent);font-weight:600}
+.share-said{margin:8px 0 0;min-height:1.5em;color:var(--dim)}
+
 /* launch board (1.3.0): boot checklist and mission liftoff */
 #launch{font:12px/1.45 var(--mono);position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .5s cubic-bezier(.7,0,.3,1)}
 #launch.away{transform:translateY(-100%)}
@@ -351,7 +362,7 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
   <button class="btn" id="theme-btn" title="Light / dark theme" aria-label="Switch to light theme"></button>
   <button class="btn" id="notify-btn" aria-label="Turn desktop notifications on" hidden></button>
   <button class="btn" id="menu-btn" aria-expanded="false" aria-controls="picker-cell menu-tools">Menu</button>
-  <div id="picker-cell"><a class="btn" id="hangar-btn" href="/">All sessions</a><button class="btn" id="replay-btn" title="Play this session back from the start">Replay</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">Copy summary</button><button class="btn" id="recap-btn" title="Save a picture of this mission's numbers" hidden>Save recap</button></div>
+  <div id="picker-cell"><a class="btn" id="hangar-btn" href="/">All sessions</a><button class="btn" id="replay-btn" title="Play this session back from the start">Replay</button><button class="btn" id="copy-btn" title="Copy this mission as Markdown for a pull request">Copy summary</button><button class="btn" id="recap-btn" title="Save a picture of this mission's numbers" hidden>Save recap</button><button class="btn" id="share-btn" title="A picture of this finished mission to share" hidden>Share</button></div>
   <div id="menu-tools"></div>
 </header>
 <aside id="sessions" aria-label="Sessions" hidden><div id="session-list"></div><button class="btn" id="keys-btn">Keyboard</button></aside>
@@ -412,6 +423,7 @@ body.powerup #stick{animation-delay:.08s} body.powerup main{animation-delay:.16s
 <script src="reply.js"></script>
 <script src="sessions.js"></script>
 <script src="demo.js"></script>
+<script src="share.js"></script>
 <script src="page.js"></script>
 </body>
 </html>

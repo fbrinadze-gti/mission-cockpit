@@ -78,6 +78,7 @@ function renderTop() {
   }
   else { w.style.display = 'none'; put($('waiting-text'), ''); }
   $('recap-btn').hidden = !curMission() || Core.missionState(st, curMission()) !== 'done';
+  $('share-btn').hidden = $('recap-btn').hidden || Core.missionState(shareFrom(), curMission()) !== 'done';
   setFavicon(Core.iconState(st));
   renderNotify();
   document.title = (st.waiting ? '⚠ Waiting · ' : '') + 'Mission Cockpit';
@@ -394,9 +395,9 @@ function renderRows(m, t) {
   keys.forEach(function (k) {
     var el = (rowEls[k] || (rowEls[k] = newRow(k))).el;
     if (el === at) { at = el.nextSibling; return; }
-    var sc = el.contains(slotEl) && slotEl.querySelector('.rp-card:not([hidden]) .rp-scroll'), top = sc ? sc.scrollTop : 0;
+    var scroll = keepScroll();
     box.insertBefore(el, at);
-    if (top) sc.scrollTop = top; // moving an element resets its scroll
+    scroll();
   });
   if (rowEls.fold) {
     drawRow('fold', 'none', inFold.length + ' done', inFold.map(function (k) { return '#' + st.tasks[k].id; }).join(', '), !!userOpen.fold, function () { return ''; });
@@ -441,14 +442,20 @@ if (typeof ResizeObserver !== 'undefined') new ResizeObserver(function () { dirt
 // One element, outside everything drawn from a string. replySlot(key) puts it under that task's row and returns
 // it; null, or a task with no row on screen (another mission, AGENTS, ALL SESSIONS), puts it under the header.
 var slotKey = null, slotEl = $('reply-slot'), slotHome = $('slot-home');
+// Moving an element resets its scroll: call this before, and what it returns after.
+function keepScroll() {
+  var sc = slotEl.querySelector('.rp-card:not([hidden]) .rp-scroll'), top = sc ? sc.scrollTop : 0;
+  return function () { if (top) sc.scrollTop = top; };
+}
 function replySlot(key) { slotKey = key; placeSlot(); return slotEl; }
 function placeSlot() {
   var row = slotKey != null && view === 'tasks' && feedView !== 'changes' && !hangarMode && rowEls[slotKey], to = row ? row.el : slotHome;
   if (slotEl.parentNode === to) return;
   // Moving an element takes the focus out of it: put it back, with the cursor where it was.
-  var a = document.activeElement, had = a && slotEl.contains(a), from = null, upto = null;
+  var a = document.activeElement, had = a && slotEl.contains(a), from = null, upto = null, scroll = keepScroll();
   if (had) try { from = a.selectionStart; upto = a.selectionEnd; } catch (e) {} // not every input has a cursor
   to.insertBefore(slotEl, row ? row.body : null); // above the task's story, so a question is on the first screen
+  scroll();
   if (!had) return;
   a.focus({ preventScroll: true });
   if (from != null && a.setSelectionRange) a.setSelectionRange(from, upto);
@@ -497,6 +504,11 @@ $('changes-go').addEventListener('click', function () {
 // Something for Claude that has not been sent: this page then never leaves by itself.
 // all: also what waits in the sessions this page showed before.
 function unsent(all) { return CockpitReply.hasDraft(all) || CockpitReview.hasDraft($('changes'), all ? undefined : shownSid()); }
+
+// The Changes button says when this session has comments that were not sent.
+function markChanges() {
+  put(document.querySelector('[data-feed="changes"]'), 'Changes' + (CockpitReview.hasDraft($('changes'), shownSid()) ? '<span aria-hidden="true"> •</span><span class="sr">, unsent comments</span>' : ''));
+}
 
 function hasTask() { return st.order.some(function (k) { return !st.tasks[k].deleted; }); }
 // Where "Show me" leads on the turns: the newest turn's last line about waiting.
@@ -812,7 +824,8 @@ var wasPaired = null, wasAsked = null;
 setInterval(function () {
   drawList();
   if (hangarMode) return;
-  renderClock();
+  markChanges();
+  renderClock(); clearForYou();
   // Pairing and cards change with no event of the session's own.
   var p = CockpitReply.paired(), ask = CockpitReply.showing(), el = ask && ask.el;
   if (p !== wasPaired || el !== wasAsked) { if (p && !wasPaired && feedView === 'changes') loadChanges(); wasPaired = p; wasAsked = el; dirty = true; }
@@ -822,7 +835,28 @@ window.addEventListener('resize', function () { dirty = true; });
 // Live events only: the init replay applies history with Core.apply directly, so past
 // missions don't each fire a liftoff when the page loads.
 // Notify here too: requestAnimationFrame stops in a background tab, but stream events still arrive (#60).
-function feed(ev) { var m = st.mission; Core.apply(st, ev); dirty = true; notifyNew(); if (st.mission > m) Launch.liftoff(st.mission); }
+function feed(ev) { var m = st.mission, was = statuses(); Core.apply(st, ev); dirty = true; notifyNew(); if (st.mission > m) { Launch.liftoff(st.mission); CockpitShare.dismiss(); } finishedNow(was); clearForYou(); }
+function statuses() { var s = {}; st.order.forEach(function (k) { s[k] = st.tasks[k].status; }); return s; }
+// The last task of a mission just finished: it draws itself once (share.js), unless something here needs you. A replay
+// shows its picture only when asked. was: each task's status before the event.
+var drawn = {}; // session id and mission number
+function finishedNow(was) {
+  if (demo === 'replay') return;
+  var k = st.order.filter(function (k) { return st.tasks[k].status === 'completed' && was[k] !== 'completed'; })[0], m = k && st.tasks[k].mission, id = sessionId + ':' + m;
+  if (!k || drawn[id] || Core.missionState(st, m) !== 'done') return;
+  drawn[id] = 1;
+  if (needsYou()) return;
+  CockpitShare.finish(CockpitShare.model(st, m), st.missions[m - 1].label, $('share-btn'));
+  setTimeout(function () { $('live').textContent = 'The mission is finished. You can share a picture of it.'; }, 1000); // after the task's own line
+}
+// The finish card never lies over a question or something being typed.
+function needsYou() { return !!(st.waiting || CockpitReply.showing() || unsent()); }
+function clearForYou() { if (needsYou()) CockpitShare.dismiss(); }
+function shareFrom() { return demo === 'replay' ? truth : st; } // a replay squeezes the time
+$('share-btn').addEventListener('click', function () {
+  var from = shareFrom(), m = curMission(), pic = CockpitShare.model(from, m);
+  if (pic) CockpitShare.open(pic, from.missions[m - 1].label, this);
+});
 
 /* ---------- launch board (1.3.0) ---------- */
 var Launch = (function () {
@@ -894,7 +928,7 @@ function visit(url) {
 }
 // Leaving was agreed to: this holds for what was typed by then.
 ['input', 'change'].forEach(function (type) { document.addEventListener(type, function () { leaving = false; }); });
-window.addEventListener('beforeunload', function (e) { if (holds()) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', function (e) { if (demo !== true && unsent(true)) { e.preventDefault(); e.returnValue = ''; } }); // a kept answer would go with the tab
 document.addEventListener('click', function (e) {
   var a = e.target.closest && e.target.closest('a'), to = a && a.getAttribute('href') || '';
   if (!/^\/(s\/|$)/.test(to) || demo === true || !key || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
@@ -974,21 +1008,28 @@ function openSession(id, popped) {
   if (hangarMode) hangar(); else connectSession(id);
   CockpitReply.moved();
   drawList(); renderNotice();
+  if (visits > 1) $('live').textContent = 'Opened ' + (hangarMode ? 'all sessions' : nameOf(id));
+}
+function nameOf(id) {
+  var s = (hangarList || []).filter(function (x) { return x.id === id; })[0];
+  return Core.visible(s && s.label || 'a session');
 }
 // Everything that belongs to one session. Text that was not sent stays with reply.js and review.js, by session.
 function forgetSession() {
+  CockpitShare.clear();
   demoTimers.forEach(clearTimeout); demoTimers = []; demoUntil = 0; demoSaid = '';
   demo = false; truth = null; recorded = []; $('demo').style.display = 'none';
   st = Core.createState(coreOpts); sel = null; lastSch = null; shownStatus = ''; wasAsked = null;
   hover = null; lit = false; unpin();
-  slotKey = null; if (slotEl.parentNode !== slotHome) slotHome.appendChild(slotEl);
+  slotKey = null; placeSlot();
   Object.keys(rowEls).forEach(function (k) { rowEls[k].el.remove(); });
+  $('turns').hidden = true; $('turns-note').textContent = ''; $('turns-list').textContent = ''; // the note itself stays with reply.js
   rowEls = {}; userOpen = {}; saidWords = null; $('live').textContent = '';
   order = { m: 0, keys: [], folded: {} }; homed = null; atRows = false;
   changesData = null; changesBusy = false; CockpitReview.leave($('changes'));
-  feedView = lastFeed; showFeed(); logSig = '';
+  feedView = lastFeed; showFeed(); logSig = ''; markChanges();
   $('eta-lbl').textContent = 'Expected finish'; put($('eta'), '—'); $('eta').title = '';
-  alertsSeen = {}; hiddenAt = null; hideSince();
+  hiddenAt = null; hideSince(); // seedAlerts starts alertsSeen afresh when the session's events arrive
   offer = null; leaveTo = leaveFrom = null;
   var em = $('gantt-wrap').querySelector('.empty'), lift = $('liftoff');
   if (em) em.remove();
@@ -1156,6 +1197,7 @@ function hangar() {
 var demoTimers = [];
 function play(script, then) {
   demoTimers.forEach(clearTimeout); demoTimers = [];
+  CockpitShare.clear(); drawn = {};
   CockpitReply.demo(null); // a scripted or recorded session asks the server for nothing
   // Demo and REPLAY compress time, so a 60 s pause would never show as idle (#14).
   st = Core.createState(Object.assign({}, coreOpts, { idleMs: demo === 'replay' ? REPLAY_GAP_MS : 3000 })); sel = null; logSig = ''; dirty = true;
@@ -1206,8 +1248,10 @@ function demoAsk(card, text, then) {
   function end(reply) {
     if (over) return; over = true;
     demoUntil = 0;
-    feed({ kind: 'tool', name: card.tool, summary: '', t: now() }); // what Claude Code reports once it is answered
-    then(reply && reply.kind !== 'released' ? reply : null);
+    var said = reply && reply.kind !== 'released' ? reply : null;
+    // What Claude Code reports once it is answered. Nobody answered on a timeout, and a plan sent back counts by its own event.
+    feed({ kind: 'tool', name: card.tool, summary: '', unanswered: !said || said.kind === 'sendback', t: now() });
+    then(said);
   }
   function wait() {
     demoTimers.push(setTimeout(function () {

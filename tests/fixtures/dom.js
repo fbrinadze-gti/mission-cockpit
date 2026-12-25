@@ -98,6 +98,7 @@ class El {
   click() { this.emit('click'); }
   focus() { this.doc.activeElement = this; }
   select() {} scrollIntoView() {} setSelectionRange() {}
+  showModal() { this.attrs.open = ''; } close() { delete this.attrs.open; }
   // Every block stacks: an element is as tall as its children, a line of text 20 px. Enough to see a chart move.
   get offsetHeight() {
     if (this.hidden) return 0;
@@ -152,11 +153,22 @@ function openPage({ api = null, phone = false, search = '', events = [], path: p
     init(extra) { this.emit('init', Object.assign({ events, opts: {} }, extra)); }
     close() { this.readyState = 2; }
   }
+  // A browser's history: entries of {url, state}; go() moves at once, where a browser takes a moment.
+  const at = { pathname, search, hash: '' }, entries = [{ url: pathname + search, state: null }];
+  let entry = 0;
+  const address = url => { const m = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(url); Object.assign(ctx.location, { pathname: m[1], search: m[2] || '', hash: m[3] || '' }); };
+  const history = {
+    get state() { return entries[entry].state; }, get length() { return entries.length; },
+    replaceState(state, _, url) { entries[entry] = { url, state }; address(url); },
+    pushState(state, _, url) { entries.splice(++entry, Infinity, { url, state }); address(url); },
+    go(by) { if (!by || !entries[entry + by]) return; entry += by; address(entries[entry].url); (winOn.popstate || []).forEach(fn => fn({ state: entries[entry].state })); },
+    back() { this.go(-1); }, forward() { this.go(1); }
+  };
   const answers = { '/api/health': { app: 'mission-cockpit' }, '/api/sessions': [] };
   const ctx = {
     document: doc,
-    location: { protocol, hostname, pathname, search, hash: '' },
-    localStorage: storage, sessionStorage: storage, history: { replaceState() {} }, navigator: {},
+    location: { protocol, hostname, ...at },
+    localStorage: storage, sessionStorage: storage, history, navigator: {},
     matchMedia: q => ({ matches: /reduced-motion/.test(q) || (phone && /max-width:720px/.test(q)), addEventListener() {} }),
     fetch: (url, o = {}) => {
       if (!health) return failed;

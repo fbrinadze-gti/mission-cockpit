@@ -167,10 +167,12 @@
   function each(map, fn) { Object.keys(map).forEach(function (k) { fn(map[k]); }); }
   function ordered() {
     var cards = [], states = {};
-    each(views, function (v) { cards.push(v.card); states[v.card.sid] = stateFor(v.card.sid); });
+    each(views, function (v) { if (!here(v)) return; cards.push(v.card); states[v.card.sid] = stateFor(v.card.sid); });
     return rank(cards, states).map(function (c) { return c.id; });
   }
   function askKey(c) { return JSON.stringify([c.sid, c.agent, c.tool, c.questions, c.plan]); }
+  // Whether a card belongs on the page now: its session is open, or all are. Others wait, with what was typed in them.
+  function here(v) { var sid = O.sid(); return v.demo ? demoOn : !demoOn && (sid == null || v.card.sid === sid); }
   function drop(v) { v.root.remove(); delete views[v.card.id]; }
   // Over: sent, or nobody can answer it any more. It stays, without its actions, until the user moves on.
   // v.done: nothing typed in it is left to lose.
@@ -191,13 +193,13 @@
   // Bring the page in line with what the server last said. Cheap when nothing changed: it runs every second.
   function sync() {
     var sid = O.sid(), open = Object.create(null);
-    if (paired) live.cards.forEach(function (c) {
+    if (paired) live.cards.forEach(function (c) { if (!settled[c.id]) open[c.id] = 1; });
+    if (paired && !demoOn) live.cards.forEach(function (c) {
       if ((sid && c.sid !== sid) || settled[c.id]) return;
-      open[c.id] = 1;
       if (views[c.id]) return;
       // After a server restart the same question comes back under a new id: carry the draft over.
       var old = null;
-      each(views, function (v) { if (v.closed && !v.done && askKey(v.card) === askKey(c)) old = v; });
+      each(views, function (v) { if ((v.closed || !open[v.card.id]) && !v.busy && !v.done && askKey(v.card) === askKey(c)) old = v; });
       if (!old) { views[c.id] = card(c); return; }
       delete views[old.card.id];
       if (cur === old.card.id) cur = c.id;
@@ -205,7 +207,7 @@
       setClosed(old, '');
     });
     if (paired !== null) each(views, function (v) {
-      if (v.demo || v.closed || v.busy || open[v.card.id]) return;
+      if (v.demo || v.closed || v.busy || open[v.card.id] || !here(v)) return;
       if (!paired) { if (!v.dirty() && !focusIn(v.root)) drop(v); } // a kept one waits, with its text, for a new key
       else if (v.card.id === cur || v.dirty()) setClosed(v, v.tried ? MAYBE : GONE);
       else drop(v);
@@ -216,6 +218,7 @@
 
   function show() {
     var v = views[cur];
+    if (v && !here(v)) v = null;
     // Over, left alone and nothing waiting: clear it. With another card waiting it stays, or that one would take its place unasked.
     if (v && v.closed && !keeps(v) && !focusIn(v.root) && !waitingAfter(v) && now() > v.closedAt + SAY_MS) { drop(v); v = null; }
     each(views, function (x) { if (x !== v && x.closed && !keeps(x)) drop(x); });
@@ -223,6 +226,7 @@
     // Otherwise the shown card changes only when the user moves on, whatever arrives.
     if (!v) { cur = ids[0] || null; v = views[cur]; if (v) arm(); }
     each(views, function (x) {
+      if (!here(x)) return x.root.remove();
       if (!x.root.parentNode) holder.appendChild(x.root);
       setHidden(x.root, x !== v);
     });
@@ -264,6 +268,16 @@
     var project = st.project || m.project || String(m.cwd || '').split(/[\\/]/).filter(Boolean).pop(), label = st.label || mission && mission.label || m.label;
     return [project, label && Core.trunc(label, 80)].filter(Boolean).join(', ') + ' (' + sid.slice(0, 8) + ')';
   }
+  // page.js has opened another session, or all of them. What was typed and not sent waits for its own session to be back.
+  function moved() {
+    demoOn = false; cur = null; asking = null; waitingN = 0; lostNote = false; sayUntil = 0; status.textContent = '';
+    each(views, function (v) {
+      if (v.demo || (!here(v) && !v.busy && !keeps(v))) return drop(v);
+      v.placed = false; v.place = null;
+    });
+    arm(); sync();
+    each(views, function (v) { if (v.fail && here(v)) sayFailed(v.fail); });
+  }
   function goTo(id) { cur = id; arm(); show(); }
   function step(by) {
     var ids = ordered();
@@ -275,28 +289,30 @@
     if (v.busy || v.closed) return;
     if (v.demo) { drop(v); say(done); status.focus(); show(); v.demo(reply); return; }
     function busy(on) { v.busy = on; v.root.setAttribute('aria-busy', String(on)); }
-    busy(true); say('Sending');
+    function failed(text) { v.fail = text; if (here(v)) sayFailed(text); } // else said when its session is back
+    busy(true); v.fail = ''; say('Sending');
     sendCall('/api/reply', { id: v.card.id, reply: reply }).then(function (r) {
       if (r.status === 200) {
         settled[v.card.id] = 1;
         v.done = reply.kind !== 'released';
-        if (keeps(v) || waitingAfter(v)) setClosed(v, done); // never another card's live buttons in its place
+        if (!here(v)) { if (!keeps(v)) drop(v); }
+        else if (keeps(v) || waitingAfter(v)) setClosed(v, done); // never another card's live buttons in its place
         else { var had = focusIn(v.root); drop(v); say(done); if (had) status.focus(); }
       } else if (r.status === 410) {
         settled[v.card.id] = 1;
-        setClosed(v, v.tried ? MAYBE : GONE);
+        if (here(v)) setClosed(v, v.tried ? MAYBE : GONE);
       } else if (r.status === 403) {
         unpair();
-        sayFailed('Not sent. Turn on answering again, then send. Your answer is still here.');
-      } else if (r.status === 400) sayFailed('Claude Code can\'t take this answer. Answer it in the terminal.');
-      else { v.tried = true; sayFailed('Not sent: the cockpit didn\'t answer. Your answer is still here. Try again.'); }
+        failed('Not sent. Turn on answering again, then send. Your answer is still here.');
+      } else if (r.status === 400) failed('Claude Code can\'t take this answer. Answer it in the terminal.');
+      else { v.tried = true; failed('Not sent: the cockpit didn\'t answer. Your answer is still here. Try again.'); }
       sync(); // still busy, so a card that failed to send is kept
       busy(false);
       if (r.status === 200) refresh();
     });
   }
   function card(c, demo) {
-    var v = { card: c, demo: demo || null, busy: false, closed: false, tried: false, done: false, closedAt: 0, placed: false, place: null, inputs: [], dirty: null, scroll: null };
+    var v = { card: c, demo: demo || null, busy: false, closed: false, tried: false, fail: '', done: false, closedAt: 0, placed: false, place: null, inputs: [], dirty: null, scroll: null };
     v.badge = h('p', 'rp-badge'); v.badge.hidden = true; v.badge.tabIndex = -1;
     v.dismiss = button('Dismiss', '', function () { drop(v); show(); });
     v.next = button('Next question', 'rp-main', function () { var id = waitingAfter(v); if (!keeps(v)) drop(v); goTo(id); });
@@ -311,6 +327,11 @@
   }
   function inTerminal(v) {
     return button('Answer in the terminal', '', function () { submit(v, { kind: 'released' }, 'Answer this in the terminal'); });
+  }
+
+  // Sets the session aside in the list; the card stays, and Claude hears nothing.
+  function later(v) {
+    return O.later && !v.demo ? button('Later', '', function () { O.later(v.card); say('Set aside until Claude asks something new'); }) : null;
   }
 
   function questionCard(v) {
@@ -357,7 +378,7 @@
         q.multiSelect ? h('p', 'rp-hint', 'Pick one or more.') : null, opts, f.label, f.input]));
     });
     v.dirty = function () { return sel.some(function (s) { return s.options.length || s.other || s.text; }); };
-    [send, inTerminal(v), hint].forEach(function (x) { v.actions.appendChild(x); });
+    [send, inTerminal(v), later(v), hint].forEach(function (x) { if (x) v.actions.appendChild(x); });
     changed();
   }
 
@@ -429,7 +450,7 @@
     v.root.className += ' rp-plancard';
     v.root.setAttribute('aria-label', 'Plan to review');
     [h('div', 'rp-planhead', [title, toggle]), v.badge, v.scroll].forEach(function (x) { v.root.appendChild(x); });
-    [warn, approve, back, add, inTerminal(v), hint].forEach(function (x) { v.actions.appendChild(x); });
+    [warn, approve, back, add, inTerminal(v), later(v), hint].forEach(function (x) { if (x) v.actions.appendChild(x); });
     changed();
 
     // The card names its saved version; without that the newest one is this plan. Both
@@ -578,7 +599,7 @@
   // The same element comes back every time, so a draft survives a rebuilt row.
   function noteButton(taskKey) {
     var st = O && O.state(), sid = O && O.sid(), id = sid + '|' + taskKey, v = noteViews[id];
-    if (v && (v.busy || v.input.value.trim())) return v.root;
+    if (v && unsentNote(v)) return v.root;
     if (!paired || demoOn || !sid || !st || st.meta.status === 'ended') return null;
     var tk = taskKey == null ? null : st.tasks[taskKey];
     if (taskKey != null && !tk) return null;
@@ -612,7 +633,7 @@
         v.busy = false;
         if (r.status === 200) {
           v.unsure = null;
-          changed(); say('Note queued for Claude', true);
+          changed(); if (sid === O.sid()) say('Note queued for Claude', true);
           return refresh();
         }
         if (r.status === 0 && !v.unsure) v.unsure = v.trying;
@@ -623,7 +644,7 @@
           : r.status ? 'Not sent: ' + (r.body && r.body.error || 'the cockpit refused it') + '. Your note is still here.'
           : 'The cockpit didn\'t answer, so your note may have gone through. Send checks that before it tries again.';
         if (r.status === 403) { unpair(); lostNote = true; show(); } // offers pairing with no question open
-        setText(hint, why); sayFailed(why, true);
+        setText(hint, why); if (sid === O.sid()) sayFailed(why, true);
       });
     });
     f.input.addEventListener('input', changed);
@@ -656,7 +677,7 @@
     v.sig = sig; v.off = off; v.list.textContent = '';
     mine.forEach(function (n) {
       v.list.appendChild(h('li', '', [h('b', 'rp-' + n.state, NOTE_WORD[n.state]), off && n.state === 'queued' ? h('div', '', [h('span', '', n.text), h('p', 'rp-hint', NO_NOTES)]) : h('span', '', n.text)]));
-      if (n.state === 'picked' && before.some(function (o) { return o.id === n.id && o.state !== 'picked'; })) say('Claude picked up your note', true);
+      if (n.state === 'picked' && v.sid === O.sid() && before.some(function (o) { return o.id === n.id && o.state !== 'picked'; })) say('Claude picked up your note', true);
     });
   }
 
@@ -684,11 +705,21 @@
     sync();
   }
   // Would leaving this page lose something the user picked or typed? page.js asks before it navigates by itself.
-  function hasDraft() {
+  // all: also what waits in sessions that are not open now.
+  function hasDraft(all) {
     var any = false;
-    each(views, function (v) { any = any || keeps(v); });
-    each(noteViews, function (v) { any = any || v.busy || !!v.input.value.trim(); });
+    each(views, function (v) { any = any || (all || here(v)) && keeps(v); });
+    each(noteViews, function (v) { any = any || (all || v.sid === O.sid()) && unsentNote(v); });
     return any;
+  }
+  function unsentNote(v) { return v.busy || !!v.input.value.trim(); }
+  // Whether a task's note (null: the session's) has something in it that was not sent.
+  function noteDraft(taskKey) { var v = noteViews[O.sid() + '|' + taskKey]; return !!v && unsentNote(v); }
+  // The words of the questions that are open, by session, for the session list. Only a paired page has them.
+  function questions() {
+    var out = Object.create(null);
+    if (paired) live.cards.forEach(function (c) { var q = c.questions && c.questions[0]; if (q && !settled[c.id] && !out[c.sid]) out[c.sid] = q.question; });
+    return out;
   }
   // The card on screen that can still be answered: who asks, with what, and its element. null when there is none.
   function showing() {
@@ -699,12 +730,12 @@
   // From then on this page neither asks the server for cards nor offers pairing. A plan card may carry `versions`.
   function demo(c, onAnswer) {
     demoOn = true; pair = null;
-    each(views, drop);
+    each(views, function (v) { if (v.demo || !keeps(v)) drop(v); }); // what is not sent waits for the live page
     if (c) views[c.id] = card(c, onAnswer || function () {});
     show();
   }
 
-  return { init: init, refresh: refresh, noteButton: noteButton, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing,
+  return { init: init, refresh: refresh, moved: moved, noteButton: noteButton, noteDraft: noteDraft, questions: questions, hasDraft: hasDraft, demo: demo, note: note, getChanges: getChanges, turnOn: turnOn, showing: showing,
     paired: function () { return paired; }, // true, false, or null until the server has said
     heldUp: heldUp, taskOf: taskOf, rank: rank, asks: asks, toPicks: toPicks, problem: problem,
     joinComments: joinComments, quoteOf: quoteOf, original: original, hunks: hunks, commands: commands, countdown: countdown };

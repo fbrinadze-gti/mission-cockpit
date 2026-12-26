@@ -925,14 +925,14 @@ test('the width is there on the next visit; one that makes no sense is 320 px, a
 });
 test('a saved width that no longer fits: the edge says and moves from the width it has', async () => {
   const p = await open({ saved: { 'cockpit-list-width': '480' } });
-  p.win.innerWidth = 1100; p.emitWin('resize'); assert.equal(edge(p).getAttribute('aria-valuenow'), '400');
+  p.doc.documentElement.clientWidth = 1100; p.emitWin('resize'); assert.equal(edge(p).getAttribute('aria-valuenow'), '400');
   nudge(p, 'ArrowLeft'); assert.equal(wide(p), '380px');
 });
 test('an answer half typed keeps its text and the focus while the list is resized', async () => {
   const p = await open({ cards: [Q('a')] }), box = answerBox(p); let held = false;
   type(box, 'Half an'); box.focus();
   edge(p).emit('mousedown', { preventDefault() { held = true; } }); pull(p, 320, 100); assert.ok(held, 'a press on the edge takes no focus');
-  assert.equal(answerBox(p).value, 'Half an'); assert.equal(p.doc.activeElement, answerBox(p));
+  assert.equal(answerBox(p).value, 'Half an'); assert.ok(p.doc.activeElement === answerBox(p));
   p.doc.on.keydown.forEach(f => f({ key: 'b', target: box, preventDefault() {} })); assert.ok(narrowed(p), 'B in a text field is a letter');
 });
 test('below 1050 px B does nothing', async () => { const p = await open({ phone: true, path: '/' }); press(p, 'b'); assert.ok(!narrowed(p)); });
@@ -968,10 +968,30 @@ test('icons: a search is cleared, so no session is hidden; / and Find bring the 
   const p = await open(), find = p.$('session-list').querySelector('input');
   find.value = 'Session b'; find.emit('input'); assert.deepEqual(shown(p), ['b']);
   press(p, 'b'); assert.equal(find.value, ''); assert.equal(shown(p).length, 4);
-  press(p, '/'); assert.ok(!narrowed(p)); assert.equal(p.doc.activeElement, find);
-  press(p, 'b'); p.$('session-list').querySelector('.ses-look').click(); assert.ok(!narrowed(p)); assert.equal(p.doc.activeElement, find);
+  press(p, '/'); assert.ok(!narrowed(p)); assert.ok(p.doc.activeElement === find);
+  press(p, 'b'); p.$('session-list').querySelector('.ses-look').click(); assert.ok(!narrowed(p)); assert.ok(p.doc.activeElement === find);
 });
 test('icons: below 1050 px a saved strip changes nothing', async () => {
   const p = await strip({ phone: true, path: '/' }); over(p, 'a'); assert.equal(card(p), null);
   assert.equal(link(p, 'a').getAttribute('title'), 'Session a, acme, main');
+});
+
+test('icons: a session that moves up after a click shows no card by itself; one the keyboard is on keeps its card', async () => {
+  const two = (c, e) => [S('c', 'working', { last: T - c }), S('e', 'working', { last: T - e })];
+  const p = await strip({ path: '/', list: two(9000, 1000) }), a = link(p, 'c');
+  a.focus = function () { p.doc.activeElement = this; this.emit('focusin'); }; // as in a browser
+  a.focus(); a.click(); p.$('session-list').emit('pointerleave'); assert.deepEqual(shown(p), ['e', 'c']);
+  again(p, two(500, 1000)); assert.deepEqual(shown(p), ['c', 'e']); assert.ok(p.doc.activeElement === a); assert.equal(card(p), null);
+  a.focus(); assert.ok(card(p)); again(p, two(400, 300)); assert.ok(card(p).includes('Session c'));
+});
+test('icons: a card pinned on the timeline stays when the pointer passes over the strip', async () => {
+  const p = await strip({ ev: { a: events('a') } }), row = p.$('gantt').querySelector('.row');
+  row.emit('click'); assert.ok(p.$('tip').classList.contains('pinned')); const was = card(p);
+  over(p, 'a'); assert.equal(card(p), was); p.$('session-list').emit('pointerleave'); assert.equal(card(p), was); assert.ok(p.$('tip').classList.contains('pinned'));
+});
+test('icons: going to icons from the search field or a Later button keeps a place for the focus; Find has its name from the start', async () => {
+  let p = await open(); const look = q => q.$('session-list').querySelector('.ses-look');
+  p.$('session-list').querySelector('input').focus(); edge(p).emit('dblclick'); assert.ok(p.doc.activeElement === look(p));
+  p = await open(); p.$('session-list').querySelector('[data-later="b"]').focus(); press(p, 'b'); assert.ok(p.doc.activeElement === link(p, 'b'));
+  p = await strip(); assert.equal(look(p).title, 'Find a session');
 });

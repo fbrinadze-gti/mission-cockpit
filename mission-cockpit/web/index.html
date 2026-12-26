@@ -70,7 +70,7 @@ h1,h2,h3,p{margin:0}
 #page{position:relative;min-width:0;min-height:100vh;display:flex;flex-direction:column;padding:0 max(var(--side),calc((100% - 1180px)/2));background:var(--bg);overflow-x:clip}
 #sessions{display:flex;flex-direction:column;background:var(--bg)}
 @media (min-width:1050px){
-  body{--w:min(var(--list-w,320px),calc(100vw - 700px))} .narrow-list{--w:64px} /* sessions.js sets both */
+  body{--w:min(var(--list-w,320px),calc(100% - 700px))} .narrow-list{--w:64px} /* sessions.js sets both */
   .listed #desk{display:grid;grid-template-columns:var(--w) minmax(0,1fr)}
   .listed #list-edge{display:block;position:fixed;z-index:21;top:0;bottom:0;left:calc(var(--w) - 3px);width:11px;cursor:col-resize;touch-action:none}
   #list-edge:before{content:"";position:absolute;top:0;bottom:0;left:1px;width:2px;background:var(--act);opacity:0;transition:opacity .15s}

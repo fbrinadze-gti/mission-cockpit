@@ -178,10 +178,10 @@ $('missions').addEventListener('change', function (e) { sel = +e.target.value ||
 var lastSch = null;
 
 // Only the kinds the current view shows (D10).
-var LEGEND = [['done', 'background:var(--good)', 'done'], ['work', 'background:var(--work)', 'working'], ['inflight', 'background:var(--work)', 'working'],
+var LEGEND = [['done', 'background:var(--good)', 'done'], ['work', 'background:var(--work)', 'working'], 
   ['needs', 'background:var(--need)', 'needs you'], ['stuck', 'background:var(--stuck)', 'stuck'], ['forecast', 'background:var(--quiet);opacity:.4', 'forecast'],
   ['ghost', 'background:transparent;border:1px dashed var(--dim)', 'planned'],
-  ['busy', 'background:var(--ink)', 'busy'], ['idle', 'background:repeating-linear-gradient(45deg,var(--line2) 0 2px,transparent 2px 4px)', 'idle'],
+  ['ahead', 'background:var(--work);opacity:.4', 'forecast'], ['life', 'background:var(--line2)', 'between tasks'], ['busy', 'background:var(--ink);opacity:.55;height:3px;margin-bottom:3px', 'making tool calls'],
   ['err', 'background:var(--dim);width:9px;clip-path:polygon(0 0,100% 0,50% 100%)', 'failure'], ['loop', 'background:var(--stuck);width:9px;border-radius:50%', 'looping'],
   ['compact', 'background:var(--violet);width:9px;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)', 'compacted']];
 function renderLegend(kinds) {
@@ -233,7 +233,7 @@ function laneTip(key, full) {
     ['TOOL CALLS', String(key === 'main' ? Core.summary(st, m).tools - st.agentOrder.reduce(function (n, k) { return n + st.agents[k].tools; }, 0) : a.tools)],
     ['LAST TOOL', (key === 'main' ? st.mainLast : a.lastTool) || '—'], ['TOKENS', u ? compact(u.tokens) : '—'], ['COST', u && u.cost != null ? money(u.cost) : '—'],
     ['MARKS', marks.length ? marks.map(function (mk) { return mk.kind; }).join(', ') : 'none']];
-  return '<div class="t1">' + esc(whoName(key)) + '</div><div class="t2">' + esc(key === 'main' ? 'Orchestrator' : a.desc) + '</div>' +
+  return '<div class="t1">' + esc(Gantt.agentName(st, key)) + '</div><div class="t2">' + esc(key === 'main' ? 'Orchestrator' : a.desc) + '</div>' +
     '<table>' + rows.map(function (r) { return '<tr><td>' + r[0].charAt(0) + r[0].slice(1).toLowerCase() + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
     (full ? '' : '<div style="color:var(--dim);margin-top:6px">click to pin</div>');
 }
@@ -241,14 +241,32 @@ function tipFor(key, full) {
   if (key && key.indexOf('lane:') === 0) return laneTip(key.slice(5), full) || null;
   return key && st.tasks[key] ? taskTip(st.tasks[key], full) : null;
 }
+// Once the work is over its charts end there: a mission opened the next day keeps its bars.
+function endOf(m, t) {
+  var done = Core.missionState(st, m) === 'done', over = done || st.meta.status === 'ended';
+  return { over: over, t: done ? Core.missionTasks(st, m).reduce(function (a, tk) { return Math.max(a, tk.done); }, 0) : over ? st.meta.last : t };
+}
+// A lane's [word, colour, class]. A sub-agent's loop is its own, and so is a wait.
+function laneTone(m) {
+  var waits = Core.openWaits(st).map(function (w) { return w.agent || 'main'; }), said = stateNow()[1], live = Core.missionState(st, m) === 'live';
+  function tone(k, word) { return [word || TONES[k][0], TONES[k][1], 's-' + k]; }
+  return function (key) {
+    var a = st.agents[key], run = a ? a.status === 'running' : live;
+    if (run && waits.some(function (w) { return w === key || (a && a.realId === w); })) return tone('needs');
+    if (run && st.loops[key]) return tone('stuck');
+    if (a) return run ? tone('work') : a.status === 'failed' ? tone('none', 'Failed') : tone('done', 'Finished');
+    return !live ? tone(Core.missionState(st, m) || 'paused') : said === 'done' ? tone('done') : said === 'turn' ? tone('quiet') : tone('work');
+  };
+}
 function renderLanes() {
-  var wrap = $('gantt-wrap'), svg = $('gantt'), t = now();
-  wrap.className = 'lanes'; $('rows').hidden = true;
-  var r = Gantt.lanes(st, curMission(), { now: t, width: wrap.clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, running: TONES.work[1], clock: true });
+  var wrap = $('gantt-wrap'), svg = $('gantt'), t = now(), m = curMission(), end = endOf(m, t);
+  $('rows').hidden = true;
+  var r = Gantt.lanes(st, m, { now: end.t, width: wrap.clientWidth, theme: theme, layout: { phone: matchMedia('(max-width:720px)').matches, over: end.over, tone: laneTone(m) } });
+  wrap.className = r ? 'lanes' : 'none';
   var em = wrap.querySelector('.empty');
   if (!r) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, ''); renderLegend({});
-    if (!em) wrap.insertAdjacentHTML('beforeend', '<div class="empty"><b>No agents yet</b>Lanes appear once Claude starts the mission…</div>');
+    if (!em) wrap.insertAdjacentHTML('beforeend', '<div class="empty"><b>No agents yet</b>They appear here once Claude starts the mission.</div>');
     return;
   }
   if (em) em.remove();
@@ -590,11 +608,9 @@ function renderGantt() {
   $('rows').hidden = false;
   var keys = renderRows(m, t);
   wrap.className = keys.length ? '' : 'none';
-  // Once the work is over its chart ends there: a mission opened the next day keeps its bars.
-  var done = Core.missionState(st, m) === 'done', over = done || st.meta.status === 'ended';
+  var end = endOf(m, t), over = end.over;
   $('range-seg').hidden = !keys.length || over;
-  var end = done ? Core.missionTasks(st, m).reduce(function (a, tk) { return Math.max(a, tk.done); }, 0) : over ? st.meta.last : t;
-  var r = keys.length ? Gantt.tasks(st, m, { now: end, width: $('rows').clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, layout: rowLayout(keys, over), window: range === 'now' }) : null;
+  var r = keys.length ? Gantt.tasks(st, m, { now: end.t, width: $('rows').clientWidth, theme: theme, truth: demo === 'replay' ? truth : null, layout: rowLayout(keys, over), window: range === 'now' }) : null;
   if (!r) {
     svg.setAttribute('width', 0); svg.setAttribute('height', 0); put(svg, '');
     put($('eta'), '—');

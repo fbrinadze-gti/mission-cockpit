@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## [1.14.0] - Unreleased
+## [1.14.0] - 2026-12-25
 
 ### Added
 - **A new page, built around your sessions.** The list on the left puts what needs you first, then what is working, then the rest. Each session has one line that says what is going on. Switching is instant, without a reload, and an unsent answer waits for its own session.
@@ -19,6 +19,7 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 - A session that has only gone quiet is no longer called stuck. After 5 minutes with nothing running it says "Your turn. Nothing has happened for 5 minutes". Red is kept for real loops.
 - **How long a mission took counts from your request**, not from its first task, to its last finished task. The page, the summary, the recap picture and `cli.js summary` all say the same, and write it in words ("47 sec", "3 h 10 min").
 - **API:** each session in `/api/v1/sessions` has a new `view` field with its state, one line and its expected finish. See [docs/api.md](docs/api.md).
+- **The Agents chart matches the timeline.** Rounded bars in the same colours, each agent's state in words, and on a phone it fits the screen without scrolling sideways.
 - Codex support is no longer experimental. It has now been checked in a real Codex session.
 
 ### Fixed

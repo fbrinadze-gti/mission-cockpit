@@ -287,7 +287,7 @@ test('the page has no horizontal scroll at 390 px', () => {
   const css = /<style>([\s\S]*?)<\/style>/.exec(fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'))[1];
   const phone = /@media \(max-width:720px\)\{([\s\S]*?)\n\}/.exec(css)[1];
   assert.match(phone, /\.th\{[^}]*display:block/, 'the bar goes under the text');
-  assert.match(css, /#gantt-wrap\.lanes\{[^}]*overflow-x:auto/, 'the agents chart scrolls in its own box');
+  assert.doesNotMatch(css, /#gantt-wrap\.lanes\{[^}]*overflow/, 'the agents chart is as wide as its box (gantt.test.js)');
   assert.match(css, /#reply-slot\{[^}]*overflow-wrap:anywhere/);
   // No fixed width or min-width a 390 px screen cannot hold.
   const wide = [...css.replace(/@media[^{]*/g, '').matchAll(/(?:^|[;{\s])(?:min-)?width:(\d+)px/g)].filter(m => +m[1] > 358).map(m => m[0]);

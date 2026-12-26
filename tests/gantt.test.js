@@ -150,9 +150,10 @@ function inLocale(locale, run) {
   try { return run(); } finally { Intl.DateTimeFormat = Real; }
 }
 
-test('Agents: with opts.clock the axis reads clock times at 12 px, without it it counts from the start', () => {
+const LANE = { tone: () => ['Working', 'var(--work)', 's-work'] };
+test('Agents: with opts.layout the axis reads clock times at 12 px, without it it counts from the start', () => {
   const c = long(), o = { now: c.now, width: 1200, theme: 'dark' };
-  const clock = axis(Gantt.lanes(c.st, c.st.mission, { ...o, clock: true }).svg);
+  const clock = axis(Gantt.lanes(c.st, c.st.mission, { ...o, layout: LANE }).svg);
   assert.ok(clock.length > 1);
   clock.forEach(l => { assert.match(l.s, CLOCK); assert.equal(l.size, 12); assert.match(l.s, /[05] [AP]M$/); });
   assert.equal(axis(Gantt.lanes(c.st, c.st.mission, o).svg)[0].s, '+00:00');
@@ -165,7 +166,7 @@ for (const locale of ['en-US', 'de-DE']) {
       c.layout.left = width > 700 ? 300 : 0;
       const views = {
         tasks: axis(Gantt.tasks(c.st, c.st.mission, { now: c.now, width, theme: 'dark', layout: { ...c.layout, over: true } }).svg),
-        agents: axis(Gantt.lanes(c.st, c.st.mission, { now: c.now, width, theme: 'dark', clock: true }).svg)
+        agents: axis(Gantt.lanes(c.st, c.st.mission, { now: c.now, width, theme: 'dark', layout: { ...LANE, phone: width < 700, over: true } }).svg)
       };
       for (const [view, l] of Object.entries(views)) {
         const what = [view, hours, width].join(' ');
@@ -197,7 +198,36 @@ test('neighbouring clock labels keep 8 px between them, and Now keeps its place'
     const now = +/<text x="([\d.]+)" y="16" class="now"/.exec(svg)[1];
     const all = axis(svg).map(l => [l.x - l.s.length * 3.5, l.x + l.s.length * 3.5]).concat([[now - 14, now + 14]]).sort((a, b) => a[0] - b[0]);
     all.slice(1).forEach((l, i) => assert.ok(l[0] - all[i][1] >= 7.9, what + ': ' + JSON.stringify(all)));
-    const lanes = axis(Gantt.lanes(st, 1, { ...o, clock: true }).svg);
-    lanes.slice(1).forEach((l, i) => assert.ok(l.x - lanes[i].x - lanes[i].s.length * 7 >= 7.9, 'agents ' + what));
+    const lanes = axis(Gantt.lanes(st, 1, { ...o, layout: LANE }).svg);
+    lanes.slice(1).forEach((l, i) => assert.ok(l.x - lanes[i].x - (l.s.length + lanes[i].s.length) * 3.5 >= 7.9, 'agents ' + what));
   }
+});
+
+/* ---------- the Agents chart on the cockpit page (v1.14.0) ---------- */
+function crew() {
+  const st = Core.createState(), at = (s, e) => Core.apply(st, { t: T0 + s * 1000, ...e });
+  at(0, { kind: 'prompt', text: 'Build it' });
+  at(1, { kind: 'task_create', id: '1', subject: 'First' }); at(2, { kind: 'task_update', id: '1', status: 'in_progress' });
+  at(3, { kind: 'agent_launch', type: 'demo:Explore', desc: '<b>look</b> ' + 'far and wide '.repeat(20), bg: true }); at(4, { kind: 'agent_start', agent_id: 'a1', agent_type: 'demo:Explore' });
+  at(20, { kind: 'tool', name: 'Read', id: 'r', agent: 'a1' });
+  at(60, { kind: 'task_update', id: '1', status: 'completed' });
+  at(61, { kind: 'task_create', id: '2', subject: 'Second' }); at(62, { kind: 'task_update', id: '2', status: 'in_progress' });
+  return st;
+}
+test('Agents on the page: as wide as its box, 44 px rows on a phone, rounded bars, colours by name', () => {
+  const st = crew(), draw = (width, phone, over) => Gantt.lanes(st, 1, { now: T0 + 90e3, width, theme: 'light', layout: { ...LANE, phone, over } });
+  for (const [width, phone, h] of [[288, true, 44], [358, true, 44], [658, false, 54], [1048, false, 54]]) {
+    const r = draw(width, phone), rows = [...r.svg.matchAll(/class="row-bg" x="0" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(m => m.slice(1).map(Number));
+    assert.equal(r.width, width); assert.equal(rows.length, 2, 'Claude and one agent');
+    rows.forEach(x => assert.deepEqual(x.slice(1), [width, h])); assert.equal(rows[1][0] - rows[0][0], h); assert.equal(r.height, rows[1][0] + h);
+    for (const m of r.svg.matchAll(/<rect class="(?:past|next|life|trk|call)" x="([\d.]+)"[^>]* width="([\d.]+)"[^>]*>/g)) {
+      assert.ok(+m[1] >= 16 - 1e-6 && +m[1] + +m[2] <= width - 16 + 1e-6, m[0]); assert.match(m[0], / rx="/);
+    }
+    assert.doesNotMatch(r.svg.replace(/<g class="axis">.*?<\/g>/, ''), /#[0-9a-f]{6}|url\(#hatch/, 'the page has the colours');
+  }
+  const s = draw(1048).svg;
+  assert.match(s, />Claude</); assert.match(s, />Explore</); assert.match(s, /&lt;b&gt;look/); assert.doesNotMatch(s, /<b>|MAIN|demo:/);
+  assert.match(s, /class="nowm"/); assert.doesNotMatch(draw(1048, false, true).svg, /class="nowm"/);
+  assert.match(s, /class="past"[^>]*fill="var\(--good\)"/); assert.match(s, /class="past"[^>]*fill="var\(--work\)"/);
+  assert.match(s, /tabindex="0" role="button" aria-label="Claude, working, busy \d+%/);
 });

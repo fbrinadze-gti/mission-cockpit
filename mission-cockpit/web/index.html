@@ -190,9 +190,9 @@ main{flex:1;min-width:0;padding-bottom:24px}
 #gantt-panel{position:relative;margin-top:8px}
 #gantt-wrap{position:relative}
 #gantt-wrap:before{content:"";position:absolute;inset:26px 0 0;border-radius:var(--r-group);background:var(--panel)}
-#gantt-wrap.none:before,#gantt-wrap.lanes:before{top:0}
+#gantt-wrap.none:before{top:0}
 #gantt{display:block;position:absolute;left:0;top:0}
-#gantt-wrap.lanes{overflow-x:auto} #gantt-wrap.lanes #gantt{position:relative}
+#gantt-wrap.lanes #gantt{position:relative}
 #rows{position:relative;z-index:1;padding-top:26px;pointer-events:none}
 #gantt-wrap.none #rows{padding-top:0}
 .task{transition:background-color .25s} /* not positioned: rowLayout in page.js measures from #rows */
@@ -237,6 +237,9 @@ main{flex:1;min-width:0;padding-bottom:24px}
 .trk{fill:var(--hover)} .bar{pointer-events:auto}
 .next{opacity:.4} .ghost{stroke:var(--dim);stroke-opacity:.7;stroke-dasharray:3 3}
 .nowm{fill:var(--ink);opacity:.55}
+/* the agents chart (deskLanes in gantt.js) */
+.ln{font-size:15px;font-weight:600;fill:var(--ink)} .ls{font-size:13px;font-weight:400;fill:var(--dim)} .ls .wd{font-weight:600;fill:var(--s,var(--dim))}
+.life{fill:var(--line2)} .load{fill:var(--work);opacity:.4} .call{fill:var(--ink);opacity:.55} .sep{stroke:var(--line)} .lane .row-bg{rx:14px}
 .row-bg{fill:transparent}
 .row.lane:hover .row-bg{fill:var(--hover)}
 .dim{opacity:.18;transition:opacity .15s}

@@ -70,7 +70,7 @@ h1,h2,h3,p{margin:0}
 #page{position:relative;min-width:0;min-height:100vh;display:flex;flex-direction:column;padding:0 max(var(--side),calc((100% - 1180px)/2));background:var(--bg);overflow-x:clip}
 #sessions{display:flex;flex-direction:column;background:var(--bg)}
 @media (min-width:1050px){
-  body{--w:min(var(--list-w,320px),calc(100% - 700px))} .narrow-list{--w:64px} /* sessions.js sets both */
+  body{--w:min(var(--list-w,320px),calc(100% - 700px))} .narrow-list{--w:112px} /* sessions.js sets both */
   .listed #desk{display:grid;grid-template-columns:var(--w) minmax(0,1fr)}
   .listed #list-edge{display:block;position:fixed;z-index:21;top:0;bottom:0;left:calc(var(--w) - 3px);width:11px;cursor:col-resize;touch-action:none}
   #list-edge:before{content:"";position:absolute;top:0;bottom:0;left:1px;width:2px;background:var(--act);opacity:0;transition:opacity .15s}
@@ -102,25 +102,17 @@ h1,h2,h3,p{margin:0}
 #session-list>.btn{margin:6px 0 0}
 #keys-btn{margin:14px 0 0;color:var(--dim)}
 @media (min-width:1050px){
-  /* a shape for each state, in place of the dot */
-  .is-question,.is-permission{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z'/%3E%3Cpath d='M11 9.7a2.2 2.2 0 1 1 2.6 2.1v1M13.5 16h.01'/%3E%3C/svg%3E")}
-  .is-plan{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h9l4 4v14H6zM10 11h5M10 15h5'/%3E%3C/svg%3E")}
-  .is-working{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M10 8.5l5.5 3.5-5.5 3.5z'/%3E%3C/svg%3E")}
-  .is-stuck{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.5L22 20H2zM12 10v4M12 17h.01'/%3E%3C/svg%3E")}
-  .is-turn{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l-5 5 5 5M4 10h10a6 6 0 0 1 6 6v3'/%3E%3C/svg%3E")}
-  .is-done{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 12.3l2.7 2.7L16 9.5'/%3E%3C/svg%3E")}
-  .ses-look{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='10.5' cy='10.5' r='7'/%3E%3Cpath d='M16 16l5 5'/%3E%3C/svg%3E")}
-  .ses a{padding-left:40px}
-  .ses a:before,.ses-look:before{content:"";width:20px;height:20px;border-radius:0;-webkit-mask:var(--icon) 50%/contain no-repeat;mask:var(--icon) 50%/contain no-repeat;forced-color-adjust:none}
-  .ses a:before{left:10px;margin-top:-10px}
-  /* the strip of icons: the same rows; what is hidden here is still read out */
+  .ses:is(.is-turn,.is-done) a:before{display:none} /* a dot is for what is going on; the rest says it in words */
+  /* short names: the same rows on two lines, without the message; what is hidden here is still read out */
   .narrow-list #sessions{padding:14px 8px 24px;scrollbar-width:none}
-  .narrow-list #sessions:before,.narrow-list :is(.ses-find,.ses-time,.ses-later,.ses-more){display:none}
-  .narrow-list #sessions :is(.list-title,.ses-none,.ses a span,.btn span){position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  .narrow-list .ses-group h2{height:1px;margin:8px 10px;overflow:hidden;background:var(--line);color:transparent}
-  .narrow-list .ses-face{min-height:46px;padding:0} .narrow-list .ses a{padding:0} .narrow-list .ses a:before{left:50%;margin-left:-10px}
-  .narrow-list #sessions .btn{justify-content:center;gap:0;margin:0;padding:0;width:100%;min-height:44px}
-  .narrow-list .ses-look{display:flex} .ses-look:before{background:var(--cyan)} .narrow-list #keys-btn:before{content:"?" / "";font-size:19px;font-weight:600}
+  .narrow-list #sessions:before,.narrow-list :is(.ses-find,.ses-time,.ses-later){display:none}
+  .narrow-list .list-title,.narrow-list .ses-line{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .narrow-list .ses-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;font-size:13px;line-height:16px}
+  .narrow-list .ses-face{min-height:44px;padding:0} .narrow-list .ses a{padding:5px 6px 5px 20px} .narrow-list .ses a:before{left:5px}
+  .narrow-list .ses:is(.is-turn,.is-done) a{padding-left:6px}
+  .narrow-list .ses-group h2{margin:14px 6px 4px} .narrow-list .ses-group h2 span{display:none} .narrow-list .ses-none{padding:14px 6px;text-align:left}
+  .narrow-list #sessions .btn{justify-content:flex-start;margin:0;padding:4px 6px;font-size:13px;line-height:16px;text-align:left;white-space:normal} .narrow-list #side .ic{display:none}
+  .narrow-list .ses-look{display:flex;color:var(--ink);font-weight:600}
   .ses:has([aria-current]) .ses-face,.ses:hover:has([aria-current]) .ses-face{background:var(--sel)}
   .ses-find{padding-right:44px}
   #sessions:before{content:"/";position:absolute;right:20px;top:calc(56px + (var(--ctl) - 22px)/2);width:24px;border-radius:6px;background:var(--panel);color:var(--dim);font-size:12px;line-height:22px;text-align:center;pointer-events:none}
@@ -495,7 +487,7 @@ body.blank:not(.hangar) :is(#status,#crew){visibility:hidden} /* its events have
 <div id="live" class="sr" role="status"></div>
 <div id="toast" aria-hidden="true"></div>
 <div id="tip"></div>
-<dialog id="keys" aria-labelledby="keys-title"><h2 id="keys-title">Keyboard</h2><dl><dt>J</dt><dd>Next session</dd><dt>K</dt><dd>Previous session</dd><dt>N</dt><dd>Next session that needs you</dd><dt>A</dt><dd>All sessions</dd><dt>B</dt><dd>Icons or the full list</dd><dt>/</dt><dd>Find a session</dd><dt>?</dt><dd>Show these keys</dd></dl><form method="dialog"><button class="btn">Close</button></form></dialog>
+<dialog id="keys" aria-labelledby="keys-title"><h2 id="keys-title">Keyboard</h2><dl><dt>J</dt><dd>Next session</dd><dt>K</dt><dd>Previous session</dd><dt>N</dt><dd>Next session that needs you</dd><dt>A</dt><dd>All sessions</dd><dt>B</dt><dd>Short names or the full list</dd><dt>/</dt><dd>Find a session</dd><dt>?</dt><dd>Show these keys</dd></dl><form method="dialog"><button class="btn">Close</button></form></dialog>
 <div id="notice" role="status"></div>
 
 <script src="core.js"></script>

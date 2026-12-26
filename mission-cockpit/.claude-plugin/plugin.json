@@ -1,6 +1,6 @@
 {
   "name": "mission-cockpit",
-  "version": "1.15.0",
+  "version": "1.15.1",
   "description": "See what your agents are doing and answer them from the page: a local live Gantt of tasks, dependencies and sub-agents, with questions, plans and notes.",
   "author": {
     "name": "fbrinadze-gti",

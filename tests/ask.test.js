@@ -149,9 +149,10 @@ test('a wrong token, bad input or COCKPIT_DISABLE=1 exits 0 with no output', asy
 });
 
 test('no server: one is started for the question; if it cannot start, the hook exits 0 with no output', async () => {
-  const port = freePort(), dir = path.join(DIR, 'fresh'), file = path.join(DIR, 'a-file');
+  const dir = path.join(DIR, 'fresh'), file = path.join(DIR, 'a-file');
   fs.writeFileSync(file, '');
-  assert.deepEqual(await hook({ session_id: 'd', ...q }, { more: { COCKPIT_PORT: String(port), COCKPIT_DIR: file } }), QUIET);
+  assert.deepEqual(await hook({ session_id: 'd', ...q }, { more: { COCKPIT_PORT: String(freePort()), COCKPIT_DIR: file } }), QUIET);
+  const port = freePort(); // picked only now: that took 3 seconds, in which another test file's server can take a free port
   const run = hook({ session_id: 'd', ...q }, { more: { COCKPIT_PORT: String(port), COCKPIT_DIR: dir } });
   const token = await until(() => { try { return fs.readFileSync(path.join(dir, 'token'), 'utf8'); } catch (_) { return null; } });
   try {

@@ -2,6 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.15.1] - 2026-12-25
+
+### Changed
+- **The narrow session list shows short names, not icons.** With many finished sessions the icons were a column of ticks and arrows that did not say which session was which. Now each session keeps its name on two lines, under Needs you, Working and Earlier. The list is 112 px wide when narrow.
+- A dot marks only a session that needs you, is working or is stuck. Finished ones have none, at both widths.
+- **Show all** is there in the narrow list too.
+
 ## [1.15.0] - 2026-12-25
 
 ### Added

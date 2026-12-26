@@ -11,8 +11,8 @@
   'use strict';
 
   var EARLIER = 30, LATER_KEY = 'cockpit-later', LANE_MS = 6 * 3600e3, AHEAD_MS = 30 * 60e3;
-  // The width of the list, from 1050 px up. index.html has ICONS, KEEP and the first width too.
-  var ICONS = 64, SNAP = 160, MIN = 240, MAX = 480, KEEP = 700, STEP = 20, WIDTH_KEY = 'cockpit-list-width', NARROW_KEY = 'cockpit-list-narrow';
+  // The width of the list, from 1050 px up. index.html has SHORT, KEEP and the first width too.
+  var SHORT = 112, SNAP = 160, MIN = 240, MAX = 480, KEEP = 700, STEP = 20, WIDTH_KEY = 'cockpit-list-width', NARROW_KEY = 'cockpit-list-narrow';
   var NEEDS = { question: 1, plan: 1, permission: 1 }, WORKING = { working: 1, stuck: 1 };
   var GROUPS = [['needs', 'Needs you'], ['later', 'Later'], ['working', 'Working'], ['earlier', 'Earlier']];
   // Said before the line where the group's heading does not say it.
@@ -61,7 +61,7 @@
     lanes.forEach(function (l) { l.past = l.finish > to; l.cut = l.start < from; l.start = Math.max(l.start, from); l.end = Math.max(l.end, from); });
     return { from: from, to: to, lanes: lanes, earlier: rest.filter(function (s) { return recent.indexOf(s) < 0; }) };
   }
-  // Where the list's edge is dragged to: under SNAP it is icons only. x: px from the left, win: the window's width.
+  // Where the list's edge is dragged to: under SNAP it is short names. x: px from the left, win: the window's width.
   function listWidth(x, win) {
     return x < SNAP ? { narrow: true, width: null } : { narrow: false, width: Math.round(Math.max(MIN, Math.min(MAX, win - KEEP, x))) };
   }
@@ -124,15 +124,15 @@
 
   function build(el) {
     var ui = { rows: Object.create(null), groups: {}, all: false, find: make('input', 'ses-find'), none: make('p', 'ses-none'), look: button('btn ses-look', '', search) };
-    ui.look.appendChild(make('span', '', 'Find a session')); ui.look.title = 'Find a session';
+    ui.look.appendChild(make('span', '', 'Find')); ui.look.setAttribute('aria-label', 'Find a session');
     ui.find.setAttribute('type', 'search'); ui.find.setAttribute('placeholder', 'Find a session'); ui.find.setAttribute('aria-label', 'Find a session');
     ui.find.addEventListener('input', function () { ui.fresh = true; redraw(); });
     el.addEventListener('pointerenter', function () { ui.over = true; });
     // A click leaves the focus on its row: that alone does not hold the order.
     el.addEventListener('pointerleave', function () { ui.over = false; ui.clicked = document.activeElement; hideCard(); redraw(); });
-    // Icons only: what the pointer or the keyboard is on is told in a card.
+    // Short names: what the pointer or the keyboard is on is told in a card.
     ['pointerover', 'focusin'].forEach(function (k) { el.addEventListener(k, function (e) {
-      var row = icons && e.target.closest('.ses');
+      var row = brief && e.target.closest('.ses');
       if (row) showCard(row.getAttribute('data-id')); else hideCard();
     }); });
     ['focusout', 'click'].forEach(function (k) { el.addEventListener(k, hideCard); });
@@ -176,7 +176,7 @@
     setText(r.line, !word || line === word ? line : line ? word + '. ' + line : word);
     setText(r.time, age(now - ((NEEDS[v.state] ? v.since : s.last) || now)));
     r.where = [s.project, s.branch].filter(Boolean).map(Core.visible).join(', ');
-    if (icons) r.a.removeAttribute('title'); else setAttr(r.a, 'title', [name, r.where].filter(Boolean).join(', '));
+    if (brief) r.a.removeAttribute('title'); else setAttr(r.a, 'title', [name, r.where].filter(Boolean).join(', '));
     if (current) setAttr(r.a, 'aria-current', 'page'); else if (r.a.getAttribute('aria-current')) r.a.removeAttribute('aria-current');
     r.later.hidden = groupName !== 'needs';
     setAttr(r.later, 'aria-label', 'Later: ' + name);
@@ -213,8 +213,8 @@
     if (had && ui.rows[had]) showCard(had); else hideCard(); // giving the focus back is no reason to show one
   }
 
-  // ---- the card of one icon ----
-  var icons = false, carded = null; // is the list icons only, on this page now; the session whose card shows
+  // ---- the card of one short name ----
+  var brief = false, carded = null; // does the list show short names, on this page now; the session whose card shows
   function showCard(id) {
     var r = last.el._ui.rows[id], esc = Core.esc;
     if (!r) return hideCard();
@@ -223,7 +223,7 @@
   }
   function hideCard() { if (carded) { carded = null; O.hideTip(); } }
   function search() {
-    if (icons) setNarrow(false);
+    if (brief) setNarrow(false);
     last.el._ui.find.focus();
   }
 
@@ -300,7 +300,7 @@
     return { needs: g.needs.length, working: g.working.length - stuck, stuck: stuck };
   }
 
-  // ---- the edge: how wide the list is, or icons only; kept in this browser ----
+  // ---- the edge: how wide the list is, or short names; kept in this browser ----
   var size = { width: 320, narrow: false };
   function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } // no storage: it lasts until the page closes
   function readSize() {
@@ -311,26 +311,25 @@
     } catch (e) {}
   }
   function room() { return document.documentElement.clientWidth; } // without the scrollbar
-  function shownWidth() { return size.narrow ? ICONS : listWidth(size.width, room()).width; }
+  function shownWidth() { return size.narrow ? SHORT : listWidth(size.width, room()).width; }
   function drawSize() {
     var e = document.getElementById('list-edge'), w = shownWidth();
     document.body.style.setProperty('--list-w', size.width + 'px');
     document.body.classList.toggle('narrow-list', size.narrow);
     setAttr(e, 'aria-valuenow', String(w)); setAttr(e, 'aria-valuemax', String(listWidth(MAX, room()).width));
-    setAttr(e, 'aria-valuetext', size.narrow ? 'Icons' : w + ' pixels');
-    if (icons !== (size.narrow && !onPhone())) {
-      icons = !icons; hideCard();
-      ['hangar-btn', 'keys-btn'].forEach(function (id) { var b = document.getElementById(id); if (icons) b.title = b.textContent; else b.removeAttribute('title'); });
+    setAttr(e, 'aria-valuetext', size.narrow ? 'Short names' : w + ' pixels');
+    if (brief !== (size.narrow && !onPhone())) {
+      brief = !brief; hideCard();
       if (last) {
-        var ui = last.el._ui, a = document.activeElement, lost = icons && a && last.el.contains(a) && a.closest('.ses-find,.ses-later,.ses-more');
-        if (lost) (a.closest('.ses') ? a.closest('.ses').querySelector('a') : ui.look).focus(); // the strip has no place for it
-        if (icons && ui.find.value) { ui.find.value = ''; ui.fresh = true; } // or it would hide sessions with nothing to show for it
+        var ui = last.el._ui, a = document.activeElement, lost = brief && a && last.el.contains(a) && a.closest('.ses-find,.ses-later');
+        if (lost) (a.closest('.ses') ? a.closest('.ses').querySelector('a') : ui.look).focus(); // a narrow list has no place for it
+        if (brief && ui.find.value) { ui.find.value = ''; ui.fresh = true; } // or it would hide sessions with nothing to show for it
         redraw();
       }
     }
     if (O.resized) O.resized();
   }
-  function onPhone() { return matchMedia('(max-width:1049px)').matches; } // one page at a time: no edge, no icons
+  function onPhone() { return matchMedia('(max-width:1049px)').matches; } // one page at a time: no edge, no short names
   function setNarrow(on) { size.narrow = on; save(NARROW_KEY, on ? '1' : '0'); drawSize(); }
   function setWidth(px) { size.width = px; save(WIDTH_KEY, String(px)); setNarrow(false); }
   function initEdge() {

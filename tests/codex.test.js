@@ -12,7 +12,7 @@ const codexHooks = require('../mission-cockpit/hooks/codex-hooks.json').hooks;
 test('codex manifest carries the Claude manifest version and points at codex-hooks.json', () => {
   const codex = require('../mission-cockpit/plugin.json');
   assert.equal(codex.version, require('../mission-cockpit/.claude-plugin/plugin.json').version);
-  assert.equal(codex.version, '1.15.0');
+  assert.equal(codex.version, '1.15.1');
   assert.equal(codex.name, 'mission-cockpit');
   assert.equal(codex.extensions['com.openai'].hooks, './hooks/codex-hooks.json');
   assert.equal(codex.extensions['com.openai.hooks'], undefined);

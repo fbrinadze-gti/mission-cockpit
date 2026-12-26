@@ -118,19 +118,17 @@ const at = (q, sel) => { const m = [...css.matchAll(new RegExp('@media \\(' + q 
 test('from 1050 px the session list stands left at the width you chose, 320 px at first, and leaves the session 700 px', () => {
   assert.match(at('min-width:1050px', '.listed #desk'), /grid-template-columns:var\(--w\) minmax\(0,1fr\)/);
   assert.match(at('min-width:1050px', 'body'), /--w:min\(var\(--list-w,320px\),calc\(100% - 700px\)\)/);
-  assert.match(at('min-width:1050px', '.narrow-list'), /--w:64px/);
+  assert.match(at('min-width:1050px', '.narrow-list'), /--w:112px/);
   assert.match(css, /\n#list-edge\{display:none\}/, 'no edge on a narrow page');
   assert.match(at('min-width:1050px', '.listed #list-edge'), /display:block/);
   assert.match(at('min-width:1050px'), /#tabs[^{]*\{display:none/);
 });
-test('from 1050 px every state has its own icon in the list, at both widths; a phone keeps the dots', () => {
-  const icon = st => (at('min-width:1050px').match(new RegExp('\\.is-' + st + '[^{}]*\\{--icon:(url\\("data:image/svg\\+xml,[^"]+"\\))')) || [])[1];
-  const six = ['question', 'plan', 'working', 'stuck', 'turn', 'done'].map(icon);
-  assert.ok(six.every(Boolean)); assert.equal(new Set(six).size, 6);
-  assert.match(at('min-width:1050px'), /\.is-question,\.is-permission\{--icon/);
-  assert.match(at('min-width:1050px'), /\.ses a:before[^{}]*\{[^}]*mask:var\(--icon\)[^}]*forced-color-adjust:none/);
-  assert.doesNotMatch(at('max-width:1049px'), /--icon/);
-  assert.match(at('min-width:1050px'), /\.narrow-list #sessions :is\(\.list-title,\.ses-none,\.ses a span,\.btn span\)\{[^}]*clip-path:inset\(50%\)/, 'hidden, but still read out');
+test('from 1050 px a session says its state in words: no signs, and a dot only where it needs you, works or is stuck', () => {
+  const wideCss = at('min-width:1050px');
+  assert.doesNotMatch(css, /--icon/);
+  assert.match(wideCss, /:is\(\.is-turn,\.is-done\) a:before\{display:none\}/); assert.doesNotMatch(at('max-width:1049px'), /\.is-turn/);
+  assert.match(wideCss, /\.narrow-list \.ses-name\{[^}]*-webkit-line-clamp:2/, 'the name stays, on two lines');
+  assert.match(wideCss, /\.narrow-list \.ses-line\{[^}]*clip-path:inset\(50%\)/, 'hidden, but still read out');
 });
 test('below 1050 px one page shows at a time, with the tab bar: Sessions and Clock', () => {
   assert.match(at('max-width:1049px', '#sessions'), /position:fixed;inset:0/);

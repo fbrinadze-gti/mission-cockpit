@@ -56,7 +56,7 @@ async function arrive(p) {
   if (m) now(p).init({ events: (p.ev || {})[m[1]] || events(decodeURIComponent(m[1])) }); else now(p).onopen();
   now(p).emit('sessions', p.list); await settle(p);
 }
-async function open({ path = '/s/a', list = LIST, cards = [], server = {}, ev, ...o } = {}) {
+async function open({ path = '/s/a', list = LIST, cards = [], server = {}, ev, saved = {}, ...o } = {}) {
   const s = { cards, notes: {}, reply: [200, { ok: true }], ...server };
   const api = (url, opt) => {
     if ((opt.headers || {})['x-cockpit-send'] !== KEY) return [403, null];
@@ -64,7 +64,7 @@ async function open({ path = '/s/a', list = LIST, cards = [], server = {}, ev, .
     if (c) return s.changes ? s.changes(c[1]) : [200, diff(c[1])];
     return url === '/api/replies' ? [200, { cards: s.cards, notes: s.notes }] : url === '/api/reply' ? s.reply : url === '/api/note' ? [200, { ok: true, id: 'n' }] : [200, []];
   };
-  const p = openPage({ path, api, store: { 'cockpit-send': KEY }, ...o });
+  const p = openPage({ path, api, store: { 'cockpit-send': KEY, ...saved }, ...o });
   p.server = s; p.list = list; p.ev = ev; await arrive(p);
   return p;
 }
@@ -884,3 +884,55 @@ test("the open session goes back to a sub-agent's permission when the list says 
   now(p).emit('sessions', list('permission', wait(2))); await settle(p); assert.match(text(), /permission to use Bash/);
   now(p).emit('sessions', list('turn', null)); await settle(p); assert.equal(text(), '');
 });
+
+/* ---------- the width of the list (v1.15.0) ---------- */
+test('listWidth: snaps to icons below 160, holds 240 to 480, and leaves the session 700 px', () => {
+  const w = (x, win = 1600) => Sessions.listWidth(x, win);
+  assert.deepEqual(w(159), { narrow: true, width: null });
+  assert.deepEqual([160, 300, 900].map(x => w(x).width), [240, 300, 480]);
+  assert.equal(w(480, 1050).width, 350);
+});
+const edge = p => p.$('list-edge'), narrowed = p => p.doc.body.classList.contains('narrow-list'), wide = p => p.doc.body.style['--list-w'];
+const pull = (p, from, ...to) => { edge(p).emit('pointerdown', { clientX: from, pointerId: 1, button: 0 }); to.forEach(x => edge(p).emit('pointermove', { clientX: x, pointerId: 1 })); edge(p).emit('pointerup', { pointerId: 1 }); };
+const nudge = (p, k, o) => edge(p).emit('keydown', { key: k, ...o });
+
+test('dragging the edge sets the width and keeps it; below 160 px it becomes icons, and B brings back the width from before the drag', async () => {
+  const p = await open();
+  assert.equal(wide(p), '320px'); assert.ok(!narrowed(p));
+  pull(p, 322, 382); assert.equal(wide(p), '380px'); assert.equal(p.store['cockpit-list-width'], '380');
+  edge(p).emit('pointermove', { clientX: 900 }); assert.equal(wide(p), '380px', 'not after the release');
+  pull(p, 380, 300, 100); assert.ok(narrowed(p)); assert.equal(p.store['cockpit-list-narrow'], '1');
+  press(p, 'b'); assert.ok(!narrowed(p)); assert.equal(wide(p), '380px'); assert.equal(p.store['cockpit-list-narrow'], '0');
+  press(p, 'B'); assert.ok(narrowed(p));
+  pull(p, 64, 200); assert.ok(!narrowed(p)); assert.equal(wide(p), '240px');
+});
+test('the edge works from the keyboard and says what it is at', async () => {
+  const p = await open(), value = () => [edge(p).getAttribute('aria-valuenow'), edge(p).getAttribute('aria-valuetext')];
+  nudge(p, 'ArrowRight'); assert.equal(p.store['cockpit-list-width'], '340'); assert.deepEqual(value(), ['340', '340 pixels']);
+  for (let i = 0; i < 5; i++) nudge(p, 'ArrowLeft');
+  assert.equal(wide(p), '240px'); assert.ok(!narrowed(p));
+  nudge(p, 'ArrowLeft'); assert.ok(narrowed(p)); assert.deepEqual(value(), ['64', 'Icons']);
+  nudge(p, 'ArrowRight'); assert.ok(!narrowed(p)); assert.equal(wide(p), '240px');
+  nudge(p, 'Enter'); assert.ok(narrowed(p)); edge(p).emit('dblclick'); assert.ok(!narrowed(p));
+  nudge(p, 'ArrowLeft', { altKey: true }); assert.ok(!narrowed(p), 'Alt and Left is the browser\'s Back');
+});
+test('the width is there on the next visit; one that makes no sense is 320 px, and blocked storage still lets you resize', async () => {
+  let p = await open({ saved: { 'cockpit-list-width': '400', 'cockpit-list-narrow': '1' } });
+  assert.ok(narrowed(p)); press(p, 'b'); assert.equal(wide(p), '400px');
+  for (const bad of ['abc', '', '-5', '1e999']) { p = await open({ saved: { 'cockpit-list-width': bad } }); assert.equal(wide(p), '320px', bad); assert.ok(!narrowed(p)); }
+  p = await open(); p.win.localStorage.setItem = () => { throw new Error('blocked'); };
+  pull(p, 320, 400); assert.equal(wide(p), '400px');
+});
+test('a saved width that no longer fits: the edge says and moves from the width it has', async () => {
+  const p = await open({ saved: { 'cockpit-list-width': '480' } });
+  p.win.innerWidth = 1100; p.emitWin('resize'); assert.equal(edge(p).getAttribute('aria-valuenow'), '400');
+  nudge(p, 'ArrowLeft'); assert.equal(wide(p), '380px');
+});
+test('an answer half typed keeps its text and the focus while the list is resized', async () => {
+  const p = await open({ cards: [Q('a')] }), box = answerBox(p); let held = false;
+  type(box, 'Half an'); box.focus();
+  edge(p).emit('mousedown', { preventDefault() { held = true; } }); pull(p, 320, 100); assert.ok(held, 'a press on the edge takes no focus');
+  assert.equal(answerBox(p).value, 'Half an'); assert.equal(p.doc.activeElement, answerBox(p));
+  p.doc.on.keydown.forEach(f => f({ key: 'b', target: box, preventDefault() {} })); assert.ok(narrowed(p), 'B in a text field is a letter');
+});
+test('below 1050 px B does nothing', async () => { const p = await open({ phone: true, path: '/' }); press(p, 'b'); assert.ok(!narrowed(p)); });

@@ -115,8 +115,12 @@ test('on a phone the picker row wraps its buttons instead of running off the scr
 
 /* ---------- the Desk (v1.14.0) ---------- */
 const at = (q, sel) => { const m = [...css.matchAll(new RegExp('@media \\(' + q + '\\)\\{([\\s\\S]*?)\\n\\}', 'g'))].map(x => x[1]).join('\n'); return sel ? (m.match(new RegExp('(?:^|[\\s}])' + sel.replace(/[.#]/g, '\\$&') + '\\{([^}]*)\\}')) || [])[1] || '' : m; };
-test('from 1050 px the session list stands left at 320 px, the session beside it', () => {
-  assert.match(at('min-width:1050px', '.listed #desk'), /grid-template-columns:320px minmax\(0,1fr\)/);
+test('from 1050 px the session list stands left at the width you chose, 320 px at first, and leaves the session 700 px', () => {
+  assert.match(at('min-width:1050px', '.listed #desk'), /grid-template-columns:var\(--w\) minmax\(0,1fr\)/);
+  assert.match(at('min-width:1050px', 'body'), /--w:min\(var\(--list-w,320px\),calc\(100vw - 700px\)\)/);
+  assert.match(at('min-width:1050px', '.narrow-list'), /--w:64px/);
+  assert.match(css, /\n#list-edge\{display:none\}/, 'no edge on a narrow page');
+  assert.match(at('min-width:1050px', '.listed #list-edge'), /display:block/);
   assert.match(at('min-width:1050px'), /#tabs[^{]*\{display:none/);
 });
 test('below 1050 px one page shows at a time, with the tab bar: Sessions and Clock', () => {

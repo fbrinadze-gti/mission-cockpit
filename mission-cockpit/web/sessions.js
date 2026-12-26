@@ -11,6 +11,8 @@
   'use strict';
 
   var EARLIER = 30, LATER_KEY = 'cockpit-later', LANE_MS = 6 * 3600e3, AHEAD_MS = 30 * 60e3;
+  // The width of the list, from 1050 px up. index.html has ICONS, KEEP and the first width too.
+  var ICONS = 64, SNAP = 160, MIN = 240, MAX = 480, KEEP = 700, STEP = 20, WIDTH_KEY = 'cockpit-list-width', NARROW_KEY = 'cockpit-list-narrow';
   var NEEDS = { question: 1, plan: 1, permission: 1 }, WORKING = { working: 1, stuck: 1 };
   var GROUPS = [['needs', 'Needs you'], ['later', 'Later'], ['working', 'Working'], ['earlier', 'Earlier']];
   // Said before the line where the group's heading does not say it.
@@ -58,6 +60,10 @@
     });
     lanes.forEach(function (l) { l.past = l.finish > to; l.cut = l.start < from; l.start = Math.max(l.start, from); l.end = Math.max(l.end, from); });
     return { from: from, to: to, lanes: lanes, earlier: rest.filter(function (s) { return recent.indexOf(s) < 0; }) };
+  }
+  // Where the list's edge is dragged to: under SNAP it is icons only. x: px from the left, win: the window's width.
+  function listWidth(x, win) {
+    return x < SNAP ? { narrow: true, width: null } : { narrow: false, width: Math.round(Math.max(MIN, Math.min(MAX, win - KEEP, x))) };
   }
   // "2:50 PM", with the day in front when it is not today.
   function clockTime(t, now) {
@@ -271,6 +277,56 @@
     return { needs: g.needs.length, working: g.working.length - stuck, stuck: stuck };
   }
 
+  // ---- the edge: how wide the list is, or icons only; kept in this browser ----
+  var size = { width: 320, narrow: false };
+  function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } // no storage: it lasts until the page closes
+  function readSize() {
+    try {
+      var w = Number(localStorage.getItem(WIDTH_KEY));
+      if (w >= MIN && w <= MAX) size.width = w;
+      size.narrow = localStorage.getItem(NARROW_KEY) === '1';
+    } catch (e) {}
+  }
+  function shownWidth() { return size.narrow ? ICONS : listWidth(size.width, innerWidth).width; }
+  function drawSize() {
+    var e = document.getElementById('list-edge'), w = shownWidth();
+    document.body.style.setProperty('--list-w', size.width + 'px');
+    document.body.classList.toggle('narrow-list', size.narrow);
+    setAttr(e, 'aria-valuenow', String(w)); setAttr(e, 'aria-valuemax', String(listWidth(MAX, innerWidth).width));
+    setAttr(e, 'aria-valuetext', size.narrow ? 'Icons' : w + ' pixels');
+    if (O.resized) O.resized();
+  }
+  function setNarrow(on) { size.narrow = on; save(NARROW_KEY, on ? '1' : '0'); drawSize(); }
+  function setWidth(px) { size.width = px; save(WIDTH_KEY, String(px)); setNarrow(false); }
+  function initEdge() {
+    var e = document.getElementById('list-edge'), from = null; // while dragged: where the pointer and the edge began, and the width to come back to
+    e.addEventListener('mousedown', function (ev) { ev.preventDefault(); }); // the focus stays in a half-typed answer
+    e.addEventListener('pointerdown', function (ev) {
+      if (ev.button) return;
+      from = { x: ev.clientX, edge: shownWidth(), width: size.width };
+      e.setPointerCapture(ev.pointerId); e.classList.add('on');
+    });
+    e.addEventListener('pointermove', function (ev) {
+      if (!from || ev.clientX === from.x) return;
+      var to = listWidth(from.edge + ev.clientX - from.x, innerWidth);
+      if (!to.narrow) setWidth(to.width);
+      else if (!size.narrow) { setWidth(from.width); setNarrow(true); }
+    });
+    ['pointerup', 'pointercancel'].forEach(function (k) { e.addEventListener(k, function () { from = null; e.classList.remove('on'); }); });
+    e.addEventListener('dblclick', function () { setNarrow(!size.narrow); });
+    e.addEventListener('keydown', function (ev) {
+      if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+      var w = shownWidth();
+      if (ev.key === 'Enter') setNarrow(!size.narrow);
+      else if (ev.key === 'ArrowRight') setWidth(size.narrow ? MIN : listWidth(w + STEP, innerWidth).width);
+      else if (ev.key === 'ArrowLeft') { if (w > MIN) setWidth(Math.max(MIN, w - STEP)); else if (!size.narrow) setNarrow(true); }
+      else return;
+      ev.preventDefault();
+    });
+    window.addEventListener('resize', drawSize);
+    readSize(); drawSize();
+  }
+
   // J and K follow the list as it is drawn; N looks through everything that needs you, also outside a search.
   function onKey(e) {
     var t = e.target, k = String(e.key || '').toLowerCase();
@@ -293,6 +349,7 @@
       if (O.showList) O.showList(); // and on its own tab
       last.el._ui.find.focus(); return;
     }
+    else if (k === 'b') { if (!matchMedia('(max-width:1049px)').matches) setNarrow(!size.narrow); return; }
     else if (k === '?') return showKeys();
     if (to) O.visit(to.getAttribute('href'));
   }
@@ -301,12 +358,14 @@
   // visit(url): the page's own way to move, which asks before it leaves an unsent answer.
   // ask(id): called by a row's Answer button (below 1050 px).
   // redrawClock(): draws All sessions again.
+  // resized(): called when the list got another width.
   // answerLater(id): called after a row's Later button has set that session aside.
   function init(opts) {
     O = opts;
     document.addEventListener('keydown', onKey);
+    initEdge();
     document.getElementById('keys-btn').addEventListener('click', showKeys);
   }
 
-  return { group: group, match: match, age: age, clock: clock, clockTime: clockTime, needsYou: needsYou, renderList: renderList, renderClock: renderClock, init: init, setLater: setLater };
+  return { group: group, match: match, age: age, clock: clock, listWidth: listWidth, clockTime: clockTime, needsYou: needsYou, renderList: renderList, renderClock: renderClock, init: init, setLater: setLater };
 });

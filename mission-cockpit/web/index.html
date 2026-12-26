@@ -65,11 +65,16 @@ h1,h2,h3,p{margin:0}
 .pulse{animation:pulse 2.2s ease-in-out infinite}
 @keyframes pulse{50%{transform:scale(.72);opacity:.55}}
 
-/* ---- the two panes ---- */
+/* ---- the two panes, and the edge between them ---- */
+#list-edge{display:none}
 #page{position:relative;min-width:0;min-height:100vh;display:flex;flex-direction:column;padding:0 max(var(--side),calc((100% - 1180px)/2));background:var(--bg);overflow-x:clip}
 #sessions{display:flex;flex-direction:column;background:var(--bg)}
 @media (min-width:1050px){
-  .listed #desk{display:grid;grid-template-columns:320px minmax(0,1fr)}
+  body{--w:min(var(--list-w,320px),calc(100vw - 700px))} .narrow-list{--w:64px} /* sessions.js sets both */
+  .listed #desk{display:grid;grid-template-columns:var(--w) minmax(0,1fr)}
+  .listed #list-edge{display:block;position:fixed;z-index:21;top:0;bottom:0;left:calc(var(--w) - 3px);width:11px;cursor:col-resize;touch-action:none}
+  #list-edge:before{content:"";position:absolute;top:0;bottom:0;left:1px;width:2px;background:var(--act);opacity:0;transition:opacity .15s}
+  #list-edge.on:before,#list-edge:focus-visible:before{opacity:1} #list-edge:focus-visible{outline-offset:-3px}
   #sessions{position:sticky;top:0;height:100vh;padding:20px 12px 24px;overflow-y:auto;border-right:1px solid var(--line)}
   #tabs,#back-btn,#menu-btn,.ses-ask,.ses-go{display:none!important}
 }
@@ -105,6 +110,8 @@ h1,h2,h3,p{margin:0}
   .ses-later:focus-visible,.ses:hover .ses-later{opacity:1}
   .ses:has(.ses-later:not([hidden])):hover .ses-time,.ses:has(.ses-later:focus-visible) .ses-time{visibility:hidden}
 }
+@media (min-width:1050px) and (hover:hover){#list-edge:hover:before{opacity:1}}
+@media (min-width:1050px) and (pointer:coarse){.listed #list-edge{width:24px}}
 @media (min-width:1050px) and (hover:none){.ses .ses-later{position:static;margin:0;opacity:1}.ses:has(.ses-later:not([hidden])){display:flex}.ses:has(.ses-later:not([hidden])) .ses-face{flex:1;min-width:0}}
 
 /* ---- the open session ---- */
@@ -411,6 +418,7 @@ body.blank:not(.hangar) :is(#status,#crew){visibility:hidden} /* its events have
   <div id="session-list"></div>
   <button class="btn" id="keys-btn">Keyboard</button>
 </aside>
+<div id="list-edge" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sessions" aria-label="Width of the session list" aria-valuemin="64"></div>
 <div id="page">
 <div id="bar"><button class="btn" id="back-btn"><svg class="ic" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2L2 10l8 8"/></svg>Sessions</button><b id="bar-name" aria-hidden="true"></b><button class="btn" id="menu-btn" aria-expanded="false" aria-controls="top">Menu</button></div>
 <section id="mission" aria-label="Mission">
@@ -468,7 +476,7 @@ body.blank:not(.hangar) :is(#status,#crew){visibility:hidden} /* its events have
 <div id="live" class="sr" role="status"></div>
 <div id="toast" aria-hidden="true"></div>
 <div id="tip"></div>
-<dialog id="keys" aria-labelledby="keys-title"><h2 id="keys-title">Keyboard</h2><dl><dt>J</dt><dd>Next session</dd><dt>K</dt><dd>Previous session</dd><dt>N</dt><dd>Next session that needs you</dd><dt>A</dt><dd>All sessions</dd><dt>/</dt><dd>Find a session</dd><dt>?</dt><dd>Show these keys</dd></dl><form method="dialog"><button class="btn">Close</button></form></dialog>
+<dialog id="keys" aria-labelledby="keys-title"><h2 id="keys-title">Keyboard</h2><dl><dt>J</dt><dd>Next session</dd><dt>K</dt><dd>Previous session</dd><dt>N</dt><dd>Next session that needs you</dd><dt>A</dt><dd>All sessions</dd><dt>B</dt><dd>Icons or the full list</dd><dt>/</dt><dd>Find a session</dd><dt>?</dt><dd>Show these keys</dd></dl><form method="dialog"><button class="btn">Close</button></form></dialog>
 <div id="notice" role="status"></div>
 
 <script src="core.js"></script>

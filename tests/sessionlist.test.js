@@ -936,3 +936,42 @@ test('an answer half typed keeps its text and the focus while the list is resize
   p.doc.on.keydown.forEach(f => f({ key: 'b', target: box, preventDefault() {} })); assert.ok(narrowed(p), 'B in a text field is a letter');
 });
 test('below 1050 px B does nothing', async () => { const p = await open({ phone: true, path: '/' }); press(p, 'b'); assert.ok(!narrowed(p)); });
+
+/* ---------- the strip of icons (v1.15.0) ---------- */
+const strip = o => open({ saved: { 'cockpit-list-narrow': '1' }, ...o });
+const over = (p, id) => link(p, id).emit('pointerover', { pointerType: 'mouse' }), card = p => (p.$('tip').style.display === 'block' ? p.$('tip').textContent : null);
+const again = (p, list) => { p.list = list; now(p).emit('sessions', list); p.tick(); };
+
+test('icons: pointing at one shows its name, line, project, branch and age, as text; leaving, Esc and a click put it away', async () => {
+  const p = await strip({ list: [...LIST, S('x', 'turn', { label: '<img src=x>', project: null, branch: undefined, view: { line: '' } })] });
+  const away = { leave: () => p.$('session-list').emit('pointerleave'), esc: () => press(p, 'Escape'), click: () => link(p, 'a').click(), blur: () => link(p, 'a').emit('focusout') };
+  for (const k of Object.keys(away)) {
+    over(p, 'a'); for (const t of ['Session a', 'Line a', 'acme, main', '1 min']) assert.ok(card(p).includes(t), t);
+    away[k](); assert.equal(card(p), null, k);
+  }
+  over(p, 'x'); assert.ok(card(p).includes('<img src=x>')); assert.equal(p.$('tip').querySelector('img'), null);
+  assert.ok(card(p).includes('Your turn'));
+});
+test('icons: the card shows for the keyboard too, follows its session, and goes when that leaves the list', async () => {
+  const p = await strip(); link(p, 'c').focus(); link(p, 'c').emit('focusin'); assert.ok(card(p).includes('Line c'));
+  again(p, LIST.map(s => (s.id === 'c' ? S('c', 'working', { view: { line: 'Now testing' } }) : s))); assert.ok(card(p).includes('Now testing'));
+  again(p, LIST.filter(s => s.id !== 'c')); assert.equal(card(p), null);
+  over(p, 'a'); assert.ok(card(p)); press(p, 'b'); assert.equal(card(p), null, 'the full list needs no card');
+  over(p, 'a'); assert.equal(card(p), null);
+});
+test('icons: a row still says its name and line, and the browser shows no second card', async () => {
+  const p = await strip();
+  assert.match(link(p, 'a').textContent, /Session a.*Line a/); assert.equal(link(p, 'a').getAttribute('title'), null);
+  press(p, 'b'); assert.equal(link(p, 'a').getAttribute('title'), 'Session a, acme, main');
+});
+test('icons: a search is cleared, so no session is hidden; / and Find bring the list and the field back', async () => {
+  const p = await open(), find = p.$('session-list').querySelector('input');
+  find.value = 'Session b'; find.emit('input'); assert.deepEqual(shown(p), ['b']);
+  press(p, 'b'); assert.equal(find.value, ''); assert.equal(shown(p).length, 4);
+  press(p, '/'); assert.ok(!narrowed(p)); assert.equal(p.doc.activeElement, find);
+  press(p, 'b'); p.$('session-list').querySelector('.ses-look').click(); assert.ok(!narrowed(p)); assert.equal(p.doc.activeElement, find);
+});
+test('icons: below 1050 px a saved strip changes nothing', async () => {
+  const p = await strip({ phone: true, path: '/' }); over(p, 'a'); assert.equal(card(p), null);
+  assert.equal(link(p, 'a').getAttribute('title'), 'Session a, acme, main');
+});

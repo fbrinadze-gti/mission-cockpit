@@ -123,19 +123,26 @@
   }
 
   function build(el) {
-    var ui = { rows: Object.create(null), groups: {}, all: false, find: make('input', 'ses-find'), none: make('p', 'ses-none') };
+    var ui = { rows: Object.create(null), groups: {}, all: false, find: make('input', 'ses-find'), none: make('p', 'ses-none'), look: button('btn ses-look', '', search) };
+    ui.look.appendChild(make('span', '', 'Find a session'));
     ui.find.setAttribute('type', 'search'); ui.find.setAttribute('placeholder', 'Find a session'); ui.find.setAttribute('aria-label', 'Find a session');
     ui.find.addEventListener('input', function () { ui.fresh = true; redraw(); });
     el.addEventListener('pointerenter', function () { ui.over = true; });
     // A click leaves the focus on its row: that alone does not hold the order.
-    el.addEventListener('pointerleave', function () { ui.over = false; ui.clicked = document.activeElement; redraw(); });
-    el.appendChild(ui.find);
+    el.addEventListener('pointerleave', function () { ui.over = false; ui.clicked = document.activeElement; hideCard(); redraw(); });
+    // Icons only: what the pointer or the keyboard is on is told in a card.
+    ['pointerover', 'focusin'].forEach(function (k) { el.addEventListener(k, function (e) {
+      var row = icons && e.target.closest('.ses');
+      if (row) showCard(row.getAttribute('data-id')); else hideCard();
+    }); });
+    ['focusout', 'click'].forEach(function (k) { el.addEventListener(k, hideCard); });
+    el.appendChild(ui.look); el.appendChild(ui.find);
     GROUPS.forEach(function (x) {
       var g = ui.groups[x[0]] = { root: make('section', 'ses-group'), n: make('span'), rows: make('div') }, h = make('h2', '', x[1] + ' ');
       g.root.setAttribute('data-group', x[0]);
       h.appendChild(g.n); g.root.appendChild(h); g.root.appendChild(g.rows); el.appendChild(g.root);
     });
-    ui.more = button('btn', '', function () {
+    ui.more = button('btn ses-more', '', function () {
       ui.all = true; redraw();
       var next = ui.groups.earlier.rows.children[EARLIER]; // the button is gone: go on where it was
       if (next) next.querySelector('a').focus();
@@ -168,7 +175,8 @@
     setText(r.name, name);
     setText(r.line, !word || line === word ? line : line ? word + '. ' + line : word);
     setText(r.time, age(now - ((NEEDS[v.state] ? v.since : s.last) || now)));
-    setAttr(r.a, 'title', [name, s.project && Core.visible(s.project), s.branch && Core.visible(s.branch)].filter(Boolean).join(', '));
+    r.where = [s.project, s.branch].filter(Boolean).map(Core.visible).join(', ');
+    if (icons) r.a.removeAttribute('title'); else setAttr(r.a, 'title', [name, r.where].filter(Boolean).join(', '));
     if (current) setAttr(r.a, 'aria-current', 'page'); else if (r.a.getAttribute('aria-current')) r.a.removeAttribute('aria-current');
     r.later.hidden = groupName !== 'needs';
     setAttr(r.later, 'aria-label', 'Later: ' + name);
@@ -200,8 +208,24 @@
     ui.more.hidden = !cut; setText(ui.more, 'Show all, ' + cut + ' more');
     var any = Object.keys(seen).length;
     ui.none.hidden = !!any; setText(ui.none, any ? '' : text ? 'No session matches.' : 'No sessions yet.');
+    if (carded) { if (ui.rows[carded]) showCard(carded); else hideCard(); }
     // Moving a row takes the focus out of it.
     if (focused && focused !== document.activeElement && el.contains(focused)) focused.focus({ preventScroll: true });
+  }
+
+  // ---- the card of one icon ----
+  var icons = false, carded = null; // is the list icons only, on this page now; the session whose card shows
+  function showCard(id) {
+    var r = last.el._ui.rows[id], esc = Core.esc;
+    if (!r) return hideCard();
+    carded = id;
+    O.tip(r.el, '<div class="t1">' + esc(r.name.textContent) + '</div>' + (r.line.textContent ? '<div>' + esc(r.line.textContent) + '</div>' : '') +
+      '<div class="t2">' + esc([r.where, r.time.textContent].filter(Boolean).join(', ')) + '</div>');
+  }
+  function hideCard() { if (carded) { carded = null; O.hideTip(); } }
+  function search() {
+    if (icons) setNarrow(false);
+    last.el._ui.find.focus();
   }
 
   // ---- the shared clock ----
@@ -294,8 +318,18 @@
     document.body.classList.toggle('narrow-list', size.narrow);
     setAttr(e, 'aria-valuenow', String(w)); setAttr(e, 'aria-valuemax', String(listWidth(MAX, innerWidth).width));
     setAttr(e, 'aria-valuetext', size.narrow ? 'Icons' : w + ' pixels');
+    if (icons !== (size.narrow && !onPhone())) {
+      icons = !icons; hideCard();
+      ['hangar-btn', 'keys-btn'].forEach(function (id) { var b = document.getElementById(id); if (icons) b.title = b.textContent; else b.removeAttribute('title'); });
+      if (last) {
+        var ui = last.el._ui; ui.look.title = 'Find a session';
+        if (icons && ui.find.value) { ui.find.value = ''; ui.fresh = true; } // or it would hide sessions with nothing to show for it
+        redraw();
+      }
+    }
     if (O.resized) O.resized();
   }
+  function onPhone() { return matchMedia('(max-width:1049px)').matches; } // one page at a time: no edge, no icons
   function setNarrow(on) { size.narrow = on; save(NARROW_KEY, on ? '1' : '0'); drawSize(); }
   function setWidth(px) { size.width = px; save(WIDTH_KEY, String(px)); setNarrow(false); }
   function initEdge() {
@@ -330,6 +364,7 @@
   // J and K follow the list as it is drawn; N looks through everything that needs you, also outside a search.
   function onKey(e) {
     var t = e.target, k = String(e.key || '').toLowerCase();
+    if (k === 'escape') hideCard();
     if (!last || last.el.closest('[hidden]') || e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
     if (t && (t.isContentEditable || t.closest && t.closest('input,textarea,select') && !/^(radio|checkbox)$/.test(t.type))) return;
     if (document.querySelector('dialog[open]') || window.CockpitMotion.sheetOpen()) return;
@@ -347,9 +382,9 @@
       e.preventDefault();
       if (last.el.closest('[inert]')) O.visit('/'); // a narrow page shows the list only there
       if (O.showList) O.showList(); // and on its own tab
-      last.el._ui.find.focus(); return;
+      search(); return;
     }
-    else if (k === 'b') { if (!matchMedia('(max-width:1049px)').matches) setNarrow(!size.narrow); return; }
+    else if (k === 'b') { if (!onPhone()) setNarrow(!size.narrow); return; }
     else if (k === '?') return showKeys();
     if (to) O.visit(to.getAttribute('href'));
   }
@@ -358,6 +393,7 @@
   // visit(url): the page's own way to move, which asks before it leaves an unsent answer.
   // ask(id): called by a row's Answer button (below 1050 px).
   // redrawClock(): draws All sessions again.
+  // tip(el, html), hideTip(): the page's card, beside el.
   // resized(): called when the list got another width.
   // answerLater(id): called after a row's Later button has set that session aside.
   function init(opts) {

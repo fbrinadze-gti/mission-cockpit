@@ -123,6 +123,14 @@ test('from 1050 px the session list stands left at the width you chose, 320 px a
   assert.match(at('min-width:1050px', '.listed #list-edge'), /display:block/);
   assert.match(at('min-width:1050px'), /#tabs[^{]*\{display:none/);
 });
+test('from 1050 px every state has its own icon in the list, at both widths; a phone keeps the dots', () => {
+  const icon = st => (at('min-width:1050px').match(new RegExp('\\.is-' + st + '[^{}]*\\{--icon:(url\\("data:image/svg\\+xml,[^"]+"\\))')) || [])[1];
+  const six = ['question', 'plan', 'working', 'stuck', 'turn', 'done'].map(icon);
+  assert.ok(six.every(Boolean)); assert.equal(new Set(six).size, 6);
+  assert.match(at('min-width:1050px'), /\.is-question,\.is-permission\{--icon/);
+  assert.match(at('min-width:1050px'), /\.ses a:before[^{}]*\{[^}]*mask:var\(--icon\)[^}]*forced-color-adjust:none/);
+  assert.doesNotMatch(at('max-width:1049px'), /--icon/);
+});
 test('below 1050 px one page shows at a time, with the tab bar: Sessions and Clock', () => {
   assert.match(at('max-width:1049px', '#sessions'), /position:fixed;inset:0/);
   assert.match(at('max-width:1049px'), /\.listed\.hangar #tabs\{display:grid\}/);

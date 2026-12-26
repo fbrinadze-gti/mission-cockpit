@@ -50,6 +50,7 @@ function fits(el, sel) {
 class El {
   constructor(tag, doc) {
     Object.assign(this, { tag, doc, attrs: {}, parentNode: null, style: {}, on: {}, value: '', scrollTop: 0, scrollHeight: 0, clientHeight: 0, clientWidth: 1200, offsetLeft: 0, offsetWidth: 0 });
+    Object.defineProperty(this.style, 'setProperty', { value(k, v) { this[k] = String(v); } });
     this._nodes = []; this.pending = this.drawn = null; this.writes = 0;
     // With motion on: each animation is kept in doc.motion, and lasts until a test calls its onfinish.
     if (doc.motion) this.animate = frames => { const a = { el: this, frames, cancel() {} }; doc.motion.push(a); return a; };
@@ -103,7 +104,7 @@ class El {
   click() { this.emit('click'); }
   focus() { this.doc.activeElement = this; }
   blur() { if (this.doc.activeElement === this) this.doc.activeElement = null; }
-  select() {} scrollIntoView() {} setSelectionRange() {}
+  select() {} scrollIntoView() {} setSelectionRange() {} setPointerCapture() {}
   showModal() { this.attrs.open = ''; } close() { delete this.attrs.open; }
   // Every block stacks: an element is as tall as its children, a line of text 20 px. Enough to see a chart move.
   get offsetHeight() {

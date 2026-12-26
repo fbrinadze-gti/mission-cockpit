@@ -2,6 +2,12 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [1.15.0] - 2026-12-25
+
+### Added
+- **A session list you can slide.** Drag its edge to the width you want, or down to a strip of icons to give the timeline the room. Double-click the edge or press B to switch. Point at an icon to read which session it is and what it says. Your browser remembers the width. On windows at least 1050 px wide.
+- **An icon for each state,** in place of the dots: a question, a plan, working, stuck, your turn and done. You no longer need the colour to tell them apart.
+
 ## [1.14.0] - 2026-12-25
 
 ### Added

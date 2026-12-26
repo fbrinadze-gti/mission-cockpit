@@ -1174,7 +1174,8 @@ function cardLater(c) {
   CockpitSessions.setLater(c.sid, v && /^(question|plan|permission)$/.test(v.state) ? v.since : c.t);
   endSheet('Set aside');
 }
-CockpitSessions.init({ visit: visit, ask: askInSheet, redrawClock: renderHangar, glide: CockpitMotion.glide, showList: function () { showTab('sessions'); }, answerLater: function () { $('live').textContent = 'Set aside until Claude asks something new'; } });
+CockpitSessions.init({ visit: visit, ask: askInSheet, redrawClock: renderHangar, glide: CockpitMotion.glide, resized: function () { dirty = true; }, hideTip: function () { if (!pinned) hideTip(); },
+  tip: function (el, html) { if (pinned) return false; var r = el.getBoundingClientRect(); showTip({ clientX: r.right - 8, clientY: r.top - 14 }, html); return true; }, showList: function () { showTab('sessions'); }, answerLater: function () { $('live').textContent = 'Set aside until Claude asks something new'; } });
 $('replay-btn').addEventListener('click', function () { if (recorded.length) leave(startReplay); });
 // Clipboard API where allowed, else a hidden textarea + execCommand (older browsers, denied permission).
 function copyText(text, done) {

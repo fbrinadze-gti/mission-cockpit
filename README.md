@@ -59,7 +59,7 @@ The page opens by itself when the first task of a feature is filed. If a cockpit
 - **Story and Details.** Story says what happened in plain sentences, such as which tasks a finished one unblocked. Details is the full log.
 - **Tasks and Agents.** Switch to one lane per agent, with busy time and gaps.
 - **Waiting and stuck.** What needs you is at the top, in amber. An agent going in circles is marked, and Claude is told. A stuck task offers **Copy recovery prompt**.
-- **A list that makes room.** Drag the edge of the session list to any width, or down to icons. B switches between the two.
+- **A list that makes room.** Drag the edge of the session list to any width, or down to short names. B switches between the two.
 - **Keyboard.** J and K move between sessions, N opens the next one that needs you, ? lists the rest.
 - **Also.** **Replay**, **Copy summary** (Markdown for a pull request), desktop notifications, and light and dark themes.
 

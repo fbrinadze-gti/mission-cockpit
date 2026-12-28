@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## [Unreleased]
+## [1.16.0] - 2026-12-28
 
 ### Added
 - **Agents say where they are.** A task under way shows its agent's own sentence in quotation marks under what the cockpit saw, with how far along it is, what it is unsure of and how old that is. The Story keeps each one. Agents send it with the task update they already make (`report`, `progress` and `concern` in its metadata), and the skill tells them when. Secrets are masked, and reports stay on your machine. Claude Code only.

@@ -57,6 +57,7 @@ The page opens by itself when the first task of a feature is filed. If a cockpit
 - **Header.** The mission, how many tasks are done, when it should finish and the cost so far. **More numbers** shows the rest.
 - **Timeline.** One row per task, with its state in words, its bar and its own sentences. A waiting task says what it waits for; point at it to see the arrows (Claude Code). It opens on now; **Whole mission** shows all of it. A session without tasks shows what happened turn by turn.
 - **Story and Details.** Story says what happened in plain sentences, such as which tasks a finished one unblocked. Details is the full log.
+- **What the agent says.** Under what the cockpit saw, a task shows its agent's own words in quotation marks: where it is, how far along, and what it is unsure of. An agent that goes 10 minutes and 5 calls without updating its task gets one reminder. Claude Code only, and a sub-agent needs the `TaskUpdate` tool. Reports stay on your machine: they are not in the team board, the API or the PR summary.
 - **Tasks and Agents.** Switch to one lane per agent, with busy time and gaps.
 - **Waiting and stuck.** What needs you is at the top, in amber. An agent going in circles is marked, and Claude is told. A stuck task offers **Copy recovery prompt**.
 - **A list that makes room.** Drag the edge of the session list to any width, or down to short names. B switches between the two.
@@ -232,7 +233,7 @@ flowchart LR
 | Part | What it does |
 |---|---|
 | `hooks/hooks.json` | Listens to `SessionStart`, `UserPromptSubmit`, `Pre/PostToolUse` (TaskCreate, TaskUpdate, TodoWrite, Agent), `SubagentStart/Stop`, `Stop` and `SessionEnd`. Every other tool call's end (and the start of the ones that can take a while or wait on you: shell, web, questions, plan approval, Monitor, MCP tools), `PostToolUseFailure`, `Notification` (blocking prompts only) and `PreCompact` go through **background** hooks, so Claude never waits for them. On `Stop` the hook adds up token usage from the session transcript, reading only what's new since the last turn. |
-| `scripts/hook.js` | Turns each hook payload into a small event, masks secrets and posts it. Starts the server if it isn't running. It never blocks or breaks Claude: it exits 0, except to hand a looping agent its one-line note after the call has already run. |
+| `scripts/hook.js` | Turns each hook payload into a small event, masks secrets and posts it. Starts the server if it isn't running. It never blocks or breaks Claude: it exits 0, except to hand an agent a one-line note, that it is looping or that its task needs an update, after the call has already run. |
 | `scripts/ask.js` | Waits beside a question or plan prompt for your answer from the page, and hands over notes. On any failure it exits quietly and the terminal prompt is unaffected. |
 | `scripts/server.js` | HTTP, authentication and routing for the local cockpit: streams events to open pages and opens the browser. |
 | `scripts/sessions.js` | Keeps one event log per session, saves it to disk and applies the retention rules. |
@@ -246,7 +247,7 @@ flowchart LR
 | `scripts/replies.js`, `plans.js`, `changes.js` | Open cards and notes (memory only); saved plan versions; the read-only git diff. |
 | `web/gantt.js` | The timeline chart (Tasks and Agents views), shared by the cockpit page and the team board page. |
 | `web/board.html`, `board.css`, `board-page.js` | The team board page. |
-| `skills/cockpit` | Teaches Claude to plan in tasks, wire dependencies, keep status honest and tag sub-agents with task numbers, and what the loop note means. It also adds `/cockpit` (open, status, demo, stop, summary). |
+| `skills/cockpit` | Teaches Claude to plan in tasks, wire dependencies, keep status honest and tag sub-agents with task numbers, to say where they are, and what the loop note and the reminder mean. It also adds `/cockpit` (open, status, demo, stop, summary). |
 
 ## Get the most out of it
 

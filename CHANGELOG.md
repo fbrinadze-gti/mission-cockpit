@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 ## [Unreleased]
 
 ### Added
+- **Agents say where they are.** A task under way shows its agent's own sentence in quotation marks under what the cockpit saw, with how far along it is, what it is unsure of and how old that is. The Story keeps each one. Agents send it with the task update they already make (`report`, `progress` and `concern` in its metadata), and the skill tells them when. Secrets are masked, and reports stay on your machine. Claude Code only.
+- **A reminder for a task nobody updates.** An agent that has gone 10 minutes and 5 calls without updating its task is told so once, after a call that has already run. Nothing is blocked.
 - **A map of the page for contributors.** [docs/ui-map.md](docs/ui-map.md) lists every screen and component with its selector, code and styles. A test keeps its names in step with the page.
 
 ## [1.15.1] - 2026-12-25

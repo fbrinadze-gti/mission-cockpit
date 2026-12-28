@@ -11,6 +11,7 @@ A live local page for Claude Code and Codex. When your agent starts building som
 - **Changes by task** (needs git): every changed file under its task, marked shared when several tasks edited it, or under "Not tied to a task". CI or linter findings land on the task that edited the file.
 - **Agents**: who is working, on which task, and what it costs. Switch the timeline to one lane per agent.
 - **Signals**: what needs you at the top, desktop notifications (opt-in), and loop detection that also tells the looping agent.
+- **What the agent says**: its own words on where it is, how far along and what it is unsure of, and one reminder when its task has had no update for 10 minutes (Claude Code only).
 - **Also**: a picture of a finished mission to share, Replay, Copy summary, a recap picture with no file names, prompts or cost, a light theme, and an opt-in team board.
 
 ## Install

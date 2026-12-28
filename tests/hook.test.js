@@ -390,6 +390,7 @@ test('review: the loop note is written before the hook ends, not cut off by proc
 test('review: the skill names the note the main agent actually gets (#61)', () => {
   const skill = fs.readFileSync(path.join(__dirname, '../mission-cockpit/skills/cockpit/SKILL.md'), 'utf8');
   assert.match(skill, /Cockpit: you are looping/);
+  assert.match(skill, /Cockpit: task #/, 'and the reminder');
 });
 
 test('Opus 5.6 and Sonnet 5.6 are priced', () => {

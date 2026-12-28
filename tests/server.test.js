@@ -708,6 +708,26 @@ test('#61: the activity hook prints the note and exits 2 when told of a loop, el
   assert.deepEqual([(await fail(4)).code, (await fail(4)).err], [0, '']);
 });
 
+test('v1.16.0: one response carries the reminder, and a restarted server does not send it again', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-nudge-'));
+  const t0 = Date.now() - 20 * 60e3, sid = 'nudge';
+  const tool = (i, t) => ({ sid, kind: 'tool', name: 'Bash', summary: 'c' + i, fp: 'f' + i, t });
+  fs.mkdirSync(path.join(dir, 'sessions'));
+  fs.writeFileSync(path.join(dir, 'sessions', sid + '.json'), JSON.stringify({ id: sid, events: [{ sid, kind: 'task_create', id: '1', subject: 'Build', t: t0 },
+    { sid, kind: 'task_update', id: '1', status: 'in_progress', t: t0 }, ...[1, 2, 3, 4].map(i => tool(i, t0 + i))] }));
+  let s = await serverOn(dir);
+  const post = async ev => JSON.parse((await req('POST', '/api/event', ev, { 'x-cockpit': s.token }, s.port)).body);
+  try {
+    const got = [await post(tool(5, t0 + 11 * 60e3)), await post(tool(6, t0 + 12 * 60e3))];
+    assert.deepEqual(got.map(r => r.nudge), [{ id: '1', agent: 'main', min: 11 }, undefined]);
+    const gone = new Promise(r => s.srv.on('exit', r));
+    await req('POST', '/api/shutdown', {}, { 'x-cockpit': s.token }, s.port);
+    await gone; // it writes the log on its way out
+    s = await serverOn(dir);
+    assert.equal((await post(tool(7, t0 + 13 * 60e3))).nudge, undefined);
+  } finally { await s.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('#87: the v1 read routes need the key, list sessions and serve one state', async () => {
   const sid = 'v1-' + Date.now();
   const post = ev => req('POST', '/api/event', Object.assign({ sid, t: Date.now() }, ev), { 'x-cockpit': TOKEN });

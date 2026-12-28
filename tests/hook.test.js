@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { normalize, redact, extractId, readUsage, priceFor, notice, loopNote, LONG_TOOLS } = require('../mission-cockpit/scripts/hook.js');
+const { normalize, redact, extractId, readUsage, priceFor, notice, loopNote, nudgeNote, output, LONG_TOOLS } = require('../mission-cockpit/scripts/hook.js');
 
 const base = { session_id: 's', cwd: '/repo' };
 delete process.env.CLAUDE_PROJECT_DIR; // tests run inside Claude Code may inherit it
@@ -423,4 +423,16 @@ test('a report in a TaskUpdate is read from its metadata: masked, cut to length,
   assert.doesNotMatch(up({ report: 'y'.repeat(190) + ' password=hunter2hunter2' }).report, /hunter/);
   assert.doesNotMatch(up({ concern: 'token=hunter2hunter2' }).concern, /hunter/);
   for (const bad of ['nonsense', null, undefined, 3, ['report']]) assert.deepEqual([up(bad).id, 'report' in up(bad)], ['4', false]);
+});
+
+test('the reminder: what it says, on the loop note\'s route, and never with a loop note', () => {
+  const text = 'task #4 has had no update for 12 minutes. Use TaskUpdate to set its status, and put one sentence on where you are in metadata.report. If it is finished, mark it completed.';
+  const nudge = { id: '4', agent: 'main', min: 12 }, loop = { agent: 'main', text: 'x' };
+  assert.equal(nudgeNote({ nudge }), 'Cockpit: ' + text);
+  assert.match(nudgeNote({ nudge: { ...nudge, agent: 'backend-dev' } }), /^Cockpit: task #4 \(backend-dev\) has had no update/);
+  assert.equal(nudgeNote({ ok: true }), null);
+  assert.equal(nudgeNote(null), null);
+  assert.equal(output({ loop, nudge }, 'activity', 'claude').stderr, loopNote({ loop }));
+  assert.deepEqual(output({ nudge }, 'activity', 'claude'), { stdout: null, stderr: nudgeNote({ nudge }), exitCode: 2 });
+  assert.equal(output({ nudge }, 'tasks', 'claude').stderr, null);
 });

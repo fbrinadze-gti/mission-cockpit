@@ -172,7 +172,7 @@ function handleEvent(raw) {
     const ag = got.s.state.agents[m.agent];
     loop = { agent: !m.agent || m.agent === 'main' ? 'main' : (ag && ag.type) || 'a sub-agent', text: (got.s.state.loops[m.agent || 'main'] || {}).text || m.text };
   }
-  return { loop, ok: true, opened: !!open.opened, reused: open.reused, url: cfg.pageUrl(s.id, PAGE_KEY), mission: s.state.mission };
+  return { loop, nudge: s.state.nudge || undefined, ok: true, opened: !!open.opened, reused: open.reused, url: cfg.pageUrl(s.id, PAGE_KEY), mission: s.state.mission };
 }
 
 // An open card's entry in the log. The question and the plan themselves never go in an event.

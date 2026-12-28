@@ -53,6 +53,7 @@
       openTools: {},       // tool_use_id -> {t, who, agent}: calls started and not yet finished
       doneTools: {},       // tool_use_id -> 1: finished before its start arrived (async hooks race)
       prior: null,         // {agentType: ms, '*': ms}: typical task time from this project's history (#15)
+      nudge: null,         // the reminder the last event calls for: {id, agent, min}, see nudgeTrack
       finished: [],        // tasks completed by the last event: [{agent, ms}], for the server's history
       plan: null           // {version, decision, t}: the latest plan; its text is only on the server (plans.js)
     };
@@ -436,6 +437,17 @@
     if (p) tk.report.progress = [+p[1], +p[2]];
     if (typeof ev.concern === 'string') tk.report.concern = ev.concern || null;
   }
+  // An agent at work whose task has gone without a TaskUpdate for NUDGE_MS and NUDGE_CALLS of its own calls is
+  // reminded, once per update. Calls count too, so that one long build is not taken for neglect.
+  var NUDGE_MS = 10 * 60e3, NUDGE_CALLS = 5;
+  function nudgeTrack(st, t, who, looped) {
+    var tk = st.tasks[storyTask(st, who)], told = tk && tk.status === 'in_progress' && tk.told; // no told: a todo list or a plan
+    if (!told) return;
+    told.calls += 1;
+    if (told.nudged || looped || told.calls < NUDGE_CALLS || t - told.t < NUDGE_MS) return; // a loop warning goes first
+    told.nudged = true;
+    st.nudge = { id: tk.id, agent: who === 'main' ? who : st.agents[who].type, min: Math.floor((t - told.t) / 60e3) };
+  }
   // The same report again is not news.
   function sameReport(a, b) { return !!a && a.text === b.text && a.concern === b.concern && String(a.progress) === String(b.progress); }
 
@@ -588,6 +600,7 @@
     var who = agentKeyFor(st, ev.agent) || 'main';
     if (ev.kind === 'budget') return; // budgets were removed (#72); an older saved log may still hold one
     st.finished = [];
+    st.nudge = null;
     if (ev.kind === 'waiting' && st.meta.status === 'ended') return st; // a notice that lands late: nobody is left to answer
     st.meta.started = st.meta.started || t;
     st.meta.last = t;
@@ -665,6 +678,7 @@
         if (ak && ev.status === 'in_progress') linkAgentTask(st, st.agents[ak], tu);
         setStatus(st, tu, ev.status, t, who);
         takeReport(st, tu, ev, t, who);
+        tu.told = { t: t, calls: 0, nudged: false };
         if ((ev.addBlockedBy || []).length) pushLog(st, t, who, 'dep', 'TASK #' + tu.id + ' WAITS ON #' + ev.addBlockedBy.join(', #'));
         if ((ev.addBlocks || []).length) pushLog(st, t, who, 'dep', 'TASK #' + tu.id + ' BLOCKS #' + ev.addBlocks.join(', #'));
         break;
@@ -761,7 +775,9 @@
         var failText = (ev.name || 'tool') + ' failed' + (ev.error ? ': ' + trunc(ev.error, 120) : '');
         pushLog(st, t, who, ev.ok === false ? 'err' : 'tool', ev.ok === false ? failText : (ev.name || 'tool') + '  ' + trunc(ev.summary || '', 140));
         if (ev.ok === false) pushMark(st, t, 'err', failText, null, who);
+        var wasLoop = st.loops[who];
         loopTrack(st, t, ev, who);
+        if (!ev.agent || agentKeyFor(st, ev.agent)) nudgeTrack(st, t, who, !!st.loops[who] && st.loops[who] !== wasLoop);
         // These two succeed only once the user has answered, on the page or in the terminal.
         if (ev.ok !== false && !ev.unanswered && (ev.name === 'AskUserQuestion' || ev.name === 'ExitPlanMode')) answered(st, t, ev.agent || null);
         break;

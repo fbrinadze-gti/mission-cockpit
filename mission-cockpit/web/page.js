@@ -765,7 +765,7 @@ function renderCrew() {
     return '<span class="who' + (lp ? ' stuck' : '') + '" style="--c:' + color(key) + '"><i class="lamp' + (live ? ' pulse' : '') + '"></i><b>' + esc(name) + '</b> ' + (lp ? 'stuck' : what) + '</span>';
   }
   var back = st.agentOrder.length - run.length;
-  put($('crew-btn'), th('<span>Agents</span>' + who('main', st.meta.app === 'codex' ? 'Codex' : 'Claude', said[1] === 'working' || said[1] === 'stuck', esc((said[1] === 'stuck' ? 'Working' : said[0]).toLowerCase())) + // stuck itself comes from the loop: it may be another agent's
+  put($('crew-btn'), th('<span>Agents</span>' + who('main', Core.appName(st), said[1] === 'working' || said[1] === 'stuck', esc((said[1] === 'stuck' ? 'Working' : said[0]).toLowerCase())) + // stuck itself comes from the loop: it may be another agent's
     run.slice(0, 6).map(function (k) { var a = st.agents[k]; return who(k, String(a.type || 'agent').split(':').pop(), true, 'working, ' + dur(now() - a.started)); }).join('') +
     (run.length > 6 ? '<span class="who">' + (run.length - 6) + ' more working</span>' : '') + (back ? '<span class="who">' + back + ' finished</span>' : '')));
 }
@@ -774,7 +774,7 @@ function renderAgents() {
   if ($('agents').hidden) return;
   var html = [], said = stateNow(), busy = said[1] === 'working' || said[1] === 'stuck';
   var mainTasks = Core.missionTasks(st, curMission()).filter(function (t) { var o = ownerOf(t); return o && o.key === 'main' && t.status === 'in_progress'; });
-  html.push('<div class="agent" style="--c:var(--ink)" data-agent="main"><div class="hd"><span class="lamp ' + (busy ? 'ok pulse' : said[1] === 'done' ? '' : 'warn') + '"></span><span class="ty">' + (st.meta.app === 'codex' ? 'Codex' : 'Claude') + '</span>' + loopBadge('main') + '<span class="st ' + (busy ? 'run' : '') + '">' + esc(said[1] === 'stuck' && !loopOf('main') ? 'Working' : said[0]) + '</span></div>' +
+  html.push('<div class="agent" style="--c:var(--ink)" data-agent="main"><div class="hd"><span class="lamp ' + (busy ? 'ok pulse' : said[1] === 'done' ? '' : 'warn') + '"></span><span class="ty">' + Core.appName(st) + '</span>' + loopBadge('main') + '<span class="st ' + (busy ? 'run' : '') + '">' + esc(said[1] === 'stuck' && !loopOf('main') ? 'Working' : said[0]) + '</span></div>' +
     '<div class="ds">Orchestrator · ' + st.tools + ' tool calls' + usageTxt(st.mainUsage) + '</div>' + loopLine('main') +
     (st.mainLast ? '<div class="ln">↳ ' + esc(st.mainLast) + '</div>' : '') +
     (mainTasks.length ? '<div>' + mainTasks.map(function (t) { return '<span class="chip run">#' + esc(t.id) + ' ' + esc(Core.trunc(t.subject, 26)) + '</span>'; }).join('') + '</div>' : '') + '</div>');

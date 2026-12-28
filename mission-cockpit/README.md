@@ -2,7 +2,7 @@
 
 See what your agents are doing, and answer them without leaving the page.
 
-A live local page for Claude Code and Codex. When your agent starts building something, your browser opens a cockpit for that session.
+A live local page for Claude Code, Codex, Antigravity and Kiro, with experimental support for Gemini CLI. When your agent starts building something, your browser opens a cockpit for that session.
 
 - **Your sessions**: a list with what needs you first, search, **Later**, keyboard shortcuts, and all recent sessions on one clock.
 - **Living timeline**: one row per task, with its state in words, its bar, an expected finish and plain sentences about what happened. The full log is under Details. A session without tasks shows what happened turn by turn.
@@ -22,7 +22,7 @@ Needs Node 18 or later on your PATH (Codex doesn't need Node itself, but its hoo
 claude plugin install mission-cockpit --marketplace fbrinadze-gti/mission-cockpit
 ```
 
-Run it in your terminal (Claude Code 2.1.292 or later), then start Claude Code. On an older version run `/plugin marketplace add fbrinadze-gti/mission-cockpit`, then `/plugin install mission-cockpit@mission-cockpit-local`. For Codex, run `codex plugin marketplace add fbrinadze-gti/mission-cockpit`, enable it in `/plugins` and approve its hooks in `/hooks`. Notes reach interactive terminal sessions only, and answering is Claude Code only. To see it right away, run `/cockpit demo` or `node scripts/cli.js demo` from this folder.
+Run it in your terminal (Claude Code 2.1.292 or later), then start Claude Code. On an older version run `/plugin marketplace add fbrinadze-gti/mission-cockpit`, then `/plugin install mission-cockpit@mission-cockpit-local`. For Codex, run `codex plugin marketplace add fbrinadze-gti/mission-cockpit`, enable it in `/plugins` and approve its hooks in `/hooks`. For Antigravity, Kiro or Gemini CLI (experimental), clone the repository and run `node mission-cockpit/mission-cockpit/scripts/cli.js setup antigravity` (or `kiro`, or `gemini`); it edits that tool's own settings, and `--remove` undoes it. Notes reach interactive terminal sessions only, and answering is Claude Code only. To see it right away, run `/cockpit demo` or `node scripts/cli.js demo` from this folder.
 
 Full docs (including how it works), screenshots and a live demo: https://github.com/fbrinadze-gti/mission-cockpit. To try the team board locally, run `npm run demo -- --team` from the repository root.
 
@@ -31,7 +31,7 @@ Full docs (including how it works), screenshots and a live demo: https://github.
 - **Hooks** run `node scripts/hook.js` on session, prompt, task, agent and tool events, and `scripts/ask.js` beside question and plan prompts. A background notes waiter (`ask.js --notes`) also starts on `SessionStart` and `Stop`, and exits at once unless a page was ever paired on this machine.
 - **A local server** (`scripts/server.js`) starts when needed, listens on `127.0.0.1:47777` and stops after 8 quiet hours.
 - **Your browser** is opened on the first task of a feature (`COCKPIT_OPEN=never` turns that off).
-- **Files** are written under `~/.claude/cockpit/`: the access token, session logs, plan versions and duration history.
+- **Files** are written under `~/.claude/cockpit/`: the access token, session logs, plan versions and duration history. Only `cli.js setup` writes elsewhere: the settings of the tool you name, under `~/.gemini` or `~/.kiro`.
 - **Network:** no outside requests by default. Only the team board and phone access, both off by default, let data leave your machine.
 
 ## Settings
@@ -80,6 +80,7 @@ node scripts/cli.js status --json | summary --json   # the same as JSON
 node scripts/cli.js wait [id] --until done|blocked|waiting [--timeout 30m]   # exit 0 when it gets there, 124 on timeout
 node scripts/cli.js mcp                # read-only MCP server (opt-in: claude mcp add cockpit -- node <this folder>/scripts/cli.js mcp)
 node scripts/cli.js doctor [--fix] [--json]   # check the install; --fix repairs what it safely can
+node scripts/cli.js setup antigravity | gemini | kiro [--remove]   # connect one of these tools, or undo it
 node scripts/cli.js team-board init | add <name> | remove <name> | rotate view | rotate master | show | serve   # host a team board
 ```
 

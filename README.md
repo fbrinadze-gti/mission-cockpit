@@ -6,7 +6,7 @@
 
 **See what your agents are doing, and answer them without leaving the page.**
 
-Mission Cockpit is a free, open source dashboard for Claude Code and Codex. It is a web page on your own computer that opens when your agent starts building. It shows each task on a timeline and tells the story in plain sentences. With Claude Code you can also answer questions and approve plans there.
+Mission Cockpit is a free, open source dashboard for Claude Code, Codex, Google Antigravity and Kiro, with experimental support for Gemini CLI. It is a web page on your own computer that opens when your agent starts building. It shows each task on a timeline and tells the story in plain sentences. With Claude Code you can also answer questions and approve plans there.
 
 <img src="docs/media/demo.gif" alt="Mission Cockpit following a build: tasks on a timeline, a question from Claude answered on the page, and a plan approved" width="100%">
 
@@ -14,12 +14,13 @@ Mission Cockpit is a free, open source dashboard for Claude Code and Codex. It i
 claude plugin install mission-cockpit --marketplace fbrinadze-gti/mission-cockpit
 ```
 
-Run it in your terminal (Claude Code 2.1.292 or later), then start Claude Code. Needs Node 18 or later. [Older Claude Code, or Codex](#install).
+Run it in your terminal (Claude Code 2.1.292 or later), then start Claude Code. Needs Node 18 or later. [Older Claude Code, Codex, Antigravity, Gemini CLI or Kiro](#install).
 
 [![CI](https://github.com/fbrinadze-gti/mission-cockpit/actions/workflows/ci.yml/badge.svg)](https://github.com/fbrinadze-gti/mission-cockpit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fbrinadze-gti/mission-cockpit?color=4fd1ff)](https://github.com/fbrinadze-gti/mission-cockpit/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3ee08f.svg)](LICENSE)
-[![Works with Claude Code · Codex](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex-ffb347.svg)](#install)
+[![Works with Claude Code · Codex · Antigravity · Kiro](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Antigravity%20%C2%B7%20Kiro-ffb347.svg)](#install)
+[![Experimental: Gemini CLI](https://img.shields.io/badge/experimental-Gemini%20CLI-8b9bb4.svg)](#antigravity-kiro-and-gemini-cli)
 ![Node 18+](https://img.shields.io/badge/node-%E2%89%A518-4fd1ff.svg)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-a78bfa.svg)
 
@@ -45,6 +46,23 @@ codex plugin marketplace add fbrinadze-gti/mission-cockpit
 ```
 
 Enable Mission Cockpit in `/plugins`, approve its hooks in `/hooks` (again after each update), then restart Codex. The hooks need Node 18 or later on your PATH. In Codex the page shows the plan, the agents and the story. It has no answering or notes, no arrows between tasks, no cost, no web searches, and no red marks for failed commands.
+
+### Antigravity, Kiro and Gemini CLI
+
+Get the code, then run setup for the tool you use (`antigravity`, `kiro` or `gemini`):
+
+```
+git clone https://github.com/fbrinadze-gti/mission-cockpit
+node mission-cockpit/mission-cockpit/scripts/cli.js setup antigravity
+```
+
+Restart the tool and ask it to build something with a few steps. Keep the folder where it is; to update, run `git pull` in it. If the changelog says so, run setup again. To undo it, add `--remove`.
+
+- **What it changes.** Setup adds hooks, an MCP server and the cockpit skill to that tool's own settings, under `~/.gemini` or `~/.kiro`. It keeps your other entries and first copies a file it changes to `<name>.before-mission-cockpit`. A settings file with comments in it is left alone, and setup prints what to add.
+- **What you see.** The session, your prompts, commands, file edits and the story. The timeline comes from the plan the agent sends through the `cockpit_plan` tool, which the skill asks it to do. If it sends none, the page shows what happened turn by turn. There is no answering, notes, arrows or cost.
+- **Waiting on you** shows for permission prompts in Gemini CLI and Kiro, not in Antigravity.
+- **Versions.** Antigravity (app, IDE and command line), Kiro IDE 1.0 and Kiro CLI 3.0 or later. Since June 2026 Gemini CLI needs a Code Assist Standard or Enterprise licence or a paid API key; Google's replacement for everyone else is Antigravity.
+- **What was checked.** Antigravity and Kiro in real sessions on Windows, timeline included. Gemini CLI is experimental: it is built from its documentation as of 28 December 2026 and tested with sample data only. If something is missing, please [open an issue](https://github.com/fbrinadze-gti/mission-cockpit/issues).
 
 ## The page
 
@@ -206,7 +224,9 @@ Settings are read when the cockpit server starts. After changing them, run `/coc
 ## Limits
 
 - Answering from the page works with Claude Code only.
-- Notes reach interactive terminal sessions only. They do not reach `claude -p`, the Agent SDK or Codex.
+- Notes reach interactive terminal sessions only. They do not reach `claude -p`, the Agent SDK or the other tools.
+- Gemini CLI has not been tested in a real session. Antigravity and Kiro were checked on Windows only.
+- Antigravity, Gemini CLI and Kiro hooks have no background mode, so each tool call waits for the hook, normally well under a second and never more than about 4.
 - The changes view needs git. Submodule changes are not listed, and files that use a git filter (such as Git LFS) may show no contents.
 - Answering, plan review and notes were checked in real sessions on Claude Code 2.1.357 on Windows.
 - Not tested on macOS or Linux with the real Claude Code dialog. Phone access was checked on an iPhone, not on Android.
@@ -215,17 +235,17 @@ Settings are read when the cockpit server starts. After changing them, run `/coc
 
 [`claude agents`](https://code.claude.com/docs/en/agent-view) comes with Claude Code. It is a terminal screen that lists the sessions you send to the background, with the ones that need you grouped together, and you can answer them there. If that is all you need, there is nothing to install.
 
-Mission Cockpit also follows sessions left open in ordinary terminals, and Codex. It opens each session up: every task on a timeline, what waits for what, when it should finish, what it has cost so far, and whether it is stuck. You can use both.
+Mission Cockpit also follows sessions left open in ordinary terminals, and in Codex, Antigravity and Kiro. It opens each session up: every task on a timeline, what waits for what, when it should finish, what it has cost so far, and whether it is stuck. You can use both.
 
 ## Compared with Plannotator
 
-[Plannotator](https://github.com/backnotprop/plannotator) is built for review: plan review, annotation and code review, across about a dozen agents. If you want to mark up plans and diffs in detail, or you use an agent other than Claude Code or Codex, look there.
+[Plannotator](https://github.com/backnotprop/plannotator) is built for review: plan review, annotation and code review, across about a dozen agents. If you want to mark up plans and diffs in detail, or you use an agent that is not listed here, look there.
 
 Mission Cockpit is built to watch the work while it runs: a live task chart, a dependency view and a finish forecast, which Plannotator does not have. You can answer questions and plans from the same page.
 
 ## How it works
 
-Each agent has its own hooks file. Codex's goes through `hook.js --agent codex`, which translates Codex's events; both feed the same local server and page.
+Each agent has its own hooks file. Codex's goes through `hook.js --agent codex`, which translates Codex's events. Antigravity, Gemini CLI and Kiro go through `hook.js --agent <tool>` too, from the settings `cli.js setup` writes. All feed the same local server and page.
 
 ```mermaid
 flowchart LR
@@ -273,8 +293,8 @@ It is developed and tested on Windows. CI runs the tests on Linux and Windows wi
 **Does it work in Claude Desktop or Cowork?**
 The Desktop app's Code tab (local sessions): yes. Cowork and regular chat: no. VS Code and JetBrains: yes.
 
-**Does it work with Cursor or Antigravity?**
-Not yet.
+**Does it work with Antigravity, Gemini CLI, Kiro or Cursor?**
+[Antigravity and Kiro](#antigravity-kiro-and-gemini-cli), yes. Gemini CLI, as an experiment. Cursor, not yet.
 
 **What if my sessions use TodoWrite?**
 Todos show up as tasks, without arrows.

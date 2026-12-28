@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mission Cockpit: dashboard for Claude Code and Codex</title>
-  <meta name="description" content="A free, open source dashboard for Claude Code and Codex. It runs on your own computer, tracks every session, and shows you which one is waiting.">
+  <title>Mission Cockpit: dashboard for Claude Code, Codex, Antigravity and Kiro</title>
+  <meta name="description" content="A free, open source dashboard for Claude Code, Codex, Antigravity and Kiro. It runs on your own computer, tracks every session, and shows you which one is waiting.">
   <link rel="canonical" href="https://mission-cockpit.ai/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mission-cockpit.ai/">
   <meta property="og:title" content="Mission Cockpit">
-  <meta property="og:description" content="See which of your Claude Code and Codex sessions is waiting for you.">
+  <meta property="og:description" content="See which of your coding agent sessions is waiting for you.">
   <meta property="og:image" content="https://mission-cockpit.ai/assets/img/og-image.png">
   <meta property="og:image:alt" content="Six sessions. Two need you. A rack of strips with two sticking out.">
   <meta name="twitter:card" content="summary_large_image">
@@ -37,7 +37,7 @@
   <section class="opening">
     <h1><span>Six sessions.</span> <span data-need>Two need you.</span></h1>
     <div>
-      <p>Mission Cockpit is a free, open source dashboard for Claude Code and Codex. It runs on your own computer, keeps track of every session, and shows you which one is waiting.</p>
+      <p>Mission Cockpit is a free, open source dashboard for Claude Code, Codex, Antigravity and Kiro. It runs on your own computer, keeps track of every session, and shows you which one is waiting.</p>
       <a class="button" href="https://github.com/fbrinadze-gti/mission-cockpit">See the code on GitHub</a>
     </div>
   </section>
@@ -102,7 +102,7 @@
     <code id="command">claude plugin install mission-cockpit --marketplace fbrinadze-gti/mission-cockpit</code>
     <button type="button" data-copy aria-live="polite">Copy</button>
   </div>
-  <p>Then start Claude Code and ask for something with a few steps. The page opens by itself. You need Claude Code 2.1.292 and Node 18, or later. <a href="https://github.com/fbrinadze-gti/mission-cockpit#install">On Codex, or an older version?</a></p>
+  <p>Then start Claude Code and ask for something with a few steps. The page opens by itself. You need Claude Code 2.1.292 and Node 18, or later. <a href="https://github.com/fbrinadze-gti/mission-cockpit#install">On Codex, Antigravity, Kiro, or an older version?</a></p>
 </section>
 
 <section class="section">
@@ -140,7 +140,7 @@
   <div class="prose">
     <h2 class="h2">Why not just use <code>claude agents</code>?</h2>
     <p>You might not need more. It comes with Claude Code, lists the sessions you send to the background, and lets you answer them from the terminal.</p>
-    <p>Mission Cockpit also follows the sessions you leave open in ordinary terminals, and Codex. It opens each one up: every task on a timeline, what waits for what, when it should finish, and whether it is stuck.</p>
+    <p>Mission Cockpit also follows the sessions you leave open in ordinary terminals, and in Codex, Antigravity and Kiro. It opens each one up: every task on a timeline, what waits for what, when it should finish, and whether it is stuck.</p>
     <p>They work side by side. <a href="https://code.claude.com/docs/en/agent-view">How <code>claude agents</code> works</a></p>
   </div>
 </section>
@@ -155,8 +155,8 @@
     <h2 class="h2">What it can’t do</h2>
     <ul class="limits">
       <li>Allow a shell command. That stays in your terminal, on purpose.</li>
-      <li>Answer Codex. There you can watch, but not reply.</li>
-      <li>Follow Cursor or Antigravity. Not yet.</li>
+      <li>Answer Codex, Antigravity or Kiro. There you can watch, but not reply.</li>
+      <li>Follow Cursor. Not yet. Gemini CLI is experimental.</li>
       <li>Promise much about answering on a Mac or Linux. It was built and checked on Windows, so <a href="https://github.com/fbrinadze-gti/mission-cockpit/issues">tell us what breaks</a>.</li>
       <li>Review code line by line as well as <a href="https://github.com/backnotprop/plannotator">Plannotator</a>. If that is what you need, use that.</li>
     </ul>

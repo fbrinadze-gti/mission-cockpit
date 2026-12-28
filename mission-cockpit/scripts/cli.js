@@ -184,6 +184,7 @@ async function findings(file, id, source) {
 async function main() {
   const args = process.argv.slice(2);
   if (args[0] === 'team-board') return require('./board.js').cli(args.slice(1)); // the board host's commands; no cockpit server involved
+  if (args[0] === 'setup') { process.exitCode = require('./setup.js').cli(args.slice(1)); return; } // edits another tool's config; no server involved
   const mi = args.indexOf('--mission');
   const mission = mi >= 0 ? Number(args.splice(mi, 2)[1]) : undefined;
   const opt = name => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
@@ -257,7 +258,7 @@ async function main() {
     console.log('Demo finished.');
     return;
   }
-  console.log('Usage: node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url [sessionId] | phone | pair <code> | findings <file|-> [sessionId] [--source name] | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m] | team-board <init | add | remove | rotate | show | serve>>');
+  console.log('Usage: node cli.js <open [sessionId] [--force] | status [--json] | stop | doctor [--fix] [--json] | demo [--team] | url [sessionId] | phone | pair <code> | findings <file|-> [sessionId] [--source name] | summary [sessionId] [--mission N] [--json] | wait [sessionId] [--mission N] --until done|blocked|waiting [--timeout 30m] | setup <antigravity | gemini | kiro> [--remove] | team-board <init | add | remove | rotate | show | serve>>');
 }
 
 module.exports = { pickSession };

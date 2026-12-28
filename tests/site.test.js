@@ -81,7 +81,7 @@ test('site: the front page gives search engines its name, address and what it is
   const site = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
   assert.deepStrictEqual([site['@type'], site.name, site.url], ['WebSite', 'Mission Cockpit', html.match(/rel="canonical" href="([^"]+)"/)[1]]);
   for (const text of [html.match(/<title>([^<]+)/)[1], html.match(/name="description" content="([^"]+)/)[1], html.slice(html.indexOf('<main'))]) {
-    assert.match(text, /dashboard for Claude Code and Codex/);
+    assert.match(text, /dashboard for Claude Code, Codex, Antigravity and Kiro/);
   }
 });
 

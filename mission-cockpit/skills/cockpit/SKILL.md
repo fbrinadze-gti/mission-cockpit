@@ -1,11 +1,11 @@
 ---
 name: cockpit
-description: Live mission-control page for Claude Code or Codex work - a Gantt of tasks (with dependency arrows in Claude Code), the agents on each task, and a live activity feed. Use whenever you start building a feature or any change with 3+ steps or sub-agents (plan it as tasks so the cockpit can show it), and on /cockpit to open, check, demo or stop the dashboard.
+description: Live mission-control page for Claude Code, Codex, Antigravity, Gemini CLI or Kiro work - a Gantt of tasks (with dependency arrows in Claude Code), the agents on each task, and a live activity feed. Use whenever you start building a feature or any change with 3+ steps or sub-agents (plan it as tasks so the cockpit can show it), and on /cockpit to open, check, demo or stop the dashboard.
 ---
 
 # Cockpit
 
-A local web page that shows what Claude Code or Codex is doing: a timeline with one row per task (with dependencies in Claude Code), plain sentences about what happened (Story, with the full log under Details), the main agent and its sub-agents, and a tab per feature (missions). With Claude Code, a paired page can also answer questions and plans and send notes.
+A local web page that shows what your coding agent (Claude Code, Codex, Antigravity, Gemini CLI or Kiro) is doing: a timeline with one row per task (with dependencies in Claude Code), plain sentences about what happened (Story, with the full log under Details), the main agent and its sub-agents, and a tab per feature (missions). With Claude Code, a paired page can also answer questions and plans and send notes.
 
 ## How it opens (you do not need to do anything)
 
@@ -15,8 +15,8 @@ The plugin's hooks send session, task, agent and tool events to a server on `htt
 
 The cockpit can only draw what you record. When you build anything with more than two steps:
 
-1. **File the plan first.** Before writing code, create one task per verifiable unit of work with TaskCreate in Claude Code (short imperative `subject`, one-line `description`, `activeForm` for the in-flight label). Use TodoWrite only if the Task tools are not available; it has no dependencies. In Codex, call `update_plan` instead, one step per verifiable unit of work.
-2. **Wire the dependencies.** For every task that must wait for another, call TaskUpdate with `addBlockedBy` (or `addBlocks`). These become the arrows and the blocked state. Leave tasks that can run in parallel unlinked so the chart shows the parallelism. Codex plans have no dependencies, so skip this step there.
+1. **File the plan first.** Before writing code, create one task per verifiable unit of work with TaskCreate in Claude Code (short imperative `subject`, one-line `description`, `activeForm` for the in-flight label). Use TodoWrite only if the Task tools are not available; it has no dependencies. In Codex, call `update_plan` instead, one step per verifiable unit of work. In Antigravity, Gemini CLI and Kiro, call the `cockpit_plan` tool of the `mission-cockpit` MCP server with every step and its status, and call it again with the full list each time a step starts or finishes; without it the page has no timeline.
+2. **Wire the dependencies.** For every task that must wait for another, call TaskUpdate with `addBlockedBy` (or `addBlocks`). These become the arrows and the blocked state. Leave tasks that can run in parallel unlinked so the chart shows the parallelism. Plans in the other tools have no dependencies, so skip this step there.
 3. **Keep status honest.** Set a task to `in_progress` right before starting it and `completed` right after it is verified. Never batch status updates at the end; the timeline is built from these moments.
 4. **Tag delegated work.** When launching a sub-agent for a task (the Agent tool in Claude Code, `spawn_agent` in Codex), put the task number in its description, for example `Backend endpoints (task #3)`, and tell the agent to mark that task `in_progress` and `completed` itself. Optionally set the task `owner` to the agent's role. This puts the agent on the right row.
 5. **New feature, new mission.** When every task of the current feature is complete and the user asks for something new, create a fresh set of tasks; the cockpit starts a new mission tab automatically.
@@ -24,7 +24,7 @@ The cockpit can only draw what you record. When you build anything with more tha
 
 ## /cockpit commands
 
-The control script is two folders up from this skill's base directory: `<base>/../../scripts/cli.js`. Run it with node:
+The control script is `<base>/../../scripts/cli.js`, where `<base>` is this skill's own folder. Run it with node:
 
 | User says | Run |
 |---|---|

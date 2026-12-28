@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [Unreleased]
+
+### Added
+- **A map of the page for contributors.** [docs/ui-map.md](docs/ui-map.md) lists every screen and component with its selector, code and styles. A test keeps its names in step with the page.
+
 ## [1.15.1] - 2026-12-25
 
 ### Changed

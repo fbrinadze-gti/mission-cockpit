@@ -43,6 +43,8 @@ See [How it works](README.md#how-it-works) for how the parts talk. Under `missio
 | `web/share.js` | The finish moment and the picture to share |
 | `web/board.html`, `web/board.css`, `web/board-page.js` | The team board page |
 
+To change something on a page, start at [docs/ui-map.md](docs/ui-map.md): it lists every screen and component with its selector, code and styles. **Update it in the same commit as any UI change.** `npm test` checks its ids and function names.
+
 A new file in `web/` also needs adding to the server's static list and to `.github/workflows/pages.yml`. `scripts/spike-dialog.md` is the live check for answering.
 
 `tests/` holds `node:test` suites named by subject. **Each new test file must be added to the explicit list in the `test` script of `package.json`**, or CI won't run it. See [docs/team-board.md](docs/team-board.md) for how a board is set up.

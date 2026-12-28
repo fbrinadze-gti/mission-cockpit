@@ -6,7 +6,7 @@
 
 **See what your agents are doing, and answer them without leaving the page.**
 
-Mission Cockpit is a local web page for Claude Code or Codex. It opens when your agent starts building. It shows each task on a timeline and tells the story in plain sentences. With Claude Code you can also answer questions and approve plans there.
+Mission Cockpit is a free, open source dashboard for Claude Code and Codex. It is a web page on your own computer that opens when your agent starts building. It shows each task on a timeline and tells the story in plain sentences. With Claude Code you can also answer questions and approve plans there.
 
 <img src="docs/media/demo.gif" alt="Mission Cockpit following a build: tasks on a timeline, a question from Claude answered on the page, and a plan approved" width="100%">
 
@@ -210,6 +210,12 @@ Settings are read when the cockpit server starts. After changing them, run `/coc
 - The changes view needs git. Submodule changes are not listed, and files that use a git filter (such as Git LFS) may show no contents.
 - Answering, plan review and notes were checked in real sessions on Claude Code 2.1.357 on Windows.
 - Not tested on macOS or Linux with the real Claude Code dialog. Phone access was checked on an iPhone, not on Android.
+
+## Compared with `claude agents`
+
+[`claude agents`](https://code.claude.com/docs/en/agent-view) comes with Claude Code. It is a terminal screen that lists the sessions you send to the background, with the ones that need you grouped together, and you can answer them there. If that is all you need, there is nothing to install.
+
+Mission Cockpit also follows sessions left open in ordinary terminals, and Codex. It opens each session up: every task on a timeline, what waits for what, when it should finish, what it has cost so far, and whether it is stuck. You can use both.
 
 ## Compared with Plannotator
 

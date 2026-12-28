@@ -238,6 +238,7 @@ The public site, separate from the app. All files are in `site/public/`. Colours
 | Install band, Copy | `#install`, `#command`, `[data-copy]` | The command must equal the README's |
 | Labelled strip | `.boxes` | Rows up to 820 px |
 | Screenshots | `.shot-right`, `.shot-left` | Pictures in `assets/img/` |
+| Why not just use `claude agents` | `#claude-agents` | Plain text. The README has the same comparison: change both |
 | What it sends, What it can't do | `.pair`, `#limits` | |
 | Text of Privacy and 404 | `.plain`, `#main` | |
 

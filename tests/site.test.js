@@ -30,7 +30,8 @@ test('site: no markup that the content policy blocks', () => {
     assert.doesNotMatch(html, /<(?:iframe|form|style)\b/i, page);
     assert.doesNotMatch(html, /\sstyle=/i, page);
     assert.doesNotMatch(html, /<[^>]*\son[a-z]+=/i, page);
-    for (const [tag] of html.matchAll(/<script\b[^>]*>/g)) assert.match(tag, /\ssrc="/, `${page}: inline script`);
+    // ld+json is data, never run, so the content policy lets it through.
+    for (const [tag] of html.matchAll(/<script\b[^>]*>/g)) assert.match(tag, /\ssrc="|type="application\/ld\+json"/, `${page}: inline script`);
   }
 });
 
@@ -73,6 +74,15 @@ test('site: the install command is the one in the README', () => {
   const [, command] = read('index.html').match(/id="command">([^<]+)</);
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8').split(/\r?\n/);
   assert.ok(readme.includes(command), command);
+});
+
+test('site: the front page gives search engines its name, address and what it is', () => {
+  const html = read('index.html');
+  const site = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
+  assert.deepStrictEqual([site['@type'], site.name, site.url], ['WebSite', 'Mission Cockpit', html.match(/rel="canonical" href="([^"]+)"/)[1]]);
+  for (const text of [html.match(/<title>([^<]+)/)[1], html.match(/name="description" content="([^"]+)/)[1], html.slice(html.indexOf('<main'))]) {
+    assert.match(text, /dashboard for Claude Code and Codex/);
+  }
 });
 
 test('site: colours are defined only in tokens.css', () => {

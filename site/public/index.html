@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mission Cockpit: see which Claude Code session needs you</title>
-  <meta name="description" content="A free, open source page on your own computer that keeps track of every Claude Code and Codex session and shows you which one is waiting.">
+  <title>Mission Cockpit: dashboard for Claude Code and Codex</title>
+  <meta name="description" content="A free, open source dashboard for Claude Code and Codex. It runs on your own computer, tracks every session, and shows you which one is waiting.">
   <link rel="canonical" href="https://mission-cockpit.ai/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mission-cockpit.ai/">
@@ -14,6 +14,7 @@
   <meta property="og:image:alt" content="Six sessions. Two need you. A rack of strips with two sticking out.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#24363d">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Mission Cockpit","url":"https://mission-cockpit.ai/"}</script>
   <link rel="icon" href="/assets/img/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
   <link rel="preload" href="/assets/fonts/b612-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -36,7 +37,7 @@
   <section class="opening">
     <h1><span>Six sessions.</span> <span data-need>Two need you.</span></h1>
     <div>
-      <p>Mission Cockpit is a page on your own computer that keeps track of every Claude Code and Codex session, and shows you which one is waiting. It’s free and open source.</p>
+      <p>Mission Cockpit is a free, open source dashboard for Claude Code and Codex. It runs on your own computer, keeps track of every session, and shows you which one is waiting.</p>
       <a class="button" href="https://github.com/fbrinadze-gti/mission-cockpit">See the code on GitHub</a>
     </div>
   </section>
@@ -132,6 +133,15 @@
   <div>
     <h2 class="h3">Five failures in a row is a sign</h2>
     <p>Left alone, an agent can run the same broken test all afternoon. Mission Cockpit marks the task as stuck, tells Claude, and gives you a prompt to get it out.</p>
+  </div>
+</section>
+
+<section class="section" id="claude-agents">
+  <div class="prose">
+    <h2 class="h2">Why not just use <code>claude agents</code>?</h2>
+    <p>You might not need more. It comes with Claude Code, lists the sessions you send to the background, and lets you answer them from the terminal.</p>
+    <p>Mission Cockpit also follows the sessions you leave open in ordinary terminals, and Codex. It opens each one up: every task on a timeline, what waits for what, when it should finish, and whether it is stuck.</p>
+    <p>They work side by side. <a href="https://code.claude.com/docs/en/agent-view">How <code>claude agents</code> works</a></p>
   </div>
 </section>
 

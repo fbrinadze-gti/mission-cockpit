@@ -288,9 +288,11 @@ test('cockpit_plan is offered only with --plan', () => {
 test('the README, the skill and the changelog cover the three tools', () => {
   const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
   const r = read('README.md');
-  assert.match(r, /badge\/experimental-Antigravity%20%C2%B7%20Gemini%20CLI%20%C2%B7%20Kiro/);
+  assert.match(r, /badge\/experimental-Gemini%20CLI-/);
   assert.match(r, /cli\.js setup antigravity/);
-  assert.match(r, /not yet in real sessions/);
+  assert.match(r, /badge\/works%20with-[^)]*Antigravity%20%C2%B7%20Kiro-/);
+  assert.match(r, /Gemini CLI has not been tested in a real session/);
+  for (const [, a] of r.matchAll(/\]\(#(antigravity[^)]*)\)/g)) assert.equal(a, 'antigravity-kiro-and-gemini-cli');
   assert.match(read('mission-cockpit', 'README.md'), /cli\.js setup antigravity \| gemini \| kiro/);
   assert.match(read('mission-cockpit', 'skills', 'cockpit', 'SKILL.md'), /cockpit_plan/);
   assert.match(read('CHANGELOG.md'), /Antigravity, Gemini CLI and Kiro \(experimental\)/);

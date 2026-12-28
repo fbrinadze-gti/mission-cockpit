@@ -2,7 +2,7 @@
 
 See what your agents are doing, and answer them without leaving the page.
 
-A live local page for Claude Code and Codex, and, as an experiment, Antigravity, Gemini CLI and Kiro. When your agent starts building something, your browser opens a cockpit for that session.
+A live local page for Claude Code, Codex, Antigravity and Kiro, with experimental support for Gemini CLI. When your agent starts building something, your browser opens a cockpit for that session.
 
 - **Your sessions**: a list with what needs you first, search, **Later**, keyboard shortcuts, and all recent sessions on one clock.
 - **Living timeline**: one row per task, with its state in words, its bar, an expected finish and plain sentences about what happened. The full log is under Details. A session without tasks shows what happened turn by turn.
@@ -22,7 +22,7 @@ Needs Node 18 or later on your PATH (Codex doesn't need Node itself, but its hoo
 claude plugin install mission-cockpit --marketplace fbrinadze-gti/mission-cockpit
 ```
 
-Run it in your terminal (Claude Code 2.1.292 or later), then start Claude Code. On an older version run `/plugin marketplace add fbrinadze-gti/mission-cockpit`, then `/plugin install mission-cockpit@mission-cockpit-local`. For Codex, run `codex plugin marketplace add fbrinadze-gti/mission-cockpit`, enable it in `/plugins` and approve its hooks in `/hooks`. For Antigravity, Gemini CLI or Kiro (experimental), clone the repository and run `node mission-cockpit/mission-cockpit/scripts/cli.js setup antigravity` (or `gemini`, or `kiro`); it edits that tool's own settings, and `--remove` undoes it. Notes reach interactive terminal sessions only, and answering is Claude Code only. To see it right away, run `/cockpit demo` or `node scripts/cli.js demo` from this folder.
+Run it in your terminal (Claude Code 2.1.292 or later), then start Claude Code. On an older version run `/plugin marketplace add fbrinadze-gti/mission-cockpit`, then `/plugin install mission-cockpit@mission-cockpit-local`. For Codex, run `codex plugin marketplace add fbrinadze-gti/mission-cockpit`, enable it in `/plugins` and approve its hooks in `/hooks`. For Antigravity, Kiro or Gemini CLI (experimental), clone the repository and run `node mission-cockpit/mission-cockpit/scripts/cli.js setup antigravity` (or `kiro`, or `gemini`); it edits that tool's own settings, and `--remove` undoes it. Notes reach interactive terminal sessions only, and answering is Claude Code only. To see it right away, run `/cockpit demo` or `node scripts/cli.js demo` from this folder.
 
 Full docs (including how it works), screenshots and a live demo: https://github.com/fbrinadze-gti/mission-cockpit. To try the team board locally, run `npm run demo -- --team` from the repository root.
 

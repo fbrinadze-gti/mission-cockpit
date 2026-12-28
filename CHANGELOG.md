@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [Unreleased]
+
+### Changed
+- Antigravity and Kiro support is no longer experimental. Both have now been checked in real sessions on Windows, timeline included. Gemini CLI stays experimental.
+
 ## [1.17.0] - 2026-12-28
 
 ### Added

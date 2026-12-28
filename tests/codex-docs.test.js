@@ -20,7 +20,7 @@ test('README documents Codex', () => {
   assert.match(r, /\/hooks/);
   assert.match(r, /img\.shields\.io\/badge\/works%20with-Claude%20Code%20%C2%B7%20Codex/);
   assert.doesNotMatch(r, /badge\/Claude%20Code-plugin/);
-  assert.match(r, /Claude Code or Codex/);
+  assert.match(r, /Claude Code, Codex/);
 });
 
 test('CHANGELOG has the Codex entry, in the release that shipped it', () => {

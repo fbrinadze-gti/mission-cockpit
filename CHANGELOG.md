@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [Unreleased]
+
+### Added
+- **The source of the project website**, in `site/`: three static pages with no cookies, no analytics and nothing loaded from other sites. It is separate from the plugin, which does not change.
+
 ## [1.16.0] - 2026-12-28
 
 ### Added

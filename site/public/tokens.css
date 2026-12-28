@@ -1,0 +1,49 @@
+/* The only place colours, sizes and spacing are defined. See DESIGN_SYSTEM.md. */
+@font-face { font-family: "B612"; font-weight: 400; font-display: swap; src: url("/assets/fonts/b612-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "B612"; font-weight: 700; font-display: swap; src: url("/assets/fonts/b612-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "B612 Mono"; font-weight: 400; font-display: swap; src: url("/assets/fonts/b612-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Nanum Pen Script"; font-weight: 400; font-display: swap; src: url("/assets/fonts/nanum-pen-script-latin-400-normal.woff2") format("woff2"); }
+
+:root {
+  color-scheme: light;
+
+  --page: #e6ebec;
+  --slate: #24363d;
+  --rack: #152227;
+  --ink: #10242c;
+  --ink-2: #33484f;
+  --on-slate: #eef4f5;
+  --on-slate-2: #cfdde1;
+  --rule: #9fb2b9;
+
+  --strip-asks: #f2de9b;
+  --strip-runs: #d6e8f0;
+  --strip-done: #eef1ef;
+  --strip-blank: #ffffff;
+  --holder-asks: #d98a00;
+  --holder-stuck: #c43d24;
+  --holder-runs: #1c7fd1;
+  --holder-done: #3d8f56;
+  --pen: #1a4fa3;
+  --focus: #1c7fd1;
+  --focus-on-dark: #f2de9b;
+
+  --sans: "B612", Verdana, sans-serif;
+  --mono: "B612 Mono", Consolas, monospace;
+  --hand: "Nanum Pen Script", cursive;
+
+  --text-hero: clamp(38px, 5vw, 72px);
+  --text-h2: 34px;
+  --text-h3: 24px;
+  --text-body: 17px;
+  --text-small: 15px;
+  --text-print: 14px;
+  --text-pen: 34px;
+  --text-url: clamp(20px, 3vw, 40px);
+
+  --gutter: 40px;
+  --out: -28px; /* how far a waiting strip sticks out */
+  --radius: 2px;
+  --ease-move: cubic-bezier(0.32, 0.72, 0, 1);
+}
+@media (max-width: 820px) { :root { --gutter: 20px; --out: -16px; } }

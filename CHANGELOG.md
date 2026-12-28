@@ -7,6 +7,9 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 ### Changed
 - Antigravity and Kiro support is no longer experimental. Both have now been checked in real sessions on Windows, timeline included. Gemini CLI stays experimental.
 
+### Removed
+- **Phone access.** The `remoteHost` setting and `/cockpit phone` are gone, and the server answers only to this computer's own names. If you used it, run `tailscale serve --https=443 off` and remove `remoteHost` from `config.json`; `/cockpit doctor` lists it as an unknown key.
+
 ## [1.17.0] - 2026-12-28
 
 ### Added

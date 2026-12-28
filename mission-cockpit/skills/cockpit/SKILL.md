@@ -38,7 +38,6 @@ The control script is `<base>/../../scripts/cli.js`, where `<base>` is this skil
 | "wait until the mission is done" | `node <base>/../../scripts/cli.js wait --until done --timeout 30m` (exit 0 done, 124 timeout) |
 | types a six-digit code from the page, or `pair <code>` | `node <base>/../../scripts/cli.js pair <code>` |
 | "add these findings", CI or linter results | `node <base>/../../scripts/cli.js findings <file> [current session id if known]` |
-| "cockpit on my phone" | `node <base>/../../scripts/cli.js phone` and pass on the steps it prints; do not run `tailscale` yourself unless asked |
 
 Run `pair` only when the user types a code. Never ask for a code, look for one or guess one: pairing lets a page answer you, so it has to come from the user.
 

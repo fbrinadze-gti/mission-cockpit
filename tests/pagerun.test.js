@@ -16,12 +16,6 @@ function sample(kind) {
   return events.map(e => Object.assign({ t }, e));
 }
 
-test('the page on the remote host connects instead of playing the demo', () => {
-  const p = openPage({ events: sample('active'), path: '/s/abc', protocol: 'https:', hostname: 'box.tail1.ts.net' });
-  assert.match(p.stream.url, /^\/api\/s\/abc\/stream\?k=/);
-  assert.notEqual(p.$('demo').style.display, 'flex');
-});
-
 test('the public demo still plays when /api/health is missing', () => {
   for (const at of [{ protocol: 'https:', hostname: 'someone.github.io', health: false, key: null }, { protocol: 'file:', hostname: '' }]) {
     const p = openPage(at);

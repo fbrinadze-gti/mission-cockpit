@@ -1634,8 +1634,8 @@
     at(100, { kind: 'agent_launch', type: 'frontend', desc: 'Frontend: passkey button (task #4)', bg: true });
     at(150, { kind: 'agent_start', agent_id: 'ag-be', agent_type: 'general-purpose' });
     at(100, { kind: 'agent_start', agent_id: 'ag-fe', agent_type: 'frontend' });
-    at(200, { kind: 'task_update', id: '3', status: 'in_progress', agent: 'ag-be' });
-    at(150, { kind: 'task_update', id: '4', status: 'in_progress', agent: 'ag-fe' });
+    at(200, { kind: 'task_update', id: '3', status: 'in_progress', agent: 'ag-be', report: 'Writing the register and verify endpoints' });
+    at(150, { kind: 'task_update', id: '4', status: 'in_progress', agent: 'ag-fe', report: 'First the button, then the page it sits on', progress: '0/3' });
     var be = ['src/routes/webauthn/register.ts', 'src/routes/webauthn/verify.ts', 'src/auth/challenge.ts'];
     var fe = ['src/components/PasskeyButton.tsx', 'src/routes/login.tsx', 'src/styles/login.css'];
     for (var k = 0; k < 3; k++) {
@@ -1664,7 +1664,8 @@
     var pk = { kind: 'tool', name: 'Bash', summary: 'npm test -- passkey', fp: '5e1f0c2a', agent: 'ag-test' };
     var fixTest = { kind: 'tool', name: 'Edit', summary: 'tests/passkey.e2e.ts', file: 'tests/passkey.e2e.ts', agent: 'ag-test' };
     at(900, Object.assign({ ok: false, error: 'Exit code 1: 1 failing' }, pk));
-    at(900, fixTest);
+    at(100, { kind: 'task_update', id: '5', report: 'Sign-in works, the expired challenge test does not', progress: '3/4', concern: 'the test may be wrong, not the code', agent: 'ag-test' });
+    at(800, fixTest);
     at(800, { kind: 'task_update', id: '6', status: 'completed', agent: 'ag-sec' });
     at(150, { kind: 'agent_stop', agent_id: 'ag-sec' });
     at(300, { kind: 'usage', input: 41200, output: 9800, cacheRead: 310000, cacheWrite: 52000, cost: 0.62, agents: [{ id: 'ag-ex', tokens: 61000, cost: 0.08 }] });
@@ -1809,6 +1810,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, heldUp: heldUp, taskOf: taskOf, asks: asks, sessionView: sessionView, openWaits: openWaits, dropWait: dropWait, storyText: storyText, storyGroups: storyGroups, turns: turns, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, heldUp: heldUp, taskOf: taskOf, asks: asks, sessionView: sessionView, openWaits: openWaits, dropWait: dropWait, storyText: storyText, plainDur: plainDur, storyGroups: storyGroups, turns: turns, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, missionTime: missionTime, took: took, recap: recap, replay: replay, pad: pad, segments: segments, visible: visible, marked: marked, label: label, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
 });

@@ -340,3 +340,50 @@ test('a stuck row says stuck once; its story keeps the whole sentence', () => {
   assert.match(row(p, 1).textContent, /Claude is stuck: ‘npm test’ failed 5 times in a row/);
   assert.match(head(at(6, { kind: 'tool', name: 'Edit', file: 'a.js' }), 1).textContent, /Stuck\. Edited a\.js 6 times/);
 });
+
+/* ---------- v1.16.0: what an agent says about its task ---------- */
+// Task 1 is under way; the report came `ago` minutes ago and the last call just now.
+function telling(report, ago = 5, more = []) {
+  const now = Date.now(), at = min => now - min * 60e3 - 5000;
+  return open([{ kind: 'session_start', cwd: '/code/acme', source: 'startup', t: at(60) }, { kind: 'task_create', id: '1', subject: 'Build it', t: at(60) }, { kind: 'task_create', id: '2', subject: 'Test it', t: at(60) },
+    { kind: 'task_update', id: '1', status: 'in_progress', t: at(50) }, { kind: 'tool', name: 'Bash', summary: 'npm test', t: at(ago) - 1 },
+    { kind: 'task_update', id: '1', ...report, t: at(ago) }, ...more.map(e => ({ t: now, ...e }))]);
+}
+const say = (p, id = 1) => head(p, id).querySelectorAll('.say');
+const full = { report: 'Button works', progress: '4/6', concern: 'not checked in Safari.' };
+
+test('a working task shows its agent\'s own words on a second line', () => {
+  const p = telling(full);
+  assert.deepEqual(say(p).map(e => e.textContent), ['“Button works” 4 of 6, 5 min ago. Unsure: not checked in Safari.']);
+  assert.equal(say(telling({ report: 'Button works' }))[0].textContent, '“Button works” 5 min ago.');
+  assert.equal(say(p, 2).length, 0, 'a task without a report has no such line');
+});
+
+test('the age of a report: just now, then in minutes, bold from ten on', () => {
+  assert.equal(say(telling({ report: 'x' }, 0))[0].textContent, '“x” just now.');
+  const bold = ago => say(telling({ report: 'x' }, ago))[0].querySelectorAll('b').map(b => b.textContent);
+  assert.deepEqual(bold(9), []);
+  assert.deepEqual(bold(10), ['10 min ago']);
+});
+
+test('the first line stays what the cockpit saw, and the Story keeps each report', () => {
+  const p = telling(full, 4);
+  assert.match(head(p, 1).querySelector('.sn').textContent, /npm test/);
+  assert.doesNotMatch(head(p, 1).querySelector('.sn').textContent, /Button/);
+  head(p, 1).click(); p.tick();
+  assert.match(row(p, 1).querySelector('.story').textContent, /Claude says: “Button works” 4 of 6\. Unsure: not checked in Safari/);
+  const same = telling({ report: 'Build it' }); head(same, 1).click(); same.tick();
+  assert.match(row(same, 1).querySelector('.story').textContent, /says: “Build it”/, 'words that match the task\'s name stay as said');
+});
+
+test('a finished task has no second line', () => {
+  assert.equal(say(telling(full, 5, [{ kind: 'task_update', id: '1', status: 'completed' }])).length, 0);
+});
+
+test('a report is text, never markup, and hidden characters show', () => {
+  const p = telling({ report: '<img src=x onerror=1>\u202Eabc', concern: '<b>y</b>' });
+  assert.equal(row(p, 1).querySelectorAll('img').length, 0);
+  assert.match(say(p)[0].textContent, /<img src=x onerror=1>/);
+  assert.doesNotMatch(say(p)[0].textContent, /\u202E/);
+  assert.match(say(p)[0].textContent, /Unsure: <b>y<\/b>/);
+});

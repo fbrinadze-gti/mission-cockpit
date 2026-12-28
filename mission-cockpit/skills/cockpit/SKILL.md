@@ -20,6 +20,7 @@ The cockpit can only draw what you record. When you build anything with more tha
 3. **Keep status honest.** Set a task to `in_progress` right before starting it and `completed` right after it is verified. Never batch status updates at the end; the timeline is built from these moments.
 4. **Tag delegated work.** When launching a sub-agent for a task (the Agent tool in Claude Code, `spawn_agent` in Codex), put the task number in its description, for example `Backend endpoints (task #3)`, and tell the agent to mark that task `in_progress` and `completed` itself. Optionally set the task `owner` to the agent's role. This puts the agent on the right row.
 5. **New feature, new mission.** When every task of the current feature is complete and the user asks for something new, create a fresh set of tasks; the cockpit starts a new mission tab automatically.
+6. **Say where you are** (Claude Code). The cockpit sees what you run, not what you mean by it. Put one sentence in the `metadata` of a TaskUpdate when you start a task, when you learn something that changes the plan, and when you finish: `{"taskId": "3", "metadata": {"report": "Button works, now covering empty orders", "progress": "4/6", "concern": "not checked in Safari"}}`. `report` is about ten words, because the page cuts a long one. `progress` (done/total) and `concern` (what you are unsure of) are optional; a new report replaces the last one with both. Say only what is true now. Ask for the same in every sub-agent's prompt.
 
 ## /cockpit commands
 
@@ -64,6 +65,8 @@ Environment variables, or `~/.claude/cockpit/config.json` with the same keys in 
 - `config.json` also takes the `loop` thresholds; see `<base>/../../README.md`.
 
 The page can send desktop notifications (the bell in its header, off by default) when Claude is waiting on the user, an agent is looping, or a mission is done. Session history is in `~/.claude/cockpit/sessions/` for 14 days.
+
+If a tool result carries a hook message starting `Cockpit: task #`, that task has had no TaskUpdate for 10 minutes. Claude Code shows it as a hook error, but it is a reminder and nothing was blocked. Send one TaskUpdate as in rule 6, then go on with your work. If the message names a sub-agent and you are not that sub-agent, update the task only if you know where it stands.
 
 If a tool result carries a hook message starting `Cockpit: you are looping` (or `Cockpit: <agent> is looping` for a sub-agent), the cockpit saw the same failure, call or file edit repeat. Claude Code shows it as a hook error, but the call ran and nothing was blocked. Stop repeating the step: say what is failing and try a different approach, or mark the task blocked with the reason.
 

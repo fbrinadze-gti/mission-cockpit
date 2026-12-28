@@ -53,6 +53,8 @@
       openTools: {},       // tool_use_id -> {t, who, agent}: calls started and not yet finished
       doneTools: {},       // tool_use_id -> 1: finished before its start arrived (async hooks race)
       prior: null,         // {agentType: ms, '*': ms}: typical task time from this project's history (#15)
+      backAt: 0,           // when the user last sent a prompt or ended a wait
+      nudge: null,         // the reminder the last event calls for: {id, agent, min}, see nudgeTrack
       finished: [],        // tasks completed by the last event: [{agent, ms}], for the server's history
       plan: null           // {version, decision, t}: the latest plan; its text is only on the server (plans.js)
     };
@@ -388,7 +390,8 @@
     var key = m + ':' + id;
     var tk = {
       key: key, id: String(id), mission: m, subject: subject || ('Task #' + id), description: '', activeForm: '',
-      status: 'pending', created: t, started: null, done: null, blockedBy: [], blocks: [], owner: null, agentKey: null, deleted: false
+      status: 'pending', created: t, started: null, done: null, blockedBy: [], blocks: [], owner: null, agentKey: null, deleted: false,
+      report: null // what its agent says about it: { text, progress: [3, 5] | null, concern | null, t, who }
     };
     st.tasks[key] = tk;
     st.order.push(key);
@@ -407,6 +410,7 @@
     if (!status || status === tk.status) return;
     loopReset(st, t, who || 'main');
     if (status === 'deleted') { tk.deleted = true; pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' REMOVED'); return; }
+    if (tk.status === 'completed') tk.report = null; // reopened: what was said about it is over
     if (status === 'in_progress') { tk.started = tk.started || t; tk.done = null; }
     if (status === 'completed') {
       if (!tk.recorded && tk.started && t > tk.started) { tk.recorded = true; st.finished.push({ agent: taskAgentType(st, tk), ms: t - tk.started }); }
@@ -422,6 +426,33 @@
     }
     pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' → ' + status.replace('_', ' ').toUpperCase() + '  ' + trunc(tk.subject, 70));
   }
+
+  // The agent's own words on its task. A new report replaces all of the last one; progress or a concern alone changes only itself.
+  function takeReport(st, tk, ev, t, who) {
+    if (typeof ev.report === 'string' && ev.report) {
+      tk.report = { text: ev.report, progress: null, concern: null, t: t, who: who };
+      pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' REPORT  “' + ev.report + '”');
+    }
+    if (!tk.report) return;
+    var p = /^(\d+)\/(\d+)$/.exec(ev.progress);
+    if (p) tk.report.progress = [+p[1], +p[2]];
+    if (typeof ev.concern === 'string') tk.report.concern = ev.concern || null;
+  }
+  // An agent at work whose task has gone without a TaskUpdate for NUDGE_MS and NUDGE_CALLS of its own calls is
+  // reminded, once per update. Calls count too, so that one long build is not taken for neglect.
+  var NUDGE_MS = 10 * 60e3, NUDGE_CALLS = 5;
+  function nudgeTrack(st, t, who, looped) {
+    var tk = st.tasks[storyTask(st, who)], told = tk && tk.status === 'in_progress' && tk.told; // no told: a todo list or a plan
+    if (!told || ownerKey(st, tk) !== who) return; // storyTask also gives a reviewer the task its launch text names
+    // ponytail: one clock for all agents, so an answer to one gives the others a new 10 minutes too.
+    var from = Math.max(told.t, st.backAt); // time spent waiting for the user is not neglect
+    told.calls += 1;
+    if (told.nudged || looped || told.calls < NUDGE_CALLS || t - from < NUDGE_MS) return; // a loop warning goes first
+    told.nudged = true;
+    st.nudge = { id: tk.id, agent: who === 'main' ? who : st.agents[who].type, min: Math.floor((t - from) / 60e3) };
+  }
+  // The same report again is not news.
+  function sameReport(a, b) { return !!a && a.text === b.text && a.concern === b.concern && String(a.progress) === String(b.progress); }
 
   function agentKeyFor(st, realId) {
     return realId ? (st.realIds[realId] || null) : null;
@@ -572,6 +603,7 @@
     var who = agentKeyFor(st, ev.agent) || 'main';
     if (ev.kind === 'budget') return; // budgets were removed (#72); an older saved log may still hold one
     st.finished = [];
+    st.nudge = null;
     if (ev.kind === 'waiting' && st.meta.status === 'ended') return st; // a notice that lands late: nobody is left to answer
     st.meta.started = st.meta.started || t;
     st.meta.last = t;
@@ -586,6 +618,7 @@
       // Start and stop name their agent agent_id; on agent_result that is the child, and main is the one moving.
       var actor = ev.agent || ((ev.kind === 'agent_start' || ev.kind === 'agent_stop') && ev.agent_id) || null;
       endWaits(st, function (w) { return actor === w.agent || ev.kind === 'prompt'; }); // a prompt: the user is back
+      if (ev.kind === 'prompt' || openWaits(st).length < before.waits.length) st.backAt = t;
       if (!st.waiting && (!stray || st.meta.status === 'waiting')) st.meta.status = 'active';
     }
     // Opened, resumed or compacted by hand, and nothing since: see sessionView. An automatic compaction is mid-turn.
@@ -648,6 +681,8 @@
         var ak = agentKeyFor(st, ev.agent);
         if (ak && ev.status === 'in_progress') linkAgentTask(st, st.agents[ak], tu);
         setStatus(st, tu, ev.status, t, who);
+        takeReport(st, tu, ev, t, who);
+        tu.told = { t: t, calls: 0, nudged: false };
         if ((ev.addBlockedBy || []).length) pushLog(st, t, who, 'dep', 'TASK #' + tu.id + ' WAITS ON #' + ev.addBlockedBy.join(', #'));
         if ((ev.addBlocks || []).length) pushLog(st, t, who, 'dep', 'TASK #' + tu.id + ' BLOCKS #' + ev.addBlocks.join(', #'));
         break;
@@ -744,7 +779,9 @@
         var failText = (ev.name || 'tool') + ' failed' + (ev.error ? ': ' + trunc(ev.error, 120) : '');
         pushLog(st, t, who, ev.ok === false ? 'err' : 'tool', ev.ok === false ? failText : (ev.name || 'tool') + '  ' + trunc(ev.summary || '', 140));
         if (ev.ok === false) pushMark(st, t, 'err', failText, null, who);
+        var wasLoop = st.loops[who];
         loopTrack(st, t, ev, who);
+        if (!old && (!ev.agent || agentKeyFor(st, ev.agent))) nudgeTrack(st, t, who, !!st.loops[who] && st.loops[who] !== wasLoop);
         // These two succeed only once the user has answered, on the page or in the terminal.
         if (ev.ok !== false && !ev.unanswered && (ev.name === 'AskUserQuestion' || ev.name === 'ExitPlanMode')) answered(st, t, ev.agent || null);
         break;
@@ -912,7 +949,7 @@
       running: st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; }) };
     var ending = null;
     storyTouched(st, ev).forEach(function (tk) {
-      b.tasks[tk.key] = { status: tk.status, started: tk.started };
+      b.tasks[tk.key] = { status: tk.status, started: tk.started, report: tk.report };
       var next = ev.kind === 'task_update' ? ev.status : ((ev.todos || []).filter(function (td) { return td.content === tk.subject; })[0] || {}).status;
       if (next === 'completed' && tk.status !== 'completed') ending = tk;
     });
@@ -947,6 +984,10 @@
       storyAdd(st, t, 'start', k, { task: soleTask(st.agents[k]), text: agentAim(st, st.agents[k]) });
     });
     storyTasks(st, ev, t, who, before);
+    if (ev.kind === 'task_update' && ev.report) storyTouched(st, ev).forEach(function (tk) {
+      var r = tk.report;
+      if (r && !tk.deleted && !sameReport((before.tasks[tk.key] || {}).report, r)) storyAdd(st, t, 'report', who, { task: tk.key, text: r.text, progress: r.progress, concern: r.concern });
+    });
 
     before.running.forEach(function (k) {
       var ag = st.agents[k];
@@ -1151,6 +1192,7 @@
       }
       case 'plan': return item.text === 'shown' ? w + ' showed you plan version ' + item.version
         : item.text === 'approved' ? 'You approved plan version ' + item.version : 'You sent plan version ' + item.version + ' back';
+      case 'report': return w + ' says: “' + item.text + '”' + (item.progress ? ' ' + item.progress.join(' of ') : '') + (item.concern ? '. Unsure: ' + item.concern : '');
       case 'compact': return w + ' summarized the earlier conversation to free up space';
     }
     return item.text || '';
@@ -1596,8 +1638,8 @@
     at(100, { kind: 'agent_launch', type: 'frontend', desc: 'Frontend: passkey button (task #4)', bg: true });
     at(150, { kind: 'agent_start', agent_id: 'ag-be', agent_type: 'general-purpose' });
     at(100, { kind: 'agent_start', agent_id: 'ag-fe', agent_type: 'frontend' });
-    at(200, { kind: 'task_update', id: '3', status: 'in_progress', agent: 'ag-be' });
-    at(150, { kind: 'task_update', id: '4', status: 'in_progress', agent: 'ag-fe' });
+    at(200, { kind: 'task_update', id: '3', status: 'in_progress', agent: 'ag-be', report: 'Writing the register and verify endpoints' });
+    at(150, { kind: 'task_update', id: '4', status: 'in_progress', agent: 'ag-fe', report: 'First the button, then the page it sits on', progress: '0/3' });
     var be = ['src/routes/webauthn/register.ts', 'src/routes/webauthn/verify.ts', 'src/auth/challenge.ts'];
     var fe = ['src/components/PasskeyButton.tsx', 'src/routes/login.tsx', 'src/styles/login.css'];
     for (var k = 0; k < 3; k++) {
@@ -1626,7 +1668,8 @@
     var pk = { kind: 'tool', name: 'Bash', summary: 'npm test -- passkey', fp: '5e1f0c2a', agent: 'ag-test' };
     var fixTest = { kind: 'tool', name: 'Edit', summary: 'tests/passkey.e2e.ts', file: 'tests/passkey.e2e.ts', agent: 'ag-test' };
     at(900, Object.assign({ ok: false, error: 'Exit code 1: 1 failing' }, pk));
-    at(900, fixTest);
+    at(100, { kind: 'task_update', id: '5', report: 'Sign-in works, the expired challenge test does not', progress: '3/4', concern: 'the test may be wrong, not the code', agent: 'ag-test' });
+    at(800, fixTest);
     at(800, { kind: 'task_update', id: '6', status: 'completed', agent: 'ag-sec' });
     at(150, { kind: 'agent_stop', agent_id: 'ag-sec' });
     at(300, { kind: 'usage', input: 41200, output: 9800, cacheRead: 310000, cacheWrite: 52000, cost: 0.62, agents: [{ id: 'ag-ex', tokens: 61000, cost: 0.08 }] });
@@ -1771,6 +1814,6 @@
   function versionLink(v) {
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
-  return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, heldUp: heldUp, taskOf: taskOf, asks: asks, sessionView: sessionView, openWaits: openWaits, dropWait: dropWait, storyText: storyText, storyGroups: storyGroups, turns: turns, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
+  return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, heldUp: heldUp, taskOf: taskOf, asks: asks, sessionView: sessionView, openWaits: openWaits, dropWait: dropWait, storyText: storyText, plainDur: plainDur, storyGroups: storyGroups, turns: turns, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
     missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, missionTime: missionTime, took: took, recap: recap, replay: replay, pad: pad, segments: segments, visible: visible, marked: marked, label: label, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
 });

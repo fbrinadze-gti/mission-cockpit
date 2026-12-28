@@ -127,6 +127,7 @@ All `.rp-` styles are in `reply.css`.
 | View | Selector | Code |
 |---|---|---|
 | Tasks: a row of text per task | `#gantt-wrap`, `#rows`, `.task`, `.txt`, `.tb` | `page.js` `renderRows()`, `drawRow()`; order and folding in `arrange()` |
+| What an agent says about its task, on a second line | `.say` | `page.js` `sayHtml()`, drawn by `drawRow()`; kept in `core.js` `takeReport()` |
 | Tasks: the bars behind the rows | `#gantt` | `gantt.js` `tasks()`, `desk()`; placed by `page.js` `rowLayout()` |
 | Agents: a lane each | `#gantt` | `page.js` `renderLanes()`; `gantt.js` `lanes()`, `deskLanes()` |
 | No tasks: what happened, turn by turn | `#turns`, `#turns-note`, `#turns-list` | `page.js` `renderTurns()`, `drawTurns()` |

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Claude Code hook entry point. Reads the hook payload from stdin, turns it into a small
 // cockpit event, and posts it to the local cockpit server (starting the server if needed).
-// It never blocks Claude: every failure path exits 0 with no output. The one exit 2 is the loop note (#61), which asyncRewake hands to Claude after the tool has run.
+// It never blocks Claude: every failure path exits 0 with no output. The one exit 2 is the loop note (#61) or the reminder, which asyncRewake hands to Claude after the tool has run.
 //
 //   node hook.js --tasks     sync hooks: session, prompt, task and agent events
 //   node hook.js --activity  async hook: every other tool call (the COMMS feed)
@@ -47,6 +47,17 @@ function redact(s) {
     .replace(/(bearer\s+)[\w.\-~+/]+=*/gi, '$1***')
     .replace(/((?:api[_-]?key|token|secret|password|passwd|pwd|auth)[\w-]{0,64}(?:\\?["'])?\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1***')
     .replace(/\b(sk|pk|ghp|gho|xox[abp])[-_][\w-]{12,}/g, '***');
+}
+
+// What an agent says about its task, from the metadata of a TaskUpdate. Other keys belong to whoever set them.
+function reportOf(metadata) {
+  const m = metadata && typeof metadata === 'object' ? metadata : {}, out = {};
+  const text = (v, n) => trunc(redact(v), n); // masked first: a cut could leave half a secret
+  if (typeof m.report === 'string' && m.report.trim()) out.report = text(m.report, 200);
+  const p = typeof m.progress === 'string' && /^\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})\s*$/i.exec(m.progress);
+  if (p && +p[2] >= 1 && +p[1] <= +p[2]) out.progress = +p[1] + '/' + +p[2];
+  if (m.concern === null || typeof m.concern === 'string') out.concern = text(m.concern, 160); // '' takes it back
+  return out;
 }
 
 function rel(file, cwd) {
@@ -189,7 +200,7 @@ function normalize(input, mode) {
     case 'PostToolUse':
       if (name === 'TaskCreate') return { kind: 'task_create', id: extractId(input.tool_response), subject: trunc(ti.subject, 160), description: trunc(ti.description, 400), activeForm: trunc(ti.activeForm, 120), agent };
       if (name === 'TaskUpdate') {
-        const e = { kind: 'task_update', id: ti.taskId != null ? String(ti.taskId) : null, status: ti.status, owner: ti.owner, subject: ti.subject && trunc(ti.subject, 160), description: ti.description && trunc(ti.description, 400), activeForm: ti.activeForm, agent };
+        const e = { kind: 'task_update', id: ti.taskId != null ? String(ti.taskId) : null, status: ti.status, owner: ti.owner, subject: ti.subject && trunc(ti.subject, 160), description: ti.description && trunc(ti.description, 400), activeForm: ti.activeForm, agent, ...reportOf(ti.metadata) };
         if (Array.isArray(ti.addBlockedBy)) e.addBlockedBy = ti.addBlockedBy.map(String);
         if (Array.isArray(ti.addBlocks)) e.addBlocks = ti.addBlocks.map(String);
         return e;
@@ -389,7 +400,7 @@ async function main() {
     const u = readUsage(input.transcript_path, cfg.usageFile(ev.sid));
     if (u) await post(Object.assign({ kind: 'usage', sid: ev.sid, t: Date.now() }, u)).catch(() => {}); // best effort; the stop already landed
   }
-  // #61: a loop this call started. Exit 2 under asyncRewake hands stderr to Claude; the tool already ran, so nothing is blocked.
+  // #61: a loop this call started, or a task without an update. Exit 2 under asyncRewake hands stderr to Claude; the tool already ran, so nothing is blocked.
   const out = output(res, MODE, AGENT, input.hook_event_name);
   if (out.stdout) process.stdout.write(out.stdout);
   if (out.stderr) { process.exitCode = 2; process.stderr.write(out.stderr + '\n', () => process.exit()); return; } // exit once the note is flushed
@@ -403,6 +414,13 @@ function loopNote(res) {
   return 'Cockpit: ' + (l.agent === 'main' ? 'you are' : l.agent + ' is') + ' looping \u2014 ' + l.text + '. Stop repeating it: explain what is failing and try a different approach.';
 }
 
+// The reminder for an agent whose task has had no update for a while, or null.
+function nudgeNote(res) {
+  const n = res && res.nudge;
+  if (!n) return null;
+  return 'Cockpit: task #' + n.id + (n.agent === 'main' ? '' : ' (' + n.agent + ')') + ' has had no update for ' + n.min + ' minutes. Use TaskUpdate to set its status, and put one sentence on where you are in metadata.report. If it is finished, mark it completed.';
+}
+
 // The line Claude Code shows the operator when the page opens or is reused, or null.
 function notice(res) {
   const open = res.opened ? 'Cockpit opened: ' + res.url
@@ -411,9 +429,9 @@ function notice(res) {
   return open || null;
 }
 
-// What the hook prints and exits with. Claude reads the loop note from stderr on exit 2; Codex takes it as additionalContext on exit 0.
+// What the hook prints and exits with. Claude reads the loop note, or else the reminder, from stderr on exit 2; Codex takes it as additionalContext on exit 0.
 function output(res, mode, agent, eventName) {
-  const note = res && mode === 'activity' && loopNote(res);
+  const note = res && mode === 'activity' && (loopNote(res) || nudgeNote(res));
   if (note) return agent === 'codex'
     ? { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: eventName || 'PostToolUse', additionalContext: note } }), stderr: null, exitCode: 0 }
     : { stdout: null, stderr: note, exitCode: 2 };
@@ -427,5 +445,5 @@ function run() {
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 }
-module.exports = { run, capture, normalize, redact, planHash, extractId, readUsage, priceFor, notice, loopNote, output, LONG_TOOLS };
+module.exports = { run, capture, normalize, redact, planHash, extractId, readUsage, priceFor, notice, loopNote, nudgeNote, output, LONG_TOOLS };
 if (require.main === module) run();

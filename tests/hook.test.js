@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { normalize, redact, extractId, readUsage, priceFor, notice, loopNote, LONG_TOOLS } = require('../mission-cockpit/scripts/hook.js');
+const { normalize, redact, extractId, readUsage, priceFor, notice, loopNote, nudgeNote, output, LONG_TOOLS } = require('../mission-cockpit/scripts/hook.js');
 
 const base = { session_id: 's', cwd: '/repo' };
 delete process.env.CLAUDE_PROJECT_DIR; // tests run inside Claude Code may inherit it
@@ -390,6 +390,7 @@ test('review: the loop note is written before the hook ends, not cut off by proc
 test('review: the skill names the note the main agent actually gets (#61)', () => {
   const skill = fs.readFileSync(path.join(__dirname, '../mission-cockpit/skills/cockpit/SKILL.md'), 'utf8');
   assert.match(skill, /Cockpit: you are looping/);
+  assert.match(skill, /Cockpit: task #/, 'and the reminder');
 });
 
 test('Opus 5.6 and Sonnet 5.6 are priced', () => {
@@ -405,4 +406,34 @@ test('a permission prompt keeps the asking agent when the Notification names one
   const n = { hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'May I?' };
   assert.equal(normalize({ ...n, agent_id: 'a1' }, 'tasks').agent, 'a1');
   assert.equal(normalize(n, 'tasks').agent, undefined);
+});
+
+// ---- v1.16.0: an agent's own report ----
+test('a report in a TaskUpdate is read from its metadata: masked, cut to length, anything else ignored', () => {
+  const up = metadata => normalize({ hook_event_name: 'PostToolUse', tool_name: 'TaskUpdate', tool_input: { taskId: '4', metadata }, agent_id: 'ag1' }, 'tasks');
+  const e = up({ report: 'Found it', progress: '3 of 5', concern: 'not in Safari', other: 'x' });
+  assert.deepEqual([e.report, e.progress, e.concern, e.agent, 'other' in e], ['Found it', '3/5', 'not in Safari', 'ag1', false]);
+  assert.equal(up({ progress: '0/5' }).progress, '0/5');
+  for (const progress of [50, '6/5', '1/0', '-1/5', 'half', '1/1000']) assert.equal('progress' in up({ progress }), false, String(progress));
+  assert.equal('report' in up({ report: { a: 1 } }), false);
+  assert.equal('report' in up({ report: '   ' }), false);
+  assert.equal(up({ concern: null }).concern, '');
+  assert.equal('concern' in up({ concern: 7 }), false);
+  assert.equal(up({ report: 'x'.repeat(300) }).report.length, 200);
+  assert.equal(up({ concern: 'x'.repeat(300) }).concern.length, 160);
+  assert.doesNotMatch(up({ report: 'y'.repeat(190) + ' password=hunter2hunter2' }).report, /hunter/);
+  assert.doesNotMatch(up({ concern: 'token=hunter2hunter2' }).concern, /hunter/);
+  for (const bad of ['nonsense', null, undefined, 3, ['report']]) assert.deepEqual([up(bad).id, 'report' in up(bad)], ['4', false]);
+});
+
+test('the reminder: what it says, on the loop note\'s route, and never with a loop note', () => {
+  const text = 'task #4 has had no update for 12 minutes. Use TaskUpdate to set its status, and put one sentence on where you are in metadata.report. If it is finished, mark it completed.';
+  const nudge = { id: '4', agent: 'main', min: 12 }, loop = { agent: 'main', text: 'x' };
+  assert.equal(nudgeNote({ nudge }), 'Cockpit: ' + text);
+  assert.match(nudgeNote({ nudge: { ...nudge, agent: 'backend-dev' } }), /^Cockpit: task #4 \(backend-dev\) has had no update/);
+  assert.equal(nudgeNote({ ok: true }), null);
+  assert.equal(nudgeNote(null), null);
+  assert.equal(output({ loop, nudge }, 'activity', 'claude').stderr, loopNote({ loop }));
+  assert.deepEqual(output({ nudge }, 'activity', 'claude'), { stdout: null, stderr: nudgeNote({ nudge }), exitCode: 2 });
+  assert.equal(output({ nudge }, 'tasks', 'claude').stderr, null);
 });

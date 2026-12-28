@@ -1628,3 +1628,106 @@ test('a permission notice that lands after the session ended is ignored, until i
   const again = run([...running, { kind: 'session_end' }, late, { kind: 'session_start', source: 'resume' }, prompt, late]);
   assert.equal(view(again).state, 'permission');
 });
+
+// ---- v1.16.0: an agent's own report ----
+const said = (id, more) => ({ kind: 'task_update', id, ...more });
+test('a report is kept on its task with its time and agent; a new one replaces all of it', () => {
+  const evs = [task('1', 'Build'), { kind: 'agent_start', agent_id: 'ag1', agent_type: 'backend-dev' },
+    said('1', { status: 'in_progress', agent: 'ag1', report: 'Found it', progress: '3/5', concern: 'not in Safari' })];
+  let st = run(evs);
+  assert.deepEqual(st.tasks['1:1'].report, { text: 'Found it', progress: [3, 5], concern: 'not in Safari', t: 4000, who: 'A1' });
+  st = run([...evs, said('1', { concern: '' })]);
+  assert.deepEqual(st.tasks['1:1'].report, { text: 'Found it', progress: [3, 5], concern: null, t: 4000, who: 'A1' });
+  st = run([...evs, said('1', { progress: '4/5' })]);
+  assert.deepEqual([st.tasks['1:1'].report.progress, st.tasks['1:1'].report.concern], [[4, 5], 'not in Safari']);
+  st = run([...evs, said('1', { report: 'Now testing' })]);
+  assert.deepEqual(st.tasks['1:1'].report, { text: 'Now testing', progress: null, concern: null, t: 5000, who: 'main' });
+});
+
+test('progress or a concern without a report so far is ignored, and so is a value that is not text', () => {
+  assert.equal(run([task('1', 'Build'), said('1', { progress: '1/2', concern: 'x' })]).tasks['1:1'].report, null);
+  assert.equal(run([task('1', 'Build'), said('1', { report: 5 })]).tasks['1:1'].report, null);
+});
+
+test('a reopened task does not bring its old report back, but keeps one sent with the reopening', () => {
+  const done = [task('1', 'Build'), said('1', { status: 'in_progress', report: 'Old' }), said('1', { status: 'completed' })];
+  assert.equal(run([...done, said('1', { status: 'in_progress' })]).tasks['1:1'].report, null);
+  assert.equal(run([...done, said('1', { status: 'in_progress', report: 'Again' })]).tasks['1:1'].report.text, 'Again');
+});
+
+test('a report stays on this machine: not in the public state or the PR summary', () => {
+  const st = run([{ kind: 'prompt', text: 'go' }, task('1', 'Build'), said('1', { status: 'in_progress', report: 'MKREPORT', progress: '1/2', concern: 'MKCONCERN' })]);
+  assert.equal(st.tasks['1:1'].report.text, 'MKREPORT');
+  for (const out of [Core.stateView(st, 9000), Core.missionReport(st, 1)]) assert.doesNotMatch(JSON.stringify(out), /MKREPORT|MKCONCERN/);
+});
+
+// ---- v1.16.0: the reminder ----
+const M = 60e3;
+// Each entry is [ms, event]. Returns the reminders, one per event that called for one, with that event's index.
+function nudges(list) {
+  const st = Core.createState(), out = [];
+  list.forEach(([t, ev], i) => { Core.apply(st, { t: 1e9 + t, ...ev }); if (st.nudge) out.push({ i, ...st.nudge }); });
+  return out;
+}
+const call = (t, agent, more) => [t, { kind: 'tool', name: 'Bash', summary: 'cmd ' + t, fp: 'fp' + t, agent, ...more }];
+const calls = (n, t, agent) => Array.from({ length: n }, (_, i) => call(t + i, agent));
+const begun = [[0, task('1', 'Build')], [0, said('1', { status: 'in_progress' })]];
+
+test('an agent is reminded once: 10 minutes and 5 calls after its task was last updated', () => {
+  assert.deepEqual(nudges([...begun, ...calls(4, M), call(10 * M), ...calls(9, 30 * M)]), [{ i: 6, id: '1', agent: 'main', min: 10 }]);
+  assert.deepEqual(nudges([...begun, ...calls(4, M), call(10 * M - 1000)]), [], 'one second early');
+  assert.deepEqual(nudges([...begun, ...calls(3, M), call(12 * M)]), [], 'four calls: one long build is not neglect');
+});
+
+test('an update of any sort starts the count again', () => {
+  const first = [...begun, ...calls(5, 11 * M)];
+  assert.deepEqual(nudges([...first, [12 * M, said('1', { report: 'Testing' })], ...calls(5, 13 * M)]).map(n => n.i), [6]);
+  assert.deepEqual(nudges([...first, [12 * M, said('1', { report: 'Testing' })], ...calls(5, 23 * M)]).map(n => [n.i, n.min]), [[6, 11], [12, 11]]);
+});
+
+test('only the calls of the task\'s own agent count, and the reminder names it', () => {
+  const evs = [[0, task('1', 'Build')], [0, { kind: 'agent_start', agent_id: 'ag1', agent_type: 'backend-dev' }], [0, said('1', { status: 'in_progress', agent: 'ag1' })]];
+  assert.deepEqual(nudges([...evs, ...calls(9, 11 * M)]), []);
+  assert.deepEqual(nudges([...evs, ...calls(9, 11 * M, 'unknown')]), []);
+  assert.deepEqual(nudges([...evs, ...calls(9, 11 * M, 'ag1')]).map(n => [n.id, n.agent]), [['1', 'backend-dev']]);
+  assert.deepEqual(nudges([...begun, ...calls(9, 11 * M, 'unknown')]), [], 'an unpaired sub-agent\'s calls are not main\'s');
+});
+
+test('with two tasks going, the reminder is about the one started last', () => {
+  assert.deepEqual(nudges([...begun, [1, task('2', 'Test')], [1, said('2', { status: 'in_progress' })], ...calls(5, 11 * M)]).map(n => n.id), ['2']);
+});
+
+test('no reminder for a todo list, a finished task or a call from before the update', () => {
+  assert.deepEqual(nudges([[0, { kind: 'todo_write', todos: [{ content: 'Build', status: 'in_progress' }] }], ...calls(9, 11 * M)]), []);
+  assert.deepEqual(nudges([...begun, [1, said('1', { status: 'completed' })], ...calls(9, 11 * M)]), []);
+});
+
+test('a call that starts a loop warning keeps the reminder for the next one', () => {
+  const fail = t => call(t, undefined, { fp: 'same', summary: 'npm test', ok: false, error: 'boom' });
+  const got = nudges([...begun, ...calls(2, M), fail(11 * M), fail(11 * M + 1), fail(11 * M + 2), call(12 * M)]);
+  assert.deepEqual(got.map(n => n.i), [7], 'call 6 is the fifth, and the one that loops');
+});
+
+test('an agent that only names the task in its launch text is not reminded, and does not use up its owner\'s reminder', () => {
+  const beside = [[1, { kind: 'agent_launch', type: 'code-reviewer', desc: 'Review task #1', bg: true }], [1, { kind: 'agent_start', agent_id: 'rv', agent_type: 'code-reviewer' }]];
+  const coder = [[0, task('1', 'Build')], [0, { kind: 'agent_launch', type: 'backend-dev', desc: 'Build (task #1)', bg: true }], [0, { kind: 'agent_start', agent_id: 'ag1', agent_type: 'backend-dev' }], [0, said('1', { status: 'in_progress', agent: 'ag1' })]];
+  assert.deepEqual(nudges([...coder, ...beside, ...calls(9, 11 * M, 'rv'), ...calls(5, 12 * M, 'ag1')]).map(n => n.agent), ['backend-dev']);
+  // Launched for a task no other agent has: the page shows it as the one on it, so the reminder is its own.
+  assert.deepEqual(nudges([...begun, ...beside, ...calls(9, 11 * M, 'rv')]).map(n => n.agent), ['code-reviewer']);
+});
+
+test('time nobody was working is not neglect: overnight, or while a question waited for the user', () => {
+  const some = [...begun, ...calls(6, M)];
+  assert.deepEqual(nudges([...some, [2 * M, { kind: 'stop' }], [840 * M, { kind: 'prompt', text: 'go on' }], ...calls(3, 841 * M)]), []);
+  assert.deepEqual(nudges([...some, [2 * M, { kind: 'stop' }], [840 * M, { kind: 'prompt', text: 'go on' }], call(851 * M)]).map(n => n.min), [11]);
+  assert.deepEqual(nudges([...some, [2 * M, { kind: 'waiting', text: 'Claude asked you a question' }], call(22 * M)]), []);
+});
+
+test('a call reported after the turn ended brings no reminder', () => {
+  assert.deepEqual(nudges([...begun, ...calls(4, M), [11 * M + 500, { kind: 'stop' }], call(11 * M)]), []);
+});
+
+test('Details keeps an agent\'s words in quotation marks too', () => {
+  const st = run([task('1', 'Build'), said('1', { report: 'Found it' })]);
+  assert.ok(st.log.some(l => l.text === 'TASK #1 REPORT  “Found it”'));
+});

@@ -225,6 +225,9 @@ main{flex:1;min-width:0;padding-bottom:24px}
 .txt .nm{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .txt .nm i{font-style:normal;font-weight:400;color:var(--dim);margin-right:6px}
 .txt .sn{display:block;font-size:13px;line-height:18px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.txt .say{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:13px;line-height:18px;color:var(--dim);overflow:hidden;overflow-wrap:anywhere}
+.txt .say q{color:var(--ink);quotes:none} .txt .say b{font-weight:600;color:var(--ink)}
+.txt[aria-expanded=true] .say{display:block}
 .txt .wd{font-weight:600;color:var(--s,var(--dim))}
 .txt[aria-expanded=true] .nm,.txt[aria-expanded=true] .sn{white-space:normal;overflow-wrap:anywhere}
 .s-done{--s:var(--green)} .s-work{--s:var(--cyan)} .s-needs{--s:var(--amber)} .s-stuck{--s:var(--red)}
@@ -360,7 +363,7 @@ body.blank:not(.hangar) :is(#status,#crew){visibility:hidden} /* its events have
   body{font-size:17px;line-height:23px}
   .list-title,#mission-name{font-size:34px;line-height:39px}
   .list-title{padding:58px 0 0}
-  .facts,.ses-line,.ses-time,.ses-none,.ses-group h2,.btn,.txt .sn,.tb,.act,.lbl,.legend,#agents,#turns-list .story,#since{font-size:15px;line-height:20px}
+  .facts,.ses-line,.ses-time,.ses-none,.ses-group h2,.btn,.txt .sn,.txt .say,.tb,.act,.lbl,.legend,#agents,#turns-list .story,#since{font-size:15px;line-height:20px}
   .axis text{font-size:13px}
   #sessions{position:fixed;inset:0;z-index:1;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--side) calc(110px + env(safe-area-inset-bottom))}
   #page{z-index:2;padding-bottom:calc(20px + env(safe-area-inset-bottom));transition:transform .5s var(--move);touch-action:pan-y}

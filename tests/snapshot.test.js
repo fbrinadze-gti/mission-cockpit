@@ -129,3 +129,10 @@ test('scrub removes zero-width and other invisible format characters (fuzz findi
   for (const c of inv) assert.equal(Core.scrub('a' + String.fromCharCode(c) + 'b'), 'ab', 'U+' + c.toString(16));
   assert.equal(Core.scrub('café 中文'), 'café 中文', 'ordinary letters stay');
 });
+
+test('v1.16.0: an agent\'s report never goes to the team board', () => {
+  const st = marked();
+  Core.apply(st, { sid: 'MKSID', kind: 'task_update', id: '1', report: 'MKREPORT', progress: '1/2', concern: 'MKCONCERN', t: B + 900 });
+  assert.equal(st.tasks['1:1'].report.text, 'MKREPORT');
+  assert.doesNotMatch(JSON.stringify(snap(st)), /MKREPORT|MKCONCERN/);
+});

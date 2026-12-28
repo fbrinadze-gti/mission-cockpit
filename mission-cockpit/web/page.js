@@ -335,10 +335,11 @@ function andList(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', 
 // The row already names its task, so its sentences say "this task".
 function sentence(it, tk, t) {
   var text = Core.storyText(st, it, t);
-  return tk ? text.replace('“' + Core.trunc(tk.subject, 90) + '”', function () { return 'this task'; }) : text;
+  return tk && it.kind !== 'report' ? text.replace('“' + Core.trunc(tk.subject, 90) + '”', function () { return 'this task'; }) : text;
 }
-// What is happening in a task now, in one sentence.
+// What is happening in a task now, in one sentence: what the cockpit saw. What its agent says is sayHtml's.
 function lineOf(tk, tone, items, t) {
+  items = items.filter(function (x) { return x.kind !== 'report'; });
   if (tone === 'wait') return 'Waiting for ' + andList(tk.blockedBy.filter(function (k) { var b = st.tasks[k]; return b && !b.deleted && b.status !== 'completed'; }).map(function (k) { return '#' + st.tasks[k].id; }));
   if (tone === 'ready') return 'Ready to start';
   var it = tone === 'needs' ? openItem('waiting', tk.key) : tone === 'stuck' ? openItem('stuck', tk.key) : null;
@@ -351,6 +352,14 @@ function lineOf(tk, tone, items, t) {
   if (tone === 'stuck' && it) return sentence(it, tk, t).replace(/^.*? is stuck: (it )?(.)/, function (_, a, c) { return c.toUpperCase(); });
   it = it || items[items.length - 1];
   return it ? sentence(it, tk, t) : tk.activeForm || TONES[tone][0];
+}
+// What the agent says about its task, always in quotation marks: a claim, not something the cockpit saw. '' for none.
+function sayHtml(tk, t) {
+  var r = tk.status === 'in_progress' && tk.report;
+  if (!r) return '';
+  var min = Math.floor((t - r.t) / 60e3), age = min < 1 ? 'just now' : Core.plainDur(min * 60e3) + ' ago';
+  return '<span class="say"><q>“' + esc(r.text) + '”</q> ' + (r.progress ? r.progress.join(' of ') + ', ' : '') + (min >= 10 ? '<b>' + age + '</b>' : age) + '.' +
+    (r.concern ? ' <b>Unsure: ' + esc(r.concern.replace(/\.$/, '')) + '.</b>' : '') + '</span>';
 }
 function storyHtml(items, tk, t) {
   if (!items.length) return '<p class="ds">' + (tk && tk.started ? 'Started at ' + esc(clockTime(tk.started)) + (tk.done ? ', finished at ' + esc(clockTime(tk.done)) : '') + '. Earlier activity is no longer kept.' : 'Nothing has happened here yet.') + '</p>';
@@ -377,10 +386,10 @@ function newRow(key) {
   });
   return r;
 }
-function drawRow(key, tone, name, line, open, body) {
+function drawRow(key, tone, name, line, open, body, say) {
   var r = rowEls[key];
   if (r.tone !== tone) { r.tone = tone; r.el.className = 'task s-' + tone; }
-  put(r.btn, '<span class="nm">' + name + '</span><span class="sn">' + (TONES[tone][0] && line.indexOf(TONES[tone][0]) !== 0 ? '<span class="wd">' + TONES[tone][0] + '.</span> ' : '') + esc(line) + '</span>');
+  put(r.btn, '<span class="nm">' + name + '</span><span class="sn">' + (TONES[tone][0] && line.indexOf(TONES[tone][0]) !== 0 ? '<span class="wd">' + TONES[tone][0] + '.</span> ' : '') + esc(line) + '</span>' + (say || ''));
   if (r.open !== open) { r.open = open; setOpen(r.btn, r.body, open); }
   // The recovery prompt of a task that is stuck or has gone quiet, and a note to Claude where this page can send one.
   var note = open && key !== 'fold' && CockpitReply.noteButton(key === 'mission' ? null : key);
@@ -465,7 +474,7 @@ function renderRows(m, t) {
     if (saidWords && saidWords[g.task] && saidWords[g.task] !== tone) said.push('Task ' + tk.id + ' ' + Core.trunc(tk.subject, 60) + ': ' + TONES[tone][0]);
     if (rowEls[g.task]) drawRow(g.task, tone, '<i>#' + esc(tk.id) + '</i>' + esc(tk.subject), lineOf(tk, tone, g.items, t), openRow(g.task, dflt), function () {
       return (tk.description ? '<p class="ds">' + esc(tk.description) + '</p>' : '') + (feedView === 'details' ? taskLog(g.task) : storyHtml(g.items, tk, t));
-    });
+    }, sayHtml(tk, t));
   });
   if (said.length) $('live').textContent = Core.visible(said.join('. '));
   saidWords = words;

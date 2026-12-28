@@ -775,7 +775,10 @@ test('All sessions: every lane is a link whose name says session, state and line
   click(p, lane(p, 'w')); await arrive(p); assert.equal(where(p), '/s/w'); assert.match(said(p), /Task of w/);
 });
 test('All sessions: a bar runs from start to last activity, with a dashed part only up to a forecast', async () => {
-  const p = await open({ path: '/', list: CLOCK }), at = (id, q) => lane(p, id).querySelector(q), pc = v => parseFloat(v);
+  // The page runs on the real clock, and this file may have loaded a while ago: a busy machine is not a moved bar.
+  const late = Date.now() - T, on = v => v && v + late;
+  const list = CLOCK.map(s => ({ ...s, last: on(s.last), view: { ...s.view, start: on(s.view.start), since: on(s.view.since), finish: on(s.view.finish) } }));
+  const p = await open({ path: '/', list }), at = (id, q) => lane(p, id).querySelector(q), pc = v => parseFloat(v);
   assert.equal(at('w', 'i').style.left, '0%'); assert.ok(Math.abs(pc(at('w', 'i').style.width) - 119 / 240 * 100) < 0.2);
   assert.ok(Math.abs(pc(at('w', 'u').style.left) + pc(at('w', 'u').style.width) - 100) < 0.05); assert.equal(at('w', 'u').hidden, false);
   assert.equal(at('s', 'u').hidden, true); assert.ok(Math.abs(pc(at('s', 'em').style.left) - 50) < 0.1, 'now');

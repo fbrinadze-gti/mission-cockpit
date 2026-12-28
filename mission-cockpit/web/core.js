@@ -388,7 +388,8 @@
     var key = m + ':' + id;
     var tk = {
       key: key, id: String(id), mission: m, subject: subject || ('Task #' + id), description: '', activeForm: '',
-      status: 'pending', created: t, started: null, done: null, blockedBy: [], blocks: [], owner: null, agentKey: null, deleted: false
+      status: 'pending', created: t, started: null, done: null, blockedBy: [], blocks: [], owner: null, agentKey: null, deleted: false,
+      report: null // what its agent says about it: { text, progress: [3, 5] | null, concern | null, t, who }
     };
     st.tasks[key] = tk;
     st.order.push(key);
@@ -407,6 +408,7 @@
     if (!status || status === tk.status) return;
     loopReset(st, t, who || 'main');
     if (status === 'deleted') { tk.deleted = true; pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' REMOVED'); return; }
+    if (tk.status === 'completed') tk.report = null; // reopened: what was said about it is over
     if (status === 'in_progress') { tk.started = tk.started || t; tk.done = null; }
     if (status === 'completed') {
       if (!tk.recorded && tk.started && t > tk.started) { tk.recorded = true; st.finished.push({ agent: taskAgentType(st, tk), ms: t - tk.started }); }
@@ -422,6 +424,20 @@
     }
     pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' → ' + status.replace('_', ' ').toUpperCase() + '  ' + trunc(tk.subject, 70));
   }
+
+  // The agent's own words on its task. A new report replaces all of the last one; progress or a concern alone changes only itself.
+  function takeReport(st, tk, ev, t, who) {
+    if (typeof ev.report === 'string' && ev.report) {
+      tk.report = { text: ev.report, progress: null, concern: null, t: t, who: who };
+      pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' REPORT  ' + ev.report);
+    }
+    if (!tk.report) return;
+    var p = /^(\d+)\/(\d+)$/.exec(ev.progress);
+    if (p) tk.report.progress = [+p[1], +p[2]];
+    if (typeof ev.concern === 'string') tk.report.concern = ev.concern || null;
+  }
+  // The same report again is not news.
+  function sameReport(a, b) { return !!a && a.text === b.text && a.concern === b.concern && String(a.progress) === String(b.progress); }
 
   function agentKeyFor(st, realId) {
     return realId ? (st.realIds[realId] || null) : null;
@@ -648,6 +664,7 @@
         var ak = agentKeyFor(st, ev.agent);
         if (ak && ev.status === 'in_progress') linkAgentTask(st, st.agents[ak], tu);
         setStatus(st, tu, ev.status, t, who);
+        takeReport(st, tu, ev, t, who);
         if ((ev.addBlockedBy || []).length) pushLog(st, t, who, 'dep', 'TASK #' + tu.id + ' WAITS ON #' + ev.addBlockedBy.join(', #'));
         if ((ev.addBlocks || []).length) pushLog(st, t, who, 'dep', 'TASK #' + tu.id + ' BLOCKS #' + ev.addBlocks.join(', #'));
         break;
@@ -912,7 +929,7 @@
       running: st.agentOrder.filter(function (k) { return st.agents[k].status === 'running'; }) };
     var ending = null;
     storyTouched(st, ev).forEach(function (tk) {
-      b.tasks[tk.key] = { status: tk.status, started: tk.started };
+      b.tasks[tk.key] = { status: tk.status, started: tk.started, report: tk.report };
       var next = ev.kind === 'task_update' ? ev.status : ((ev.todos || []).filter(function (td) { return td.content === tk.subject; })[0] || {}).status;
       if (next === 'completed' && tk.status !== 'completed') ending = tk;
     });
@@ -947,6 +964,10 @@
       storyAdd(st, t, 'start', k, { task: soleTask(st.agents[k]), text: agentAim(st, st.agents[k]) });
     });
     storyTasks(st, ev, t, who, before);
+    if (ev.kind === 'task_update' && ev.report) storyTouched(st, ev).forEach(function (tk) {
+      var r = tk.report;
+      if (r && !tk.deleted && !sameReport((before.tasks[tk.key] || {}).report, r)) storyAdd(st, t, 'report', who, { task: tk.key, text: r.text, progress: r.progress, concern: r.concern });
+    });
 
     before.running.forEach(function (k) {
       var ag = st.agents[k];
@@ -1151,6 +1172,7 @@
       }
       case 'plan': return item.text === 'shown' ? w + ' showed you plan version ' + item.version
         : item.text === 'approved' ? 'You approved plan version ' + item.version : 'You sent plan version ' + item.version + ' back';
+      case 'report': return w + ' says: “' + item.text + '”' + (item.progress ? ' ' + item.progress.join(' of ') : '') + (item.concern ? '. Unsure: ' + item.concern : '');
       case 'compact': return w + ' summarized the earlier conversation to free up space';
     }
     return item.text || '';

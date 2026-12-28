@@ -49,6 +49,17 @@ function redact(s) {
     .replace(/\b(sk|pk|ghp|gho|xox[abp])[-_][\w-]{12,}/g, '***');
 }
 
+// What an agent says about its task, from the metadata of a TaskUpdate. Other keys belong to whoever set them.
+function reportOf(metadata) {
+  const m = metadata && typeof metadata === 'object' ? metadata : {}, out = {};
+  const text = (v, n) => trunc(redact(v), n); // masked first: a cut could leave half a secret
+  if (typeof m.report === 'string' && m.report.trim()) out.report = text(m.report, 200);
+  const p = typeof m.progress === 'string' && /^\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})\s*$/i.exec(m.progress);
+  if (p && +p[2] >= 1 && +p[1] <= +p[2]) out.progress = +p[1] + '/' + +p[2];
+  if (m.concern === null || typeof m.concern === 'string') out.concern = text(m.concern, 160); // '' takes it back
+  return out;
+}
+
 function rel(file, cwd) {
   if (!file) return null;
   try {
@@ -189,7 +200,7 @@ function normalize(input, mode) {
     case 'PostToolUse':
       if (name === 'TaskCreate') return { kind: 'task_create', id: extractId(input.tool_response), subject: trunc(ti.subject, 160), description: trunc(ti.description, 400), activeForm: trunc(ti.activeForm, 120), agent };
       if (name === 'TaskUpdate') {
-        const e = { kind: 'task_update', id: ti.taskId != null ? String(ti.taskId) : null, status: ti.status, owner: ti.owner, subject: ti.subject && trunc(ti.subject, 160), description: ti.description && trunc(ti.description, 400), activeForm: ti.activeForm, agent };
+        const e = { kind: 'task_update', id: ti.taskId != null ? String(ti.taskId) : null, status: ti.status, owner: ti.owner, subject: ti.subject && trunc(ti.subject, 160), description: ti.description && trunc(ti.description, 400), activeForm: ti.activeForm, agent, ...reportOf(ti.metadata) };
         if (Array.isArray(ti.addBlockedBy)) e.addBlockedBy = ti.addBlockedBy.map(String);
         if (Array.isArray(ti.addBlocks)) e.addBlocks = ti.addBlocks.map(String);
         return e;

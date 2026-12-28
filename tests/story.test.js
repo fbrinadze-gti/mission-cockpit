@@ -370,3 +370,26 @@ test('once the mission is finished its last line says so, not that it is your tu
   assert.equal(last(run(done)), 'Mission finished');
   assert.equal(last(run([...agent('Explore', 'Look', 'x1', true), ...done])), 'Claude is waiting for the Explore agent to finish');
 });
+
+// ---- v1.16.0: an agent's own report ----
+const says = (id, report, more) => ({ kind: 'task_update', id, report, ...more });
+
+test('a report is told in the agent\'s words, with its progress and doubt when it gave them', () => {
+  const head = [[0, file('3', 'Build')], [1, go('3')]];
+  assert.equal(last(run([...head, [2, says('3', 'Found the cause', { progress: '3/5', concern: 'not in Safari' })]])), 'Claude says: “Found the cause” 3 of 5. Unsure: not in Safari');
+  assert.equal(last(run([...head, [2, says('3', 'Found the cause')]])), 'Claude says: “Found the cause”');
+});
+
+test('a report sent with the start comes after it, and the same one again is told once but renews its time', () => {
+  const st = run([[0, file('3', 'Build')], [1, { ...go('3'), report: 'Starting' }], [MIN, says('3', 'Starting')]]);
+  assert.deepEqual(st.story.map(i => i.kind).slice(-2), ['start', 'report']);
+  assert.equal(of(st, 'report').length, 1);
+  assert.equal(of(st, 'report')[0].task, '1:3');
+  assert.equal(st.tasks['1:3'].report.t, T0 + MIN);
+});
+
+test('a report does not end the work item it lands in', () => {
+  const st = run([[0, file('3', 'Build')], [1, go('3')], [2, bash('npm test')], [3, says('3', 'Testing')], [4, bash('npm run lint')]]);
+  assert.equal(of(st, 'work').length, 1);
+  assert.equal(of(st, 'work')[0].runs, 2);
+});

@@ -1628,3 +1628,35 @@ test('a permission notice that lands after the session ended is ignored, until i
   const again = run([...running, { kind: 'session_end' }, late, { kind: 'session_start', source: 'resume' }, prompt, late]);
   assert.equal(view(again).state, 'permission');
 });
+
+// ---- v1.16.0: an agent's own report ----
+const said = (id, more) => ({ kind: 'task_update', id, ...more });
+test('a report is kept on its task with its time and agent; a new one replaces all of it', () => {
+  const evs = [task('1', 'Build'), { kind: 'agent_start', agent_id: 'ag1', agent_type: 'backend-dev' },
+    said('1', { status: 'in_progress', agent: 'ag1', report: 'Found it', progress: '3/5', concern: 'not in Safari' })];
+  let st = run(evs);
+  assert.deepEqual(st.tasks['1:1'].report, { text: 'Found it', progress: [3, 5], concern: 'not in Safari', t: 4000, who: 'A1' });
+  st = run([...evs, said('1', { concern: '' })]);
+  assert.deepEqual(st.tasks['1:1'].report, { text: 'Found it', progress: [3, 5], concern: null, t: 4000, who: 'A1' });
+  st = run([...evs, said('1', { progress: '4/5' })]);
+  assert.deepEqual([st.tasks['1:1'].report.progress, st.tasks['1:1'].report.concern], [[4, 5], 'not in Safari']);
+  st = run([...evs, said('1', { report: 'Now testing' })]);
+  assert.deepEqual(st.tasks['1:1'].report, { text: 'Now testing', progress: null, concern: null, t: 5000, who: 'main' });
+});
+
+test('progress or a concern without a report so far is ignored, and so is a value that is not text', () => {
+  assert.equal(run([task('1', 'Build'), said('1', { progress: '1/2', concern: 'x' })]).tasks['1:1'].report, null);
+  assert.equal(run([task('1', 'Build'), said('1', { report: 5 })]).tasks['1:1'].report, null);
+});
+
+test('a reopened task does not bring its old report back, but keeps one sent with the reopening', () => {
+  const done = [task('1', 'Build'), said('1', { status: 'in_progress', report: 'Old' }), said('1', { status: 'completed' })];
+  assert.equal(run([...done, said('1', { status: 'in_progress' })]).tasks['1:1'].report, null);
+  assert.equal(run([...done, said('1', { status: 'in_progress', report: 'Again' })]).tasks['1:1'].report.text, 'Again');
+});
+
+test('a report stays on this machine: not in the public state or the PR summary', () => {
+  const st = run([{ kind: 'prompt', text: 'go' }, task('1', 'Build'), said('1', { status: 'in_progress', report: 'MKREPORT', progress: '1/2', concern: 'MKCONCERN' })]);
+  assert.equal(st.tasks['1:1'].report.text, 'MKREPORT');
+  for (const out of [Core.stateView(st, 9000), Core.missionReport(st, 1)]) assert.doesNotMatch(JSON.stringify(out), /MKREPORT|MKCONCERN/);
+});

@@ -406,3 +406,21 @@ test('a permission prompt keeps the asking agent when the Notification names one
   assert.equal(normalize({ ...n, agent_id: 'a1' }, 'tasks').agent, 'a1');
   assert.equal(normalize(n, 'tasks').agent, undefined);
 });
+
+// ---- v1.16.0: an agent's own report ----
+test('a report in a TaskUpdate is read from its metadata: masked, cut to length, anything else ignored', () => {
+  const up = metadata => normalize({ hook_event_name: 'PostToolUse', tool_name: 'TaskUpdate', tool_input: { taskId: '4', metadata }, agent_id: 'ag1' }, 'tasks');
+  const e = up({ report: 'Found it', progress: '3 of 5', concern: 'not in Safari', other: 'x' });
+  assert.deepEqual([e.report, e.progress, e.concern, e.agent, 'other' in e], ['Found it', '3/5', 'not in Safari', 'ag1', false]);
+  assert.equal(up({ progress: '0/5' }).progress, '0/5');
+  for (const progress of [50, '6/5', '1/0', '-1/5', 'half', '1/1000']) assert.equal('progress' in up({ progress }), false, String(progress));
+  assert.equal('report' in up({ report: { a: 1 } }), false);
+  assert.equal('report' in up({ report: '   ' }), false);
+  assert.equal(up({ concern: null }).concern, '');
+  assert.equal('concern' in up({ concern: 7 }), false);
+  assert.equal(up({ report: 'x'.repeat(300) }).report.length, 200);
+  assert.equal(up({ concern: 'x'.repeat(300) }).concern.length, 160);
+  assert.doesNotMatch(up({ report: 'y'.repeat(190) + ' password=hunter2hunter2' }).report, /hunter/);
+  assert.doesNotMatch(up({ concern: 'token=hunter2hunter2' }).concern, /hunter/);
+  for (const bad of ['nonsense', null, undefined, 3, ['report']]) assert.deepEqual([up(bad).id, 'report' in up(bad)], ['4', false]);
+});

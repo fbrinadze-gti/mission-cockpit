@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
-## [Unreleased]
+## [1.17.0] - 2026-12-28
 
 ### Added
 - **Antigravity, Gemini CLI and Kiro (experimental).** `node mission-cockpit/scripts/cli.js setup antigravity` (or `gemini`, or `kiro`) connects the tool to the cockpit, and `--remove` undoes it. The page shows the session, prompts, commands, file edits and the story, under the tool's own name. Built from their documentation and not yet tested in real sessions.

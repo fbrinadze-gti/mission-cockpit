@@ -24,7 +24,7 @@ Run it in your terminal (Claude Code 2.1.292 or later), then start Claude Code. 
 ![Node 18+](https://img.shields.io/badge/node-%E2%89%A518-4fd1ff.svg)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-a78bfa.svg)
 
-[**Live demo**](https://fbrinadze-gti.github.io/mission-cockpit/) · [The page](#the-page) · [Answer from the page](#answer-from-the-page) · [Privacy](#what-never-leaves-your-machine) · [Phone](#phone-access) · [Settings](#settings) · [Limits](#limits) · [FAQ](#faq)
+[**Live demo**](https://fbrinadze-gti.github.io/mission-cockpit/) · [The page](#the-page) · [Answer from the page](#answer-from-the-page) · [Privacy](#what-never-leaves-your-machine) · [Settings](#settings) · [Limits](#limits) · [FAQ](#faq)
 
 </div>
 
@@ -87,7 +87,6 @@ The page opens by itself when the first task of a feature is filed. If a cockpit
 <details>
 <summary>More pictures</summary>
 
-<img src="docs/media/phone.png" alt="The session list on a phone, with three sessions that need you and an Answer button" width="300">
 <img src="docs/media/hangar.png" alt="All sessions on one clock, with a plan to review above it">
 <img src="docs/media/agent-says.png" alt="Tasks under way, each with its agent's own sentence, how far along it is and what it is unsure of">
 <img src="docs/media/loops.png" alt="A stuck task in red, with what failed and a recovery prompt to copy">
@@ -132,26 +131,16 @@ The file is a JSON list of `{file, line, severity, text}`.
 
 ## What never leaves your machine
 
-With no settings changed, the cockpit makes no outside requests. Your prompts, code, diffs, plans and answers stay on your computer. The server listens only on `127.0.0.1`. Two features send something elsewhere, and both are off until you turn them on: [phone access](#phone-access) and the [team board](#team-board-opt-in).
+With no settings changed, the cockpit makes no outside requests. Your prompts, code, diffs, plans and answers stay on your computer. The server listens only on `127.0.0.1`. One feature sends something elsewhere, and it is off until you turn it on: the [team board](#team-board-opt-in).
 
 - **Keys.** Reading the page needs the key in the link the cockpit opens. Answering, notes, plan text and diffs need a second key that a page gets only by pairing. [SECURITY.md](SECURITY.md) says what this does not protect against.
 - **Secrets.** Tokens and passwords in shell commands, agents' reports, plans and findings are masked before they are stored (best effort).
 - **Storage.** Under `~/.claude/cockpit`. Sessions and plans are kept for 14 days. Task durations, with no task or file names, are kept for 90 days to improve the forecast.
 - **Fail-safe.** If something goes wrong, the hooks exit quietly and Claude carries on.
 
-## Phone access
-
-Watch and answer from your phone, over your own [Tailscale](https://tailscale.com) network.
-
-1. Add `"remoteHost": "<this computer's Tailscale name>"` to `~/.claude/cockpit/config.json`, then run `/cockpit stop`.
-2. Run `/cockpit`, then `/cockpit phone`. It prints the `tailscale serve` command and the link. It changes nothing itself.
-3. Open the link on the phone. Pair the phone the same way to answer from it.
-
-A paired phone receives question, plan and diff text. Use `tailscale serve`, never `funnel`, which would publish the cockpit to the internet.
-
 ## Team board (opt-in)
 
-By default Mission Cockpit is for you alone. Two features send anything off your machine, the team board and phone access (`remoteHost`), and both are off by default. The team board is off until you set `team` in `config.json` (see [Settings](#settings)).
+By default Mission Cockpit is for you alone. Only the team board sends anything off your machine, and it is off until you set `team` in `config.json` (see [Settings](#settings)).
 
 **What it is.** One teammate runs a small board server anywhere the whole team can reach: a cloud VM, an internal server, or a laptop behind Cloudflare Tunnel or Tailscale Funnel. Each member's cockpit posts a short summary to it. Project managers, product owners, executives and QA open the board from a share link, read-only, with nothing to install. The board shows projects first: one card per project with who is on it, their missions, progress and ETA. When 2 or more people are active on the same project it shows an amber callout, and a red one when they are on the same branch too. Click a person to see their mission's chart, read-only. It keeps the current state in memory only: no history, no accounts.
 
@@ -186,7 +175,6 @@ In `config.json` only:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `remoteHost` | none | One extra host name the server accepts, for [phone access](#phone-access) |
 | `retentionDays` | `14` | Days a session and its plans are kept |
 | `history`, `historyDays` | `true`, `90` | The duration history behind the first forecast |
 | `loop` | `{"edits": 6, "editMinutes": 10, "fails": 3, "repeats": 4}` | When an agent counts as looping. Counts are whole numbers of 2 or more |
@@ -217,7 +205,7 @@ These come only from your user-level `config.json`, never from environment varia
 
 Settings are read when the cockpit server starts. After changing them, run `/cockpit stop`; the next event starts it again.
 
-**Commands.** In Claude Code use `/cockpit` (or `/mission-cockpit:cockpit` if another plugin also has a `cockpit` skill): `status`, `demo`, `stop`, `doctor`, `pair <code>`, `findings <file>`, `phone`, `summary`. `/cockpit doctor` checks the install, and can repair what is safe to repair. From a terminal the same commands are `node mission-cockpit/scripts/cli.js <command>`.
+**Commands.** In Claude Code use `/cockpit` (or `/mission-cockpit:cockpit` if another plugin also has a `cockpit` skill): `status`, `demo`, `stop`, `doctor`, `pair <code>`, `findings <file>`, `summary`. `/cockpit doctor` checks the install, and can repair what is safe to repair. From a terminal the same commands are `node mission-cockpit/scripts/cli.js <command>`.
 
 **Scripts, CI and MCP.** `status --json` and `summary --json` print the session state, and `wait --until done|blocked|waiting [--timeout 30m]` exits 0 when a mission gets there (124 on timeout). `cli.js mcp` is an opt-in, read-only MCP server. See [docs/api.md](docs/api.md).
 
@@ -229,7 +217,7 @@ Settings are read when the cockpit server starts. After changing them, run `/coc
 - Antigravity, Gemini CLI and Kiro hooks have no background mode, so each tool call waits for the hook, normally well under a second and never more than about 4.
 - The changes view needs git. Submodule changes are not listed, and files that use a git filter (such as Git LFS) may show no contents.
 - Answering, plan review and notes were checked in real sessions on Claude Code 2.1.357 on Windows.
-- Not tested on macOS or Linux with the real Claude Code dialog. Phone access was checked on an iPhone, not on Android.
+- Not tested on macOS or Linux with the real Claude Code dialog.
 
 ## Compared with `claude agents`
 

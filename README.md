@@ -116,7 +116,7 @@ The file is a JSON list of `{file, line, severity, text}`.
 With no settings changed, the cockpit makes no outside requests. Your prompts, code, diffs, plans and answers stay on your computer. The server listens only on `127.0.0.1`. Two features send something elsewhere, and both are off until you turn them on: [phone access](#phone-access) and the [team board](#team-board-opt-in).
 
 - **Keys.** Reading the page needs the key in the link the cockpit opens. Answering, notes, plan text and diffs need a second key that a page gets only by pairing. [SECURITY.md](SECURITY.md) says what this does not protect against.
-- **Secrets.** Tokens and passwords in shell commands, plans and findings are masked before they are stored (best effort).
+- **Secrets.** Tokens and passwords in shell commands, agents' reports, plans and findings are masked before they are stored (best effort).
 - **Storage.** Under `~/.claude/cockpit`. Sessions and plans are kept for 14 days. Task durations, with no task or file names, are kept for 90 days to improve the forecast.
 - **Fail-safe.** If something goes wrong, the hooks exit quietly and Claude carries on.
 

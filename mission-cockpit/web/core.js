@@ -53,6 +53,7 @@
       openTools: {},       // tool_use_id -> {t, who, agent}: calls started and not yet finished
       doneTools: {},       // tool_use_id -> 1: finished before its start arrived (async hooks race)
       prior: null,         // {agentType: ms, '*': ms}: typical task time from this project's history (#15)
+      backAt: 0,           // when the user last sent a prompt or ended a wait
       nudge: null,         // the reminder the last event calls for: {id, agent, min}, see nudgeTrack
       finished: [],        // tasks completed by the last event: [{agent, ms}], for the server's history
       plan: null           // {version, decision, t}: the latest plan; its text is only on the server (plans.js)
@@ -430,7 +431,7 @@
   function takeReport(st, tk, ev, t, who) {
     if (typeof ev.report === 'string' && ev.report) {
       tk.report = { text: ev.report, progress: null, concern: null, t: t, who: who };
-      pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' REPORT  ' + ev.report);
+      pushLog(st, t, who, 'task', 'TASK #' + tk.id + ' REPORT  “' + ev.report + '”');
     }
     if (!tk.report) return;
     var p = /^(\d+)\/(\d+)$/.exec(ev.progress);
@@ -442,11 +443,13 @@
   var NUDGE_MS = 10 * 60e3, NUDGE_CALLS = 5;
   function nudgeTrack(st, t, who, looped) {
     var tk = st.tasks[storyTask(st, who)], told = tk && tk.status === 'in_progress' && tk.told; // no told: a todo list or a plan
-    if (!told) return;
+    if (!told || ownerKey(st, tk) !== who) return; // storyTask also gives a reviewer the task its launch text names
+    // ponytail: one clock for all agents, so an answer to one gives the others a new 10 minutes too.
+    var from = Math.max(told.t, st.backAt); // time spent waiting for the user is not neglect
     told.calls += 1;
-    if (told.nudged || looped || told.calls < NUDGE_CALLS || t - told.t < NUDGE_MS) return; // a loop warning goes first
+    if (told.nudged || looped || told.calls < NUDGE_CALLS || t - from < NUDGE_MS) return; // a loop warning goes first
     told.nudged = true;
-    st.nudge = { id: tk.id, agent: who === 'main' ? who : st.agents[who].type, min: Math.floor((t - told.t) / 60e3) };
+    st.nudge = { id: tk.id, agent: who === 'main' ? who : st.agents[who].type, min: Math.floor((t - from) / 60e3) };
   }
   // The same report again is not news.
   function sameReport(a, b) { return !!a && a.text === b.text && a.concern === b.concern && String(a.progress) === String(b.progress); }
@@ -615,6 +618,7 @@
       // Start and stop name their agent agent_id; on agent_result that is the child, and main is the one moving.
       var actor = ev.agent || ((ev.kind === 'agent_start' || ev.kind === 'agent_stop') && ev.agent_id) || null;
       endWaits(st, function (w) { return actor === w.agent || ev.kind === 'prompt'; }); // a prompt: the user is back
+      if (ev.kind === 'prompt' || openWaits(st).length < before.waits.length) st.backAt = t;
       if (!st.waiting && (!stray || st.meta.status === 'waiting')) st.meta.status = 'active';
     }
     // Opened, resumed or compacted by hand, and nothing since: see sessionView. An automatic compaction is mid-turn.
@@ -777,7 +781,7 @@
         if (ev.ok === false) pushMark(st, t, 'err', failText, null, who);
         var wasLoop = st.loops[who];
         loopTrack(st, t, ev, who);
-        if (!ev.agent || agentKeyFor(st, ev.agent)) nudgeTrack(st, t, who, !!st.loops[who] && st.loops[who] !== wasLoop);
+        if (!old && (!ev.agent || agentKeyFor(st, ev.agent))) nudgeTrack(st, t, who, !!st.loops[who] && st.loops[who] !== wasLoop);
         // These two succeed only once the user has answered, on the page or in the terminal.
         if (ev.ok !== false && !ev.unanswered && (ev.name === 'AskUserQuestion' || ev.name === 'ExitPlanMode')) answered(st, t, ev.agent || null);
         break;

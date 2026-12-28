@@ -1707,3 +1707,27 @@ test('a call that starts a loop warning keeps the reminder for the next one', ()
   const got = nudges([...begun, ...calls(2, M), fail(11 * M), fail(11 * M + 1), fail(11 * M + 2), call(12 * M)]);
   assert.deepEqual(got.map(n => n.i), [7], 'call 6 is the fifth, and the one that loops');
 });
+
+test('an agent that only names the task in its launch text is not reminded, and does not use up its owner\'s reminder', () => {
+  const beside = [[1, { kind: 'agent_launch', type: 'code-reviewer', desc: 'Review task #1', bg: true }], [1, { kind: 'agent_start', agent_id: 'rv', agent_type: 'code-reviewer' }]];
+  const coder = [[0, task('1', 'Build')], [0, { kind: 'agent_launch', type: 'backend-dev', desc: 'Build (task #1)', bg: true }], [0, { kind: 'agent_start', agent_id: 'ag1', agent_type: 'backend-dev' }], [0, said('1', { status: 'in_progress', agent: 'ag1' })]];
+  assert.deepEqual(nudges([...coder, ...beside, ...calls(9, 11 * M, 'rv'), ...calls(5, 12 * M, 'ag1')]).map(n => n.agent), ['backend-dev']);
+  // Launched for a task no other agent has: the page shows it as the one on it, so the reminder is its own.
+  assert.deepEqual(nudges([...begun, ...beside, ...calls(9, 11 * M, 'rv')]).map(n => n.agent), ['code-reviewer']);
+});
+
+test('time nobody was working is not neglect: overnight, or while a question waited for the user', () => {
+  const some = [...begun, ...calls(6, M)];
+  assert.deepEqual(nudges([...some, [2 * M, { kind: 'stop' }], [840 * M, { kind: 'prompt', text: 'go on' }], ...calls(3, 841 * M)]), []);
+  assert.deepEqual(nudges([...some, [2 * M, { kind: 'stop' }], [840 * M, { kind: 'prompt', text: 'go on' }], call(851 * M)]).map(n => n.min), [11]);
+  assert.deepEqual(nudges([...some, [2 * M, { kind: 'waiting', text: 'Claude asked you a question' }], call(22 * M)]), []);
+});
+
+test('a call reported after the turn ended brings no reminder', () => {
+  assert.deepEqual(nudges([...begun, ...calls(4, M), [11 * M + 500, { kind: 'stop' }], call(11 * M)]), []);
+});
+
+test('Details keeps an agent\'s words in quotation marks too', () => {
+  const st = run([task('1', 'Build'), said('1', { report: 'Found it' })]);
+  assert.ok(st.log.some(l => l.text === 'TASK #1 REPORT  “Found it”'));
+});

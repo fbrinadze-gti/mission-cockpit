@@ -22,7 +22,7 @@ node mission-cockpit/mission-cockpit/scripts/cli.js setup antigravity
 | Opens by itself, session on the page | Yes | Yes | Yes |
 | Prompts, commands, file edits, story | Yes | Yes | Yes |
 | Task timeline | Through `cockpit_plan` | Its own to-do list, or `cockpit_plan` | Through `cockpit_plan` |
-| Sub-agents | Launch only | Launch and finish | Launch; finish in the CLI |
+| Sub-agents | Launch only | Launch and finish | Launch and finish |
 | "Waiting on you" | No | Permission prompts | Permission prompts |
 | Session end | No, only the end of each turn | Yes | CLI only |
 | Answering, notes, cost, task arrows | No | No | No |
@@ -62,9 +62,9 @@ All three are labelled **experimental**. None is installed on the owner's machin
 |---|---|---|
 | Antigravity | A `mission-cockpit` entry in `~/.gemini/config/hooks.json` | `~/.gemini/config/mcp_config.json` and `~/.gemini/config/skills/`. The app, IDE and command line share all three |
 | Gemini CLI | Entries in `~/.gemini/settings.json` | The same file, and `~/.gemini/skills/` |
-| Kiro | Its own file, `~/.kiro/hooks/mission-cockpit.json` | `~/.kiro/settings/mcp.json` and `~/.kiro/skills/` |
+| Kiro | Its own files, `mission-cockpit.json` and `mission-cockpit-more.json` in `~/.kiro/hooks/`. The second holds the newer events, so a Kiro that doesn't know them still loads the first | `~/.kiro/settings/mcp.json` and `~/.kiro/skills/` |
 
-- Every existing file is backed up next to itself before the first change.
+- Every existing file is copied next to itself (`.before-mission-cockpit`) before the first change.
 - Other entries are kept. Running setup twice changes nothing.
 - A file that isn't plain JSON (for example, one with comments) is left alone, and setup says what to add by hand.
 - `--remove` takes out only what setup added.

@@ -5,17 +5,19 @@
 //
 //   node hook.js --tasks     sync hooks: session, prompt, task and agent events
 //   node hook.js --activity  async hook: every other tool call (the COMMS feed)
+//   node hook.js --agent antigravity|gemini|kiro  every event of that tool (setup.js writes these)
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { setTimeout: sleep } = require('timers/promises');
 const cfg = require('./config');
-const { trunc, SHELLS } = require('../web/core.js');
+const { trunc, SHELLS, APPS } = require('../web/core.js');
 
 const MODE = process.argv.includes('--activity') ? 'activity' : 'tasks';
 const ai = process.argv.indexOf('--agent');
 const AGENT = ai > -1 && process.argv[ai + 1] || 'claude';
+const OTHERS = new Set(['antigravity', 'gemini', 'kiro']); // translated by agents.js, one hook per event, never told anything
 const TASK_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite', 'Task', 'Agent', 'TaskList', 'TaskGet', 'TaskOutput', 'TaskStop']);
 const AGENT_TOOLS = new Set(['Task', 'Agent']);
 // The PreToolUse --activity matcher in hooks.json (#64): only calls that can outlast the stall timer
@@ -188,7 +190,7 @@ function normalize(input, mode) {
   switch (ev) {
     case 'SessionStart': {
       const top = reviewRoot(cwd, root);
-      return { kind: 'session_start', cwd, root: top, branch: gitBranch(cwd), head: gitCommit(top), source: input.source, app: AGENT === 'codex' ? 'codex' : 'claude' };
+      return { kind: 'session_start', cwd, root: top, branch: gitBranch(cwd), head: gitCommit(top), source: input.source, app: Object.prototype.hasOwnProperty.call(APPS, AGENT) ? AGENT : 'claude' };
     }
     case 'UserPromptSubmit':
       // A plan accepted into a fresh context comes back as a prompt. The first prompt also names the session.
@@ -379,8 +381,13 @@ async function main() {
   let input, more = 0;
   try { input = JSON.parse(raw); } catch (_) { return done(); }
   if (AGENT === 'codex') ({ input, more } = require('./codex.js').fromCodex(input));
-  const ev = normalize(input);
+  if (OTHERS.has(AGENT)) {
+    input = require('./agents.js').fromAgent(AGENT, input);
+    if (!input) return done();
+  }
+  const ev = OTHERS.has(AGENT) ? normalize(input, 'tasks') || normalize(input, 'activity') : normalize(input);
   if (!ev || !input.session_id) return done();
+  if (ev.kind === 'prompt' && input.again) ev.again = true;
   if (more > 0) ev.summary = (ev.summary || '') + ' (+' + more + ' more)';
   ev.sid = input.session_id;
   ev.t = Date.now();
@@ -431,6 +438,7 @@ function notice(res) {
 
 // What the hook prints and exits with. Claude reads the loop note, or else the reminder, from stderr on exit 2; Codex takes it as additionalContext on exit 0.
 function output(res, mode, agent, eventName) {
+  if (OTHERS.has(agent)) return { stdout: null, stderr: null, exitCode: 0 };
   const note = res && mode === 'activity' && (loopNote(res) || nudgeNote(res));
   if (note) return agent === 'codex'
     ? { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: eventName || 'PostToolUse', additionalContext: note } }), stderr: null, exitCode: 0 }
@@ -442,6 +450,8 @@ function output(res, mode, agent, eventName) {
 // Exported even when run as the hook: codex.js requires this file back for redact().
 // The entry path: the 4 s hard stop, then main(). Codex's commandWindows form calls this through node -e.
 function run() {
+  // Antigravity and Gemini CLI expect a JSON answer; written first, so no failure below can lose it. Kiro would read any output to its agent.
+  if (AGENT === 'antigravity' || AGENT === 'gemini') { try { fs.writeSync(1, '{}'); } catch (_) {} }
   setTimeout(done, 4000).unref(); // hard stop, whatever happens
   main().catch(done);
 }

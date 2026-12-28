@@ -377,7 +377,7 @@
 
   // An agent's name on the page: its type, without the plugin it comes from.
   function agentName(st, key) {
-    return key === 'main' ? (st.meta.app === 'codex' ? 'Codex' : 'Claude') : String((st.agents[key] || {}).type || 'agent').split(':').pop();
+    return key === 'main' ? Core.appName(st) : String((st.agents[key] || {}).type || 'agent').split(':').pop();
   }
   // The cockpit page's agents chart (v1.14.0): the timeline's look, one row per agent. The upper bar is the time an agent
   // was there, with its tasks on it; the thin line under it is when it made tool calls. Colours are the page's own. On a

@@ -131,6 +131,9 @@
   }
 
   var SHELLS = { Bash: 1, PowerShell: 1 };
+  // The tools a session can come from, as the page names them. Without a word from the hook it is Claude.
+  var APPS = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', kiro: 'Kiro' };
+  function appName(st) { return APPS[st.meta.app] || APPS.claude; }
 
   // ---- loops (#13): an agent going in circles, read from its last LOOP_WINDOW tool calls ----
   // First match wins: one file edited over and over with no passing run in between; the same
@@ -633,7 +636,7 @@
       case 'session_start': {
         if (ev.cwd) { st.meta.cwd = ev.cwd; st.meta.project = projectName(ev.cwd); }
         if (ev.branch) st.meta.branch = ev.branch;
-        if (ev.app === 'claude' || ev.app === 'codex') st.meta.app = ev.app;
+        if (typeof ev.app === 'string' && Object.prototype.hasOwnProperty.call(APPS, ev.app)) st.meta.app = ev.app;
         // The first start wins: a resume or compaction later reports a newer commit and maybe another folder.
         if (ev.head && !st.meta.head) { st.meta.head = ev.head; st.meta.headCwd = ev.root || ev.cwd; }
         // A new start (e.g. a resumed session) lifts "ended"; isActive would otherwise refuse it for good.
@@ -1104,7 +1107,7 @@
   function count(n, word, many) { return n + ' ' + (n === 1 ? word : many || word + 's'); }
   function storyWho(st, who) {
     var ag = st.agents[who];
-    if (!ag) return st.meta.app === 'codex' ? 'Codex' : 'Claude';
+    if (!ag) return appName(st);
     var type = trunc(ag.type, 60).split(':').pop(); // plugin:agent
     return 'The ' + type + (/agent$/i.test(type) ? '' : ' agent');
   }
@@ -1118,11 +1121,11 @@
     return trunc(name + ' ' + s, 80);
   }
 
-  // What a permission prompt asks for, from Claude Code's or Codex's own wording.
+  // What a permission prompt asks for, from Claude Code's own wording or the one our translators write.
   var ASKS = { Bash: 'run a shell command', PowerShell: 'run a shell command', Edit: 'edit a file', MultiEdit: 'edit a file', NotebookEdit: 'edit a file',
     apply_patch: 'edit a file', Write: 'write a file', Read: 'read a file', WebFetch: 'open a web page', WebSearch: 'search the web' };
   function storyAsk(text) {
-    var m = /permission to use ([\w:.-]*\w)/.exec(text) || /^Codex wants to run ([\w:.-]*\w)/.exec(text);
+    var m = /permission to use ([\w:.-]*\w)/.exec(text) || /^(?:Codex|Antigravity|Gemini|Kiro) wants to run ([\w:.-]*\w)/.exec(text);
     if (m) return 'may it ' + (Object.prototype.hasOwnProperty.call(ASKS, m[1]) ? ASKS[m[1]] : 'use ' + m[1]) + '?';
     return trunc(text, 160).replace(/^(Claude|Codex)( Code)? needs your answer: */, '').replace(/^(Claude|Codex)( Code)? /, 'it ');
   }
@@ -1815,5 +1818,5 @@
     return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? { text: 'v' + v, href: 'https://github.com/fbrinadze-gti/mission-cockpit/releases/tag/v' + v } : null;
   }
   return { stateView: stateView, changesByTask: changesByTask, PLAN_DECISIONS: PLAN_DECISIONS, missionTabs: missionTabs, since: since, versionLink: versionLink, scrub: scrub, teamSnapshot: teamSnapshot, fromSnapshot: fromSnapshot, createState: createState, LOOP_DEFAULTS: LOOP_DEFAULTS, KINDS: KINDS, posNum: posNum, fmtCost: fmtCost, apply: apply, summary: summary, missionState: missionState, iconState: iconState, lane: lane, heldUp: heldUp, taskOf: taskOf, asks: asks, sessionView: sessionView, openWaits: openWaits, dropWait: dropWait, storyText: storyText, plainDur: plainDur, storyGroups: storyGroups, turns: turns, alertsFor: alertsFor, isBlocked: isBlocked, isStalled: isStalled, recoveryPrompt: recoveryPrompt, isActive: isActive, statusAt: statusAt, ACTIVE_MS: ACTIVE_MS, lastActivity: lastActivity, busySince: busySince, STALL_MS: STALL_MS, HUNG_MS: HUNG_MS,
-    missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, missionTime: missionTime, took: took, recap: recap, replay: replay, pad: pad, segments: segments, visible: visible, marked: marked, label: label, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
+    APPS: APPS, appName: appName, missionTasks: missionTasks, busyStats: busyStats, markRow: markRow, missionAgents: missionAgents, estimate: estimate, estimateInfo: estimateInfo, planVsActual: planVsActual, taskAgentType: taskAgentType, busyAtOnce: busyAtOnce, BUSY_CAP: BUSY_CAP, missionUsage: missionUsage, missionReport: missionReport, missionTime: missionTime, took: took, recap: recap, replay: replay, pad: pad, segments: segments, visible: visible, marked: marked, label: label, esc: esc, clockStr: clockStr, hhmmss: hhmmss, dur: dur, compact: compact, forecast: forecast, demoScript: demoScript, trunc: trunc, SHELLS: SHELLS };
 });

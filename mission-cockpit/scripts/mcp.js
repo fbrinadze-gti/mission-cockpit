@@ -18,9 +18,18 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { sessionId: SESSION, mission: { type: 'integer', description: 'Mission number.' } } } }
 ].map(t => Object.assign(t, { annotations: { readOnlyHint: true } }));
 
+// Offered only to agents with no to-do list of their own (`mcp --plan`, written by setup.js). It stores nothing:
+// the agent's hook sees the call, with its session, and agents.js reads the plan from it.
+const PLAN = { name: 'cockpit_plan', description: 'Show your plan on the user\'s Mission Cockpit page. Send the full list of steps every time: when you make the plan, when you start a step and when you finish one.',
+  inputSchema: { type: 'object', required: ['steps'], properties: { steps: { type: 'array', items: { type: 'object', required: ['step', 'status'], properties: {
+    step: { type: 'string', description: 'One short sentence.' }, status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] } } } } } },
+  annotations: { readOnlyHint: true } };
+if (process.argv.includes('--plan')) TOOLS.push(PLAN);
+
 const text = (s, isError) => Object.assign({ content: [{ type: 'text', text: s }] }, isError ? { isError: true } : {});
 
 function runTool(name, args) {
+  if (name === PLAN.name) return Array.isArray(args.steps) ? text('Plan received: ' + args.steps.length + ' steps.') : text('steps must be a list of {step, status}.', true);
   const { pickSession } = require('./cli.js'); // cli.js only runs main() as the entry script
   const pick = pickSession(typeof args.sessionId === 'string' && args.sessionId ? args.sessionId : undefined, process.cwd());
   if (pick.error) return text(pick.error.split('\n')[0], true);

@@ -128,7 +128,7 @@ test('the page and the story name the tool', () => {
 });
 
 // ---- setup ----
-const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "cockpit setup's-")); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "cockpit setup's-")); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })); // Windows: a server that is stopping still holds its files return d; };
 const setup = (home, ...a) => spawnSync(process.execPath, [CLI, 'setup', ...a], { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8' });
 const tree = d => fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => { const f = path.join(e.parentPath || e.path, e.name); return [path.relative(d, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')]; }).sort();
 const json = (...p) => JSON.parse(fs.readFileSync(path.join(...p), 'utf8'));
@@ -231,9 +231,11 @@ test('the installed skill quotes the path in its commands', t => {
 const SHELLS = process.platform === 'win32' ? [true, 'powershell.exe'] : [true];
 test('the installed command draws the plan on the server, and answers as each tool expects', async t => {
   const plan = { steps: [{ step: 'Add the form', status: 'in_progress' }] };
-  const DIR = tmp(t), env = { ...process.env, COCKPIT_DIR: DIR, COCKPIT_PORT: String(freePort()), COCKPIT_NO_BROWSER: '1' };
-  delete env.CLAUDE_PROJECT_DIR;
+  let env; // hooks run in the order they were added: stop the server, then delete its folder
   t.after(() => spawnSync(process.execPath, [CLI, 'stop'], { env }));
+  const DIR = tmp(t);
+  env = { ...process.env, COCKPIT_DIR: DIR, COCKPIT_PORT: String(freePort()), COCKPIT_NO_BROWSER: '1' };
+  delete env.CLAUDE_PROJECT_DIR;
   const payloads = {
     antigravity: [ag('SessionStart'), ag('PreInvocation', null, null, { invocationNum: 0, lastUserInput: 'build it' }), ag('PreInvocation', null, null, { invocationNum: 1, lastUserInput: 'build it' }), ag('PostToolUse', 'mcp_mission-cockpit_cockpit_plan', plan)].map(p => ({ ...p, conversationId: 'antigravity', rootConversationId: 'antigravity' })),
     gemini: [other('SessionStart'), other('BeforeAgent', undefined, undefined, { prompt: 'build it' }), other('AfterTool', 'mcp_mission-cockpit_cockpit_plan', plan)].map(p => ({ ...p, session_id: 'gemini' })),

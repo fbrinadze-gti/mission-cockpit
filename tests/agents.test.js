@@ -46,6 +46,19 @@ test('a failed command is marked failed, wherever the tool says so', () => {
   ]) { const e = event(agent, raw); assert.equal(e.ok, false, JSON.stringify(raw)); assert.ok(e.fp && e.error); }
 });
 
+test('exit code words inside a command\'s own output are not a failure', () => {
+  const out = 'Output: line\nExit Code: 2\na\nb\nc\nd';
+  assert.equal(event('gemini', other('AfterTool', 'run_shell_command', { command: 'cat ci.log' }, { tool_response: { llmContent: out } })).ok, undefined);
+});
+
+test('Kiro\'s prompt is read from the payload or, without one, from USER_PROMPT', () => {
+  process.env.USER_PROMPT = 'from the variable';
+  try {
+    assert.equal(event('kiro', other('UserPromptSubmit')).text, 'from the variable');
+    assert.equal(event('kiro', other('UserPromptSubmit', undefined, undefined, { prompt: 'sent' })).text, 'sent');
+  } finally { delete process.env.USER_PROMPT; }
+});
+
 test('cockpit_plan becomes the task list, under each tool\'s name for it, with secrets masked', () => {
   for (const [agent, raw] of [
     ['antigravity', ag('PostToolUse', 'call_mcp_tool', { ServerName: 'mission-cockpit', ToolName: 'cockpit_plan', Arguments: { steps: STEPS } })],
@@ -166,6 +179,52 @@ test('setup leaves a file alone when it can\'t read it safely, and says what to 
     assert.match(r.stdout, /left alone[\s\S]*by hand[\s\S]*mcpServers/);
     assert.equal(fs.readFileSync(f, 'utf8'), text);
   }
+});
+
+const put = (home, rel, o) => { const f = path.join(home, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o)); return f; };
+test('--remove without a setup touches nothing', t => {
+  const home = tmp(t);
+  put(home, '.kiro/settings/mcp.json', '{"mcpServers":{}}');
+  put(home, '.kiro/hooks/mission-cockpit.json', '{"version":"v1","hooks":[{"name":"mission-cockpit mine"}]}');
+  put(home, '.gemini/settings.json', '{"hooks":{},"mcpServers":{"mission-cockpit":{"command":"mine"}}}');
+  put(home, '.gemini/config/hooks.json', '{"mission-cockpit":{"Stop":[]}}');
+  const was = tree(home);
+  for (const tool of ['antigravity', 'gemini', 'kiro']) assert.equal(setup(home, tool, '--remove').status, 0);
+  assert.deepEqual(tree(home), was);
+});
+
+test('a hook the user put beside ours survives a second setup and --remove', t => {
+  const home = tmp(t), f = path.join(home, '.gemini', 'settings.json'), mine = { name: 'mine', type: 'command', command: 'echo' };
+  setup(home, 'gemini');
+  const o = json(f); o.hooks.AfterTool[0].hooks.push(mine); fs.writeFileSync(f, JSON.stringify(o));
+  setup(home, 'gemini');
+  assert.deepEqual(json(f).hooks.AfterTool[0].hooks.map(h => h.name), ['mission-cockpit', 'mine']);
+  setup(home, 'gemini', '--remove');
+  assert.deepEqual(json(f), { hooks: { AfterTool: [{ hooks: [mine] }] } });
+});
+
+test('the user\'s own entry under our name is copied before it is replaced', t => {
+  const home = tmp(t), text = '{"mcpServers":{"mission-cockpit":{"command":"mine"}}}', f = put(home, '.gemini/settings.json', text);
+  setup(home, 'gemini');
+  assert.equal(fs.readFileSync(f + '.before-mission-cockpit', 'utf8'), text);
+});
+
+test('after the folder moved, setup renews its own files without a copy, keeps what was switched off, and --remove is clean', t => {
+  const home = tmp(t), k = path.join(home, '.kiro/hooks/mission-cockpit.json'), a = path.join(home, '.gemini/config/hooks.json');
+  setup(home, 'kiro'); setup(home, 'antigravity');
+  const old = f => { const o = JSON.parse(fs.readFileSync(f, 'utf8').replace(/require\('[^']*hook\.js'\)/g, "require('/old/hook.js')")); (o.hooks ? o.hooks[0] : o['mission-cockpit']).enabled = false; fs.writeFileSync(f, JSON.stringify(o)); };
+  old(k); old(a);
+  setup(home, 'kiro'); setup(home, 'antigravity');
+  for (const f of [k, a]) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /\/old\//);
+  assert.equal(json(k).hooks[0].enabled, false);
+  assert.equal(json(a)['mission-cockpit'].enabled, false);
+  setup(home, 'kiro', '--remove'); setup(home, 'antigravity', '--remove');
+  assert.deepEqual(tree(home), []);
+});
+
+test('the installed skill quotes the path in its commands', t => {
+  const home = tmp(t); setup(home, 'kiro');
+  assert.match(fs.readFileSync(path.join(home, '.kiro/skills/cockpit/SKILL.md'), 'utf8'), /node "[^"]+\/scripts\/cli\.js" status/);
 });
 
 // Every shell a tool may use for the command it was given.

@@ -24,61 +24,70 @@ function at(o, key) {
   if (!isObj(o[key])) throw new Error('"' + key + '" is not an object');
   return o[key];
 }
-function drop(o, key, sub) {
-  if (!isObj(o[key])) return;
-  delete o[key][sub];
-  if (!Object.keys(o[key]).length) delete o[key];
-}
+// What setup wrote, told by its content and not by its name: a user's own "mission-cockpit" entry is theirs.
+const ourHook = h => isObj(h) && typeof h.command === 'string' && /hook\.js'\)\.run\(\).* --agent \w/.test(h.command);
+const ourServer = o => isObj(o.mcpServers) && isObj(o.mcpServers[NAME]) && Array.isArray(o.mcpServers[NAME].args) && o.mcpServers[NAME].args.includes('--plan');
+const ourGroup = g => isObj(g) && Array.isArray(g.hooks) && g.hooks.some(ourHook);
 
+// Each target: has(o) says setup's part is in there, add(o) puts it in or renews it, remove(o) runs only when has(o).
 const mcp = {
+  has: ourServer,
   add: o => { at(o, 'mcpServers')[NAME] = { command: 'node', args: [ROOT + '/scripts/cli.js', 'mcp', '--plan'] }; },
-  remove: o => drop(o, 'mcpServers', NAME)
+  remove: o => { delete o.mcpServers[NAME]; if (!Object.keys(o.mcpServers).length) delete o.mcpServers; }
 };
 
-function antigravityHooks() {
-  const h = { type: 'command', command: command('antigravity'), timeout: 10 }; // seconds
-  return { SessionStart: [h], PreInvocation: [h], PreToolUse: [{ matcher: '*', hooks: [h] }], PostToolUse: [{ matcher: '*', hooks: [h] }], Stop: [h] };
-}
+const antigravity = {
+  has: o => isObj(o[NAME]) && Object.values(o[NAME]).some(l => Array.isArray(l) && l.some(h => ourHook(h) || ourGroup(h))),
+  add(o) {
+    const h = { type: 'command', command: command('antigravity'), timeout: 10 }; // seconds
+    const off = isObj(o[NAME]) && o[NAME].enabled === false ? { enabled: false } : {}; // switched off by the user: stays off
+    o[NAME] = { ...off, SessionStart: [h], PreInvocation: [h], PreToolUse: [{ matcher: '*', hooks: [h] }], PostToolUse: [{ matcher: '*', hooks: [h] }], Stop: [h] };
+  },
+  remove: o => { delete o[NAME]; }
+};
 
 const GEMINI_EVENTS = ['SessionStart', 'BeforeAgent', 'BeforeTool', 'AfterTool', 'AfterAgent', 'Notification', 'PreCompress', 'SessionEnd'];
-const ours = g => isObj(g) && Array.isArray(g.hooks) && g.hooks.some(h => isObj(h) && h.name === NAME);
 const gemini = {
+  has: o => ourServer(o) || (isObj(o.hooks) && Object.values(o.hooks).some(l => Array.isArray(l) && l.some(ourGroup))),
   add(o) {
     const hooks = at(o, 'hooks');
     for (const ev of GEMINI_EVENTS) {
       if (hooks[ev] !== undefined && !Array.isArray(hooks[ev])) throw new Error('"hooks.' + ev + '" is not a list');
-      const group = { hooks: [{ name: NAME, type: 'command', command: command('gemini'), timeout: 10000 }] }; // milliseconds
-      const list = hooks[ev] = hooks[ev] || [], i = list.findIndex(ours);
-      if (i < 0) list.push(group); else list[i] = group;
+      const hook = { name: NAME, type: 'command', command: command('gemini'), timeout: 10000 }; // milliseconds
+      const list = hooks[ev] = hooks[ev] || [], g = list.find(ourGroup);
+      if (g) g.hooks = g.hooks.map(h => (ourHook(h) ? hook : h)); else list.push({ hooks: [hook] });
     }
     mcp.add(o);
   },
   remove(o) {
-    if (isObj(o.hooks)) {
-      for (const ev of Object.keys(o.hooks)) {
-        if (!Array.isArray(o.hooks[ev]) || !o.hooks[ev].some(ours)) continue;
-        o.hooks[ev] = o.hooks[ev].filter(g => !ours(g));
-        if (!o.hooks[ev].length) delete o.hooks[ev];
-      }
-      if (!Object.keys(o.hooks).length) delete o.hooks;
+    if (ourServer(o)) mcp.remove(o);
+    if (!isObj(o.hooks)) return;
+    for (const ev of Object.keys(o.hooks)) {
+      if (!Array.isArray(o.hooks[ev]) || !o.hooks[ev].some(ourGroup)) continue;
+      for (const g of o.hooks[ev].filter(ourGroup)) g.hooks = g.hooks.filter(h => !ourHook(h));
+      o.hooks[ev] = o.hooks[ev].filter(g => !(isObj(g) && Array.isArray(g.hooks) && !g.hooks.length));
+      if (!o.hooks[ev].length) delete o.hooks[ev];
     }
-    mcp.remove(o);
+    if (!Object.keys(o.hooks).length) delete o.hooks;
   }
 };
 
 const kiroHooks = triggers => ({
-  add: o => {
+  whole: true, // the file itself is ours
+  has: o => Array.isArray(o.hooks) && o.hooks.some(h => isObj(h) && ourHook(h.action)),
+  add(o) {
+    const old = Array.isArray(o.hooks) ? o.hooks : [];
     o.version = 'v1';
-    o.hooks = triggers.map(t => ({ name: NAME + ' ' + t, trigger: t, action: { type: 'command', command: command('kiro') }, timeout: 10 })); // seconds
+    o.hooks = triggers.map(t => {
+      const name = NAME + ' ' + t, off = old.some(h => isObj(h) && h.name === name && h.enabled === false) ? { enabled: false } : {};
+      return { name, trigger: t, action: { type: 'command', command: command('kiro') }, timeout: 10, ...off }; // seconds
+    });
   },
-  remove: o => { for (const k of Object.keys(o)) delete o[k]; } // the whole file is ours
+  remove: o => { for (const k of Object.keys(o)) delete o[k]; }
 });
 
 const TARGETS = {
-  antigravity: [
-    ['.gemini/config/hooks.json', { add: o => { o[NAME] = antigravityHooks(); }, remove: o => { delete o[NAME]; } }],
-    ['.gemini/config/mcp_config.json', mcp]
-  ],
+  antigravity: [['.gemini/config/hooks.json', antigravity], ['.gemini/config/mcp_config.json', mcp]],
   gemini: [['.gemini/settings.json', gemini]],
   // Two files: a Kiro that doesn't know the newer events must still load the first.
   kiro: [
@@ -91,25 +100,29 @@ const SKILLS = { antigravity: '.gemini/config/skills', gemini: '.gemini/skills',
 
 const read = f => { try { return fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 // Written in place, so a linked dotfile stays a link. The copy beside it is the file as it was without us.
-function write(file, before, after, mark) {
+function write(file, before, after, had) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  if (before !== null && !before.includes(mark)) fs.copyFileSync(file, file + BACKUP);
+  if (before !== null && !had) fs.copyFileSync(file, file + BACKUP);
   fs.writeFileSync(file, after);
 }
 
 // Change one JSON file. Returns what happened, in words; throws when the file is not ours to touch.
-function edit(file, change) {
+function edit(file, t, remove) {
   const before = read(file);
   let o = {};
   if (before !== null && before.trim()) {
     try { o = JSON.parse(before); } catch (_) { throw new Error('it is not plain JSON'); }
     if (!isObj(o)) throw new Error('it is not a JSON object');
   }
-  const was = JSON.stringify(o);
-  change(o);
+  const was = JSON.stringify(o), had = t.has(o);
+  if (remove && !had) return 'unchanged';
+  (remove ? t.remove : t.add)(o);
   if (JSON.stringify(o) === was) return 'unchanged';
-  if (!Object.keys(o).length && !fs.existsSync(file + BACKUP)) { fs.unlinkSync(file); return 'removed'; }
-  write(file, before, JSON.stringify(o, null, 2) + '\n', '"' + NAME + '"'); // the quoted name: a project path may hold the bare one
+  if (remove && !Object.keys(o).length) {
+    if (!fs.existsSync(file + BACKUP)) { fs.unlinkSync(file); return 'removed'; }
+    if (t.whole) { fs.renameSync(file + BACKUP, file); return 'put back'; }
+  }
+  write(file, before, JSON.stringify(o, null, 2) + '\n', had);
   return 'updated';
 }
 
@@ -122,9 +135,9 @@ function skill(file, remove) {
     try { fs.rmdirSync(path.dirname(file)); } catch (_) {} // something else is in there
     return 'removed';
   }
-  const text = fs.readFileSync(path.join(ROOT, 'skills/cockpit/SKILL.md'), 'utf8').split('<base>/../..').join(ROOT).trimEnd() + '\n\n' + MARK + '\n';
+  const text = fs.readFileSync(path.join(ROOT, 'skills/cockpit/SKILL.md'), 'utf8').split('<base>/../../scripts/cli.js').join('"' + ROOT + '/scripts/cli.js"').split('<base>/../..').join(ROOT).trimEnd() + '\n\n' + MARK + '\n';
   if (before === text) return 'unchanged';
-  write(file, before, text, MARK);
+  write(file, before, text, before !== null && before.includes(MARK));
   return 'updated';
 }
 
@@ -143,7 +156,7 @@ function cli(argv, home = os.homedir()) {
   console.log((remove ? 'Removing Mission Cockpit from ' : 'Setting up Mission Cockpit for ') + LABEL[tool]);
   for (const [rel, t] of TARGETS[tool]) {
     const file = path.join(home, rel);
-    step(file, () => edit(file, remove ? t.remove : t.add), () => { const o = {}; t.add(o); return JSON.stringify(o, null, 2); });
+    step(file, () => edit(file, t, remove), () => { const o = {}; t.add(o); return JSON.stringify(o, null, 2); });
   }
   const file = path.join(home, SKILLS[tool], 'cockpit', 'SKILL.md');
   step(file, () => skill(file, remove));

@@ -1,6 +1,6 @@
 'use strict';
 // Translate Antigravity, Gemini CLI and Kiro hook payloads into the Claude-shaped payload hook.js normalize() reads.
-// Pure; never throws. Returns null for an event the cockpit has no use for.
+// Never throws. Returns null for an event the cockpit has no use for.
 // Written from the published docs (read 2026-12-28), not from captured payloads: COCKPIT_CAPTURE=1 records the real ones.
 //   https://antigravity.google/docs/hooks   https://geminicli.com/docs/hooks/reference   https://kiro.dev/docs/hooks
 const crypto = require('crypto');
@@ -65,7 +65,8 @@ function failure(name, r, error) {
   const code = o.exit_code != null ? o.exit_code : o.exit_status;
   if (Number(code) > 0) return 'exit code ' + Number(code);
   const text = typeof r === 'string' ? r : typeof o.llmContent === 'string' ? o.llmContent : '';
-  const m = /^(?:Command exited with code|Exit Code:) ([1-9]\d*)/m.exec(text);
+  // Antigravity says it on the first line, Gemini CLI on one of the last: the same words in between are the command's own output.
+  const m = /^Command exited with code ([1-9]\d*)/.exec(text) || /^Exit Code: ([1-9]\d*)/m.exec(text.trimEnd().split('\n').slice(-3).join('\n'));
   return m ? 'exit code ' + m[1] : null;
 }
 
@@ -88,6 +89,8 @@ function translate(agent, raw) {
   } else {
     if (agent === 'gemini') i.hook_event_name = GEMINI_EVENTS[raw.hook_event_name] || raw.hook_event_name;
     if (raw.tool_response === undefined) i.tool_response = raw.tool_result;
+    // Kiro documents this variable for the prompt, and stdin only in part.
+    if (agent === 'kiro' && raw.hook_event_name === 'UserPromptSubmit') i.prompt = str(raw.prompt, process.env.USER_PROMPT);
   }
   // A sub-agent's turn is not the session's: only its calls count.
   if (child && !/^(Pre|Post)ToolUse$/.test(i.hook_event_name)) return null;

@@ -2,6 +2,12 @@
 
 This project follows [Semantic Versioning](https://semver.org/). Changes are listed newest first.
 
+## [Unreleased]
+
+### Added
+- **Antigravity, Gemini CLI and Kiro (experimental).** `node mission-cockpit/scripts/cli.js setup antigravity` (or `gemini`, or `kiro`) connects the tool to the cockpit, and `--remove` undoes it. The page shows the session, prompts, commands, file edits and the story, under the tool's own name. Built from their documentation and not yet tested in real sessions.
+- **A plan tool for agents without a to-do list.** Setup also adds the `cockpit_plan` MCP tool, which draws the timeline in those three tools. Claude Code and Codex don't get it, and nothing changes for them.
+
 ## [1.16.0] - 2026-12-28
 
 ### Added

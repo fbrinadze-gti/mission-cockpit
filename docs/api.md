@@ -134,4 +134,6 @@ claude mcp add cockpit -- node /path/to/mission-cockpit/scripts/cli.js mcp
 | `cockpit_blocked_tasks` | The current mission's blocked, stalled or looping tasks, each with a recovery prompt; for a looping task that names the failing command or file, as the page's COPY RECOVERY PROMPT does |
 | `cockpit_mission_summary` | A mission as Markdown, the same as **COPY SUMMARY**, changed files included (`mission` optional) |
 
-Each tool takes an optional `sessionId`. Without one it reads the newest session started in the folder Claude Code launched the server in. It reads saved sessions from disk, so the cockpit server doesn't need to be running.
+`cli.js mcp --plan` adds a fourth, `cockpit_plan`, which takes the agent's list of `steps` (`step`, `status`). It stores nothing: the agent's hook reads the call and draws the timeline. `cli.js setup` registers it for Antigravity, Gemini CLI and Kiro.
+
+The three in the table take an optional `sessionId`. Without one it reads the newest session started in the folder Claude Code launched the server in. It reads saved sessions from disk, so the cockpit server doesn't need to be running.

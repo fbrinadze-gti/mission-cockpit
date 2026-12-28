@@ -151,6 +151,8 @@ setInterval(streamList, Math.max(100, Number(process.env.COCKPIT_CHECK_MS) || 30
 
 function handleEvent(raw) {
   const prev = raw && typeof raw.sid === 'string' && store.find(raw.sid);
+  // Antigravity repeats the prompt before each model call; only a new one is news.
+  if (prev && raw.again && raw.kind === 'prompt' && prev.state.lastPrompt === Core.trunc(raw.text, 200)) return { ok: true };
   const lastMark = prev && prev.state.marks[prev.state.marks.length - 1];
   const got = store.handle(raw);
   if (!got) return { ok: false };

@@ -128,7 +128,8 @@ test('the page and the story name the tool', () => {
 });
 
 // ---- setup ----
-const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "cockpit setup's-")); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })); // Windows: a server that is stopping still holds its files return d; };
+// Retries: on Windows a server that is stopping still holds its files.
+const tmp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "cockpit setup's-")); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })); return d; };
 const setup = (home, ...a) => spawnSync(process.execPath, [CLI, 'setup', ...a], { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8' });
 const tree = d => fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => { const f = path.join(e.parentPath || e.path, e.name); return [path.relative(d, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')]; }).sort();
 const json = (...p) => JSON.parse(fs.readFileSync(path.join(...p), 'utf8'));

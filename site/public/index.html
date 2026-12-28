@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mission Cockpit: dashboard for Claude Code, Codex, Antigravity and Kiro</title>
+  <meta name="description" content="A free, open source dashboard for Claude Code, Codex, Antigravity and Kiro. It runs on your own computer, tracks every session, and shows you which one is waiting.">
+  <link rel="canonical" href="https://mission-cockpit.ai/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://mission-cockpit.ai/">
+  <meta property="og:title" content="Mission Cockpit">
+  <meta property="og:description" content="See which of your coding agent sessions is waiting for you.">
+  <meta property="og:image" content="https://mission-cockpit.ai/assets/img/og-image.png">
+  <meta property="og:image:alt" content="Six sessions. Two need you. A rack of strips with two sticking out.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#24363d">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Mission Cockpit","url":"https://mission-cockpit.ai/"}</script>
+  <link rel="icon" href="/assets/img/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
+  <link rel="preload" href="/assets/fonts/b612-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/site.css">
+  <script src="/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<div class="dark">
+<header class="top">
+  <a class="name" href="#main">Mission Cockpit</a>
+  <a href="#install">Install</a>
+  <a class="minor" href="#limits">What it can’t do</a>
+  <a href="https://github.com/fbrinadze-gti/mission-cockpit">GitHub</a>
+</header>
+</div>
+<main id="main">
+<div class="dark">
+  <section class="opening">
+    <h1><span>Six sessions.</span> <span data-need>Two need you.</span></h1>
+    <div>
+      <p>Mission Cockpit is a free, open source dashboard for Claude Code, Codex, Antigravity and Kiro. It runs on your own computer, keeps track of every session, and shows you which one is waiting.</p>
+      <a class="button" href="https://github.com/fbrinadze-gti/mission-cockpit">See the code on GitHub</a>
+    </div>
+  </section>
+  <section class="rack" aria-label="A sample rack of sessions">
+    <ul class="strips">
+      <li class="strip" data-state="asks">
+        <div class="holder" aria-hidden="true"></div>
+        <div class="what"><strong>Ship the invoice export</strong><span>Which date should the export use?</span></div>
+        <div class="box repo"><span>orders-app</span><span>main</span></div>
+        <div class="box"><span>9/15</span><span>tasks</span></div>
+        <div class="box when"><span>6:50 PM</span><span>finish</span></div>
+        <div class="act"><button type="button" aria-label="Invoice date, for Ship the invoice export">Invoice date</button><button type="button" aria-label="Shipping date, for Ship the invoice export">Shipping date</button></div>
+      </li>
+      <li class="strip" data-state="asks">
+        <div class="holder" aria-hidden="true"></div>
+        <div class="what"><strong>Rewrite the pricing page</strong><span>Here is the plan. Shall I start?</span></div>
+        <div class="box repo"><span>storefront</span><span>new-pricing</span></div>
+        <div class="box"><span>0/6</span><span>tasks</span></div>
+        <div class="box when"><span>7:15 PM</span><span>finish</span></div>
+        <div class="act"><button type="button" aria-label="Approve, for Rewrite the pricing page">Approve</button><button type="button" aria-label="Send back, for Rewrite the pricing page">Send back</button></div>
+      </li>
+      <li class="strip" data-state="stuck">
+        <div class="holder" aria-hidden="true"></div>
+        <div class="what"><strong>Retry failed webhooks</strong><span>The same test has failed 5 times</span></div>
+        <div class="box repo"><span>hooks</span><span>main</span></div>
+        <div class="box"><span>1/3</span><span>tasks</span></div>
+        <div class="box when"><span>6:04 PM</span><span>finish</span></div>
+        <div class="act"><span class="state">Stuck</span></div>
+      </li>
+      <li class="strip" data-state="runs">
+        <div class="holder" aria-hidden="true"></div>
+        <div class="what"><strong>Add the CSV import screen</strong><span>The frontend agent is building the form</span></div>
+        <div class="box repo"><span>orders-app</span><span>csv-import</span></div>
+        <div class="box"><span>4/9</span><span>tasks</span></div>
+        <div class="box when"><span>6:35 PM</span><span>finish</span></div>
+        <div class="act"><span class="state">Working</span></div>
+      </li>
+      <li class="strip" data-state="runs">
+        <div class="holder" aria-hidden="true"></div>
+        <div class="what"><strong>Why is March off?</strong><span>Claude is reading the ledger</span></div>
+        <div class="box repo"><span>reports</span><span>main</span></div>
+        <div class="box"><span>2/4</span><span>tasks</span></div>
+        <div class="box when"><span>5:58 PM</span><span>finish</span></div>
+        <div class="act"><span class="state">Working</span></div>
+      </li>
+      <li class="strip" data-state="done">
+        <div class="holder" aria-hidden="true"></div>
+        <div class="what"><strong>Tidy the setup guide</strong><span>Finished, with a summary to copy</span></div>
+        <div class="box repo"><span>docs</span><span>main</span></div>
+        <div class="box"><span>5/5</span><span>tasks</span></div>
+        <div class="box when"><span>5:12 PM</span><span>finished</span></div>
+        <div class="act"><span class="state">Done</span></div>
+      </li>
+    </ul>
+    <div class="rack-note"><span role="status">A sample rack. The two sticking out are waiting for an answer, so give them one.</span> <button type="button" data-reset hidden>Put them back</button></div>
+  </section>
+</div>
+
+<section class="install" id="install">
+  <div class="install-row">
+    <h2>Install it</h2>
+    <code id="command">claude plugin install mission-cockpit --marketplace fbrinadze-gti/mission-cockpit</code>
+    <button type="button" data-copy aria-live="polite">Copy</button>
+  </div>
+  <p>Then start Claude Code and ask for something with a few steps. The page opens by itself. You need Claude Code 2.1.292 and Node 18, or later. <a href="https://github.com/fbrinadze-gti/mission-cockpit#install">On Codex, Antigravity, Kiro, or an older version?</a></p>
+</section>
+
+<section class="section">
+  <h2 class="h2">What you know about each one</h2>
+  <p class="lead">A tower keeps one strip of paper per flight, and every box on it has a job. Here is a session set out the same way.</p>
+  <dl class="boxes">
+    <div><dt>Ship the invoice export</dt><dd>What you asked for. Under it, a plain sentence about what the agent is doing right now.</dd></div>
+    <div><dt class="print">orders-app<br>main</dt><dd>Project and branch, for when four of them look alike.</dd></div>
+    <div><dt>9 of 15</dt><dd>Tasks done. Open it to see what the rest wait for.</dd></div>
+    <div><dt>6:50 PM</dt><dd>When it should finish. The guess improves as you use it.</dd></div>
+    <div><dt>$1.84</dt><dd>Cost so far. Claude Code only.</dd></div>
+    <div><dt>Which date should the export use?</dt><dd>What it wants from you. Anything with this box filled in goes to the top of the list.</dd></div>
+  </dl>
+</section>
+
+<section class="shot-right">
+  <div>
+    <h2 class="h3">Answer without finding the tab</h2>
+    <p>This is the real page. The question sits above the work it is holding up, and it tells you how many tasks your answer frees.</p>
+    <p>Plans work the same way. Approve one, or mark up the text and send it back.</p>
+    <p>Prefer the terminal? It still works, and whichever answer comes first wins.</p>
+  </div>
+  <img src="/assets/img/question.webp" width="1084" height="749" loading="lazy" alt="An open session in Mission Cockpit: a question with three choices, and below it the timeline of tasks">
+</section>
+
+<section class="shot-left">
+  <img src="/assets/img/stuck.webp" width="1084" height="382" loading="lazy" alt="A stuck task. The same test failed five times in a row, and the page offers a recovery prompt to copy">
+  <div>
+    <h2 class="h3">Five failures in a row is a sign</h2>
+    <p>Left alone, an agent can run the same broken test all afternoon. Mission Cockpit marks the task as stuck, tells Claude, and gives you a prompt to get it out.</p>
+  </div>
+</section>
+
+<section class="section" id="claude-agents">
+  <div class="prose">
+    <h2 class="h2">Why not just use <code>claude agents</code>?</h2>
+    <p>You might not need more. It comes with Claude Code, lists the sessions you send to the background, and lets you answer them from the terminal.</p>
+    <p>Mission Cockpit also follows the sessions you leave open in ordinary terminals, and in Codex, Antigravity and Kiro. It opens each one up: every task on a timeline, what waits for what, when it should finish, and whether it is stuck.</p>
+    <p>They work side by side. <a href="https://code.claude.com/docs/en/agent-view">How <code>claude agents</code> works</a></p>
+  </div>
+</section>
+
+<section class="pair" id="limits">
+  <div class="prose">
+    <h2 class="h2">What it sends</h2>
+    <p>Nothing, unless you ask it to. The page runs on your machine and only your machine can reach it. The team board does send data out, and it starts switched off.</p>
+    <p>This website doesn’t watch you either. It has no cookies and no analytics. <a href="/privacy">How that works</a></p>
+  </div>
+  <div>
+    <h2 class="h2">What it can’t do</h2>
+    <ul class="limits">
+      <li>Allow a shell command. That stays in your terminal, on purpose.</li>
+      <li>Answer Codex, Antigravity or Kiro. There you can watch, but not reply.</li>
+      <li>Follow Cursor. Not yet. Gemini CLI is experimental.</li>
+      <li>Promise much about answering on a Mac or Linux. It was built and checked on Windows, so <a href="https://github.com/fbrinadze-gti/mission-cockpit/issues">tell us what breaks</a>.</li>
+      <li>Review code line by line as well as <a href="https://github.com/backnotprop/plannotator">Plannotator</a>. If that is what you need, use that.</li>
+    </ul>
+  </div>
+</section>
+</main>
+<footer class="foot dark">
+  <a class="url" href="https://github.com/fbrinadze-gti/mission-cockpit">github.com/fbrinadze-gti/mission-cockpit</a>
+  <div class="foot-row">
+    <p>MIT license. A community project, not affiliated with or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic.</p>
+    <a href="https://fbrinadze-gti.github.io/mission-cockpit/">Live demo</a>
+    <a href="https://github.com/fbrinadze-gti/mission-cockpit/releases">Releases</a>
+    <a href="https://github.com/fbrinadze-gti/mission-cockpit/blob/main/SECURITY.md">Security</a>
+    <a href="/privacy">Privacy</a>
+  </div>
+</footer>
+</body>
+</html>

@@ -2,7 +2,7 @@
 
 Where every screen and component lives. Find the component here, open the files it names, change it, then **update this file in the same commit**.
 
-Names, not line numbers: search for the id, class or function. All files are in `mission-cockpit/web/`. `tests/suite.test.js` fails when an id in the HTML is missing here, or when this file names an id or function that no longer exists.
+Names, not line numbers: search for the id, class or function. All files are in `mission-cockpit/web/`, except the [website](#website)'s, in `site/public/`. `tests/suite.test.js` fails when an id in the HTML is missing here, or when this file names an id or function that no longer exists.
 
 ## Screens
 
@@ -217,3 +217,29 @@ Same screen, fed by a script. The demo hides `#picker-cell` and shows `#demo` wi
 2. `npm run demo`, and `npm run demo -- --team` for the board. Look at light and dark, at 1280, 900 and 400 px.
 3. `npm test`. `tests/fixtures/gantt/` holds the expected chart drawings.
 4. Replace the pictures in `docs/media/` that show the changed part.
+
+## Website
+
+The public site, separate from the app. All files are in `site/public/`. Colours, sizes and spacing come from `tokens.css`; every other style is in `site.css`. `site.js` runs the rack and Copy; the rest is plain HTML.
+
+| Screen | Address | File |
+|---|---|---|
+| Front page | `/` | `index.html` |
+| Privacy | `/privacy` | `privacy.html` |
+| Page not found | any other | `404.html` |
+
+| Component | Selector | Notes |
+|---|---|---|
+| Header, footer | `.top`, `.foot` | Repeated in all three pages: change them together |
+| Opening | `.opening`, `.button` | The headline count is `[data-need]`, set by `site.js` |
+| Rack of sample sessions | `.rack`, `.strip[data-state]` | States: `asks`, `answered`, `stuck`, `runs`, `done` |
+| Answer buttons, handwritten answer | `.act button`, `.act .pen` | `site.js` |
+| Line under the rack, Put them back | `.rack-note`, `[data-reset]` | `site.js` |
+| Install band, Copy | `#install`, `#command`, `[data-copy]` | The command must equal the README's |
+| Labelled strip | `.boxes` | Rows up to 820 px |
+| Screenshots | `.shot-right`, `.shot-left` | Pictures in `assets/img/` |
+| Why not just use `claude agents` | `#claude-agents` | Plain text. The README has the same comparison: change both |
+| What it sends, What it can't do | `.pair`, `#limits` | |
+| Text of Privacy and 404 | `.plain`, `#main` | |
+
+The layout changes at 1080 px and 820 px.

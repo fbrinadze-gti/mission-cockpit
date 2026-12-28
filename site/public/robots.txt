@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://mission-cockpit.ai/sitemap.xml

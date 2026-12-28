@@ -4,6 +4,9 @@ This project follows [Semantic Versioning](https://semver.org/). Changes are lis
 
 ## [Unreleased]
 
+### Added
+- **The source of the project website**, in `site/`: three static pages with no cookies, no analytics and nothing loaded from other sites. It is separate from the plugin, which does not change.
+
 ### Changed
 - Antigravity and Kiro support is no longer experimental. Both have now been checked in real sessions on Windows, timeline included. Gemini CLI stays experimental.
 
